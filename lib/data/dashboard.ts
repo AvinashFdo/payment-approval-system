@@ -109,7 +109,15 @@ export async function getMonthlyVolume(company?: Company) {
 export async function getRecentRequests(company?: Company) {
   return db.paymentRequest.findMany({
     where: company ? { company } : {},
-    include: {
+    select: {
+      id: true,
+      description: true,
+      vendor: true,
+      amount: true,
+      currency: true,
+      status: true,
+      budgetStatus: true,
+      createdAt: true,
       requester: { select: { name: true, company: true } },
       assignedFinanceMember: { select: { name: true } },
     },

@@ -25,7 +25,9 @@ export async function submitApproval(
   stage: ApprovalStage,
   comment: string,
   assignedFinanceMemberId?: string,
-  assignedExecId?: string
+  assignedExecId?: string,
+  budgetStatus?: string,
+  budgetJustification?: string
 ): Promise<ApprovalResult> {
   const session = await auth();
   if (!session?.user) return { ok: false, error: "Not authenticated" };
@@ -54,6 +56,16 @@ export async function submitApproval(
   // FD must assign a finance team member when approving
   if (stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED && !assignedFinanceMemberId) {
     return { ok: false, error: "Please assign a Finance Team member." };
+  }
+
+  // FD must complete budget assessment when approving
+  if (stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED) {
+    if (!budgetStatus || !["BUDGETED", "NOT_BUDGETED"].includes(budgetStatus)) {
+      return { ok: false, error: "Please complete the budget assessment." };
+    }
+    if (budgetStatus === "NOT_BUDGETED" && !budgetJustification?.trim()) {
+      return { ok: false, error: "Please provide a budget justification for unbudgeted expenses." };
+    }
   }
 
   await db.approval.create({
@@ -87,6 +99,10 @@ export async function submitApproval(
       status: newStatus,
       ...(assignedFinanceMemberId ? { assignedFinanceMemberId } : {}),
       ...(assignedExecId && stage === ApprovalStage.LINE_MANAGER ? { assignedExecId } : {}),
+      ...(stage === ApprovalStage.FINANCE_DIRECTOR && budgetStatus ? { budgetStatus } : {}),
+      ...(stage === ApprovalStage.FINANCE_DIRECTOR && budgetStatus === "NOT_BUDGETED" && budgetJustification
+        ? { budgetJustification: budgetJustification.trim() }
+        : {}),
     },
   });
 

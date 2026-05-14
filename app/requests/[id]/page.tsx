@@ -139,6 +139,47 @@ export default async function RequestDetailPage({ params }: Props) {
               </CardContent>
             </Card>
 
+            {/* Budget Assessment (shown once FD has reviewed) */}
+            {request.budgetStatus && (() => {
+              const fdApproval = request.approvals.find(
+                (a: (typeof request.approvals)[number]) => a.stage === "FINANCE_DIRECTOR"
+              );
+              const isBudgeted = request.budgetStatus === "BUDGETED";
+              return (
+                <Card>
+                  <CardHeader><CardTitle>Budget Assessment</CardTitle></CardHeader>
+                  <CardContent>
+                    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                      <div>
+                        <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Budget Status</dt>
+                        <dd>
+                          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                            isBudgeted
+                              ? "bg-green-100 text-green-700"
+                              : "bg-amber-100 text-amber-700"
+                          }`}>
+                            {isBudgeted ? "✓ Budgeted" : "⚠ Not Budgeted"}
+                          </span>
+                        </dd>
+                      </div>
+                      {fdApproval && (
+                        <div>
+                          <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">FD Reviewed By</dt>
+                          <dd className="text-gray-900 font-medium">{fdApproval.approver.name}</dd>
+                        </div>
+                      )}
+                      {!isBudgeted && request.budgetJustification && (
+                        <div className="col-span-2">
+                          <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Justification</dt>
+                          <dd className="text-gray-700 leading-relaxed whitespace-pre-wrap">{request.budgetJustification}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </CardContent>
+                </Card>
+              );
+            })()}
+
             {/* History / Audit log */}
             <Card>
               <CardHeader><CardTitle>History</CardTitle></CardHeader>

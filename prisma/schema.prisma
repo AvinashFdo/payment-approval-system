@@ -132,6 +132,8 @@ model PaymentRequest {
   assignedFinanceMember   User?         @relation("AssignedFinanceMember", fields: [assignedFinanceMemberId], references: [id])
   assignedExecId          String?
   assignedExec            User?         @relation("AssignedExec", fields: [assignedExecId], references: [id])
+  budgetStatus            String?       // 'BUDGETED' | 'NOT_BUDGETED'
+  budgetJustification     String?       // required when budgetStatus = 'NOT_BUDGETED'
   createdAt               DateTime      @default(now())
   updatedAt               DateTime      @updatedAt
 
