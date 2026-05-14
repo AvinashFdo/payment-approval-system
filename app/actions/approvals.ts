@@ -1,0 +1,273 @@
+"use server";
+
+import { db } from "@/lib/db";
+import { auth } from "@/auth";
+import { revalidatePath } from "next/cache";
+import { ApprovalDecision, ApprovalStage, RequestStatus } from "@prisma/client";
+import { sendEmail } from "@/lib/email";
+import {
+  lmRejectedToRequester,
+  fdApprovedToFinanceTeam,
+  fdRejectedToRequester,
+  execApprovalRequired,
+  execApprovedToFD,
+  execRejectedToRequester,
+} from "@/lib/email-templates";
+import { createNotification, createNotificationForMany } from "@/lib/notifications";
+
+const EXEC_ROLES = ["CEO", "COO", "CHAIRMAN"] as const;
+
+export type ApprovalResult = { ok: true } | { ok: false; error: string };
+
+export async function submitApproval(
+  requestId: string,
+  decision: ApprovalDecision,
+  stage: ApprovalStage,
+  comment: string,
+  assignedFinanceMemberId?: string,
+  assignedExecId?: string
+): Promise<ApprovalResult> {
+  const session = await auth();
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+
+  const { user } = session;
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    include: { requester: true },
+  });
+  if (!request) return { ok: false, error: "Request not found." };
+
+  // Role guards
+  if (stage === ApprovalStage.LINE_MANAGER && user.role !== "LINE_MANAGER")
+    return { ok: false, error: "Not authorised for this stage." };
+  if (stage === ApprovalStage.EXEC && !EXEC_ROLES.includes(user.role as typeof EXEC_ROLES[number]))
+    return { ok: false, error: "Not authorised for this stage." };
+  if (stage === ApprovalStage.FINANCE_DIRECTOR && user.role !== "FINANCE_DIRECTOR")
+    return { ok: false, error: "Not authorised for this stage." };
+
+  // LM must select an exec when approving
+  if (stage === ApprovalStage.LINE_MANAGER && decision === ApprovalDecision.APPROVED && !assignedExecId) {
+    return { ok: false, error: "Please select an executive approver." };
+  }
+
+  // FD must assign a finance team member when approving
+  if (stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED && !assignedFinanceMemberId) {
+    return { ok: false, error: "Please assign a Finance Team member." };
+  }
+
+  await db.approval.create({
+    data: {
+      requestId,
+      approverId: user.id,
+      stage,
+      decision,
+      comment: comment.trim() || null,
+    },
+  });
+
+  // State machine
+  let newStatus: RequestStatus;
+  if (decision === ApprovalDecision.REJECTED) {
+    newStatus = RequestStatus.REJECTED;
+  } else if (decision === ApprovalDecision.CHANGES_REQUESTED) {
+    const hadLMStage = request.requester.role !== "LINE_MANAGER";
+    newStatus = hadLMStage ? RequestStatus.LM_REVIEW : RequestStatus.SUBMITTED;
+  } else if (stage === ApprovalStage.LINE_MANAGER) {
+    newStatus = RequestStatus.EXEC_REVIEW;
+  } else if (stage === ApprovalStage.EXEC) {
+    newStatus = RequestStatus.FD_REVIEW;
+  } else {
+    newStatus = RequestStatus.PENDING_PAYMENT;
+  }
+
+  await db.paymentRequest.update({
+    where: { id: requestId },
+    data: {
+      status: newStatus,
+      ...(assignedFinanceMemberId ? { assignedFinanceMemberId } : {}),
+      ...(assignedExecId && stage === ApprovalStage.LINE_MANAGER ? { assignedExecId } : {}),
+    },
+  });
+
+  await db.auditLog.create({
+    data: {
+      requestId,
+      actorId: user.id,
+      action: `APPROVAL_${decision}`,
+      metadata: { stage, decision, newStatus, comment: comment.trim() || null },
+    },
+  });
+
+  revalidatePath(`/requests/${requestId}`);
+  revalidatePath("/approvals");
+  revalidatePath("/requests");
+
+  // Email + notifications — non-blocking
+  try {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+    const requestUrl = `${appUrl}/requests/${requestId}`;
+    const amountStr = `${request.currency} ${Number(request.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+    const approverName = user.name ?? user.email ?? "Unknown";
+
+    if (stage === ApprovalStage.LINE_MANAGER) {
+      if (decision === ApprovalDecision.APPROVED && assignedExecId) {
+        const exec = await db.user.findUnique({
+          where: { id: assignedExecId },
+          select: { id: true, email: true },
+        });
+        if (exec?.email) {
+          await sendEmail(
+            exec.email,
+            "Payment request requires your executive approval",
+            execApprovalRequired(
+              request.requester.name,
+              request.description,
+              amountStr,
+              requestId,
+              requestUrl
+            )
+          );
+        }
+        await createNotification(
+          assignedExecId,
+          "Executive Approval Required",
+          `${request.requester.name}'s request for ${request.description} needs your sign-off`,
+          requestId
+        );
+      } else if (decision === ApprovalDecision.REJECTED) {
+        await sendEmail(
+          request.requester.email,
+          "Your payment request was rejected",
+          lmRejectedToRequester(
+            request.description,
+            approverName,
+            comment.trim() || null,
+            requestId,
+            requestUrl
+          )
+        );
+        await createNotification(
+          request.requester.id,
+          "Request Rejected",
+          `Your request for ${request.description} was rejected by ${approverName}`,
+          requestId
+        );
+      }
+    } else if (stage === ApprovalStage.EXEC) {
+      if (decision === ApprovalDecision.APPROVED) {
+        const fds = await db.user.findMany({
+          where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" },
+          select: { id: true, email: true },
+        });
+        if (fds.length > 0) {
+          await sendEmail(
+            fds.map((u) => u.email),
+            "Payment request approved by Executive — needs your review",
+            execApprovedToFD(
+              request.requester.name,
+              approverName,
+              request.description,
+              amountStr,
+              requestId,
+              requestUrl
+            )
+          );
+        }
+        await createNotificationForMany(
+          fds.map((u) => u.id),
+          "Executive Approved — Your Review Required",
+          `${request.requester.name}'s request for ${request.description} was approved by ${approverName}`,
+          requestId
+        );
+      } else if (decision === ApprovalDecision.REJECTED) {
+        await sendEmail(
+          request.requester.email,
+          "Your payment request was rejected",
+          execRejectedToRequester(
+            request.description,
+            approverName,
+            comment.trim() || null,
+            requestId,
+            requestUrl
+          )
+        );
+        await createNotification(
+          request.requester.id,
+          "Request Rejected by Executive",
+          `Your request for ${request.description} was rejected by ${approverName}`,
+          requestId
+        );
+        if (request.requester.lineManagerId) {
+          await createNotification(
+            request.requester.lineManagerId,
+            "Request Rejected by Executive",
+            `${request.requester.name}'s request for ${request.description} was rejected`,
+            requestId
+          );
+        }
+      }
+    } else if (stage === ApprovalStage.FINANCE_DIRECTOR) {
+      if (decision === ApprovalDecision.APPROVED && assignedFinanceMemberId) {
+        const assignee = await db.user.findUnique({
+          where: { id: assignedFinanceMemberId },
+          select: { email: true, name: true },
+        });
+        if (assignee?.email) {
+          await sendEmail(
+            assignee.email,
+            "Payment request assigned to you for processing",
+            fdApprovedToFinanceTeam(
+              request.requester.name,
+              request.description,
+              amountStr,
+              assignee.name ?? assignee.email,
+              requestId,
+              requestUrl
+            )
+          );
+        }
+        await createNotification(
+          assignedFinanceMemberId,
+          "Payment Request Assigned",
+          `You have been assigned to process payment for ${request.description} — ${amountStr}`,
+          requestId
+        );
+      } else if (decision === ApprovalDecision.REJECTED) {
+        const emailRecipients: string[] = [request.requester.email];
+        const notifRecipients: string[] = [request.requester.id];
+        if (request.requester.lineManagerId) {
+          const lm = await db.user.findUnique({
+            where: { id: request.requester.lineManagerId },
+            select: { id: true, email: true },
+          });
+          if (lm?.email) emailRecipients.push(lm.email);
+          if (lm?.id) notifRecipients.push(lm.id);
+        }
+        await sendEmail(
+          emailRecipients,
+          "Your payment request was rejected by Finance Director",
+          fdRejectedToRequester(
+            request.description,
+            approverName,
+            comment.trim() || null,
+            requestId,
+            requestUrl
+          )
+        );
+        for (const uid of notifRecipients) {
+          await createNotification(
+            uid,
+            "Request Rejected by Finance Director",
+            `${uid === request.requester.id ? "Your" : `${request.requester.name}'s`} request for ${request.description} was rejected by ${approverName}`,
+            requestId
+          );
+        }
+      }
+    }
+  } catch (emailError) {
+    console.error("Email notification failed:", emailError);
+  }
+
+  return { ok: true };
+}

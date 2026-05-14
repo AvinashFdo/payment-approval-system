@@ -1,0 +1,424 @@
+"use client";
+
+import { useState, useTransition, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { createRequest } from "@/app/actions/requests";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
+import { formatCurrency } from "@/lib/format";
+import type { Role } from "@prisma/client";
+
+const CURRENCIES = [
+  { value: "USD", label: "USD – US Dollar" },
+  { value: "AED", label: "AED – UAE Dirham" },
+  { value: "LKR", label: "LKR – Sri Lankan Rupee" },
+  { value: "EUR", label: "EUR – Euro" },
+  { value: "GBP", label: "GBP – British Pound" },
+];
+const BILLING_CYCLES = ["One-time", "Monthly", "Quarterly", "Annual"];
+
+const schema = z.object({
+  department: z.string().min(1, "Required"),
+  description: z.string().min(1, "Required"),
+  vendor: z.string().min(1, "Required"),
+  amount: z.string().min(1, "Required").refine(
+    (v) => !isNaN(parseFloat(v)) && parseFloat(v) > 0,
+    "Must be a positive number"
+  ),
+  currency: z.string().min(1, "Required"),
+  billingCycle: z.string().min(1, "Required"),
+  businessJustification: z.string().min(10, "Minimum 10 characters"),
+  neededByDate: z.string().min(1, "Required"),
+  lineManagerId: z.string().optional(),
+  financeTeamMemberId: z.string().optional(),
+  execId: z.string().optional(),
+});
+type FormValues = z.infer<typeof schema>;
+
+interface LineManager { id: string; name: string; email: string; department: string | null; role: string; }
+interface FinanceTeamMember { id: string; name: string | null; email: string; }
+interface ExecUser { id: string; name: string | null; email: string; role: string; }
+interface Props {
+  userRole: Role;
+  userDepartment: string | null;
+  userLineManagerId: string | null;
+  lineManagers: LineManager[];
+  financeTeamMembers: FinanceTeamMember[];
+  execUsers: ExecUser[];
+  departments: string[];
+  userName: string;
+}
+
+// ── Module-level sub-components ───────────────────────────────────────────────
+
+interface FieldProps { label: string; error?: string; children: React.ReactNode }
+function Field({ label, error, children }: FieldProps) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      {children}
+      {error && <p className="text-xs text-red-500">{error}</p>}
+    </div>
+  );
+}
+
+interface RouteStepProps { label: string; sub?: string; state: "done" | "active" | "pending" | "skipped" }
+function RouteStep({ label, sub, state }: RouteStepProps) {
+  return (
+    <div className="flex items-start gap-3">
+      <div className={cn(
+        "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold",
+        state === "done"    && "border-indigo-600 bg-indigo-600 text-white",
+        state === "active"  && "border-indigo-600 bg-white text-indigo-700",
+        state === "pending" && "border-gray-200 bg-white text-gray-400",
+        state === "skipped" && "border-gray-200 bg-gray-100 text-gray-400",
+      )}>
+        {state === "done" ? "✓" : state === "skipped" ? "–" : ""}
+      </div>
+      <div>
+        <p className={cn("text-sm font-medium",
+          state === "active"  ? "text-indigo-700" :
+          state === "pending" ? "text-gray-400"   :
+          state === "skipped" ? "text-gray-400"   : "text-gray-700"
+        )}>{label}</p>
+        {sub && <p className="text-xs text-gray-500 mt-0.5">{sub}</p>}
+      </div>
+    </div>
+  );
+}
+
+const EXEC_ROLES = ["CHAIRMAN", "CEO", "COO"] as const;
+
+// ── Main form ─────────────────────────────────────────────────────────────────
+
+export function RequestForm({ userRole, userDepartment, userLineManagerId, lineManagers, financeTeamMembers, execUsers, departments, userName }: Props) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
+  const attachmentRef = useRef<HTMLInputElement>(null);
+
+  const {
+    register,
+    handleSubmit,
+    watch,
+    formState: { errors },
+  } = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      department: userDepartment ?? "",
+      currency: "USD",
+      billingCycle: "One-time",
+      lineManagerId: userLineManagerId ?? "",
+    },
+  });
+
+  const watchedValues = watch();
+  const amountField = register("amount");
+  const selectedLM = lineManagers.find((lm) => lm.id === watchedValues.lineManagerId);
+  const selectedFT = financeTeamMembers.find((m) => m.id === watchedValues.financeTeamMemberId);
+  const selectedExec = execUsers.find((m) => m.id === watchedValues.execId);
+  const isLMRequester = userRole === "LINE_MANAGER";
+  const isFDRequester = userRole === "FINANCE_DIRECTOR";
+  const isExecRequester = (EXEC_ROLES as readonly string[]).includes(userRole);
+  const selectedLMIsFD = !isLMRequester && !isFDRequester && !isExecRequester && selectedLM?.role === "FINANCE_DIRECTOR";
+
+  function onSubmit(values: FormValues) {
+    setServerError(null);
+    const fd = new FormData();
+    Object.entries(values).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) fd.append(k, String(v));
+    });
+    if (selectedAttachment) fd.append("attachment", selectedAttachment);
+    startTransition(async () => {
+      const result = await createRequest(fd);
+      if (result.ok) {
+        router.push(`/requests/${result.id}`);
+      } else {
+        setServerError(result.error);
+      }
+    });
+  }
+
+  return (
+    <form onSubmit={handleSubmit(onSubmit)}>
+      <div className="grid grid-cols-3 gap-6 items-start">
+
+        {/* ── Left: form fields ──────────────────────────────────────────── */}
+        <div className="col-span-2 space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Payment Details</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              {/* Row 1 */}
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Department" error={errors.department?.message}>
+                  <Input
+                    list="dept-list"
+                    placeholder="e.g. Technology"
+                    {...register("department")}
+                  />
+                  <datalist id="dept-list">
+                    {departments.map((d) => <option key={d} value={d} />)}
+                  </datalist>
+                </Field>
+                <Field label="Currency" error={errors.currency?.message}>
+                  <Select {...register("currency")}>
+                    {CURRENCIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  </Select>
+                </Field>
+              </div>
+
+              {/* Payment description */}
+              <Field label="Payment Description / Purpose" error={errors.description?.message}>
+                <Input placeholder="e.g. Annual software license, office supplies, consulting fee" {...register("description")} />
+              </Field>
+
+              {/* Row 2 */}
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Payee / Vendor" error={errors.vendor?.message}>
+                  <Input placeholder="e.g. Adobe Inc." {...register("vendor")} />
+                </Field>
+                {isFDRequester ? (
+                  <Field label="Assign to Finance Team Member" error={errors.financeTeamMemberId?.message}>
+                    <Select {...register("financeTeamMemberId")}>
+                      <option value="">Select team member</option>
+                      {financeTeamMembers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name ?? m.email}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                ) : isLMRequester ? (
+                  <Field label="Executive Approver" error={errors.execId?.message}>
+                    <Select {...register("execId")}>
+                      <option value="">Select executive</option>
+                      {execUsers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name ?? m.email}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                ) : !isExecRequester && (
+                  <Field label="Line Manager" error={errors.lineManagerId?.message}>
+                    <Select {...register("lineManagerId")}>
+                      <option value="">Select line manager</option>
+                      {lineManagers.map((lm) => (
+                        <option key={lm.id} value={lm.id}>
+                          {lm.name}{lm.department ? ` — ${lm.department}` : ""}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+              </div>
+
+              {/* Row 3 */}
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Amount" error={errors.amount?.message}>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    {...amountField}
+                    onBlur={(e) => {
+                      const val = parseFloat(e.target.value);
+                      if (!isNaN(val)) e.target.value = val.toFixed(2);
+                      void amountField.onBlur(e);
+                    }}
+                  />
+                </Field>
+                <Field label="Payment Frequency" error={errors.billingCycle?.message}>
+                  <Select {...register("billingCycle")}>
+                    {BILLING_CYCLES.map((b) => <option key={b} value={b}>{b}</option>)}
+                  </Select>
+                </Field>
+              </div>
+
+              {/* Justification */}
+              <Field label="Business Justification" error={errors.businessJustification?.message}>
+                <Textarea
+                  rows={4}
+                  placeholder="Explain why this payment is required and how it benefits the organisation…"
+                  {...register("businessJustification")}
+                />
+              </Field>
+
+              {/* Row 4 */}
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Needed By Date" error={errors.neededByDate?.message}>
+                  <Input type="date" {...register("neededByDate")} />
+                </Field>
+                <div className="space-y-1.5">
+                  <Label>Quotation / Invoice</Label>
+                  <input
+                    ref={attachmentRef}
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg"
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-gray-500 file:mr-3 file:border-0 file:bg-indigo-50 file:text-indigo-700 file:text-xs file:font-medium file:rounded file:px-2 file:py-1 cursor-pointer"
+                    onChange={(e) => setSelectedAttachment(e.target.files?.[0] ?? null)}
+                    disabled={isPending}
+                  />
+                  {selectedAttachment ? (
+                    <p className="text-xs text-green-600">{selectedAttachment.name} selected</p>
+                  ) : (
+                    <p className="text-xs text-gray-400">PDF, PNG or JPG · optional</p>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {serverError && (
+            <div className="rounded-lg bg-red-50 border border-red-100 p-3">
+              <p className="text-sm text-red-700">{serverError}</p>
+            </div>
+          )}
+
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => router.push("/requests")}
+              disabled={isPending}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isPending} className="bg-indigo-600 hover:bg-indigo-700 text-white">
+              {isPending ? "Submitting…" : "Submit Request"}
+            </Button>
+          </div>
+        </div>
+
+        {/* ── Right: sidebar ─────────────────────────────────────────────── */}
+        <div className="space-y-4 sticky top-6">
+          {/* Approval route */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm uppercase tracking-wide text-gray-500 font-semibold">
+                Approval Route
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <RouteStep label="Requester" sub={userName} state="done" />
+              <Separator />
+              {isFDRequester ? (
+                <>
+                  <RouteStep label="Line Manager" sub="Skipped — you are Finance Director" state="skipped" />
+                  <Separator />
+                  <RouteStep label="Executive" sub="Skipped — you are Finance Director" state="skipped" />
+                  <Separator />
+                  <RouteStep label="Finance Director" sub="Skipped — you are Finance Director" state="skipped" />
+                </>
+              ) : isExecRequester ? (
+                <>
+                  <RouteStep label="Line Manager" sub="Skipped — you are an executive" state="skipped" />
+                  <Separator />
+                  <RouteStep label="Executive" sub="Skipped — you are an executive" state="skipped" />
+                  <Separator />
+                  <RouteStep label="Finance Director" state="pending" />
+                </>
+              ) : isLMRequester ? (
+                <>
+                  <RouteStep label="Line Manager" sub="Skipped — you are a Line Manager" state="skipped" />
+                  <Separator />
+                  <RouteStep
+                    label="Executive"
+                    sub={selectedExec ? (selectedExec.name ?? selectedExec.email) : "Not selected"}
+                    state={selectedExec ? "active" : "pending"}
+                  />
+                  <Separator />
+                  <RouteStep label="Finance Director" state="pending" />
+                </>
+              ) : selectedLMIsFD ? (
+                <>
+                  <RouteStep
+                    label="Line Manager"
+                    sub="Skipped — Line Manager is Finance Director"
+                    state="skipped"
+                  />
+                  <Separator />
+                  <RouteStep label="Executive" sub="Selected by Line Manager" state="pending" />
+                  <Separator />
+                  <RouteStep
+                    label="Finance Director"
+                    sub={selectedLM?.name ?? ""}
+                    state="active"
+                  />
+                </>
+              ) : (
+                <>
+                  <RouteStep
+                    label="Line Manager"
+                    sub={selectedLM?.name ?? "Not selected"}
+                    state={selectedLM ? "active" : "pending"}
+                  />
+                  <Separator />
+                  <RouteStep label="Executive" sub="Selected by Line Manager" state="pending" />
+                  <Separator />
+                  <RouteStep label="Finance Director" state="pending" />
+                </>
+              )}
+              <Separator />
+              <RouteStep
+                label="Finance Team"
+                sub={isFDRequester ? (selectedFT?.name ?? selectedFT?.email ?? "Not selected") : undefined}
+                state={isFDRequester ? (selectedFT ? "active" : "pending") : "pending"}
+              />
+              <Separator />
+              <RouteStep label="Completed" state="pending" />
+            </CardContent>
+          </Card>
+
+          {/* Live request summary */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm uppercase tracking-wide text-gray-500 font-semibold">
+                Request Summary
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <dl className="space-y-2 text-sm">
+                {[
+                  { label: "Description", value: watchedValues.description || "—" },
+                  { label: "Payee",       value: watchedValues.vendor || "—" },
+                  {
+                    label: "Amount",
+                    value: watchedValues.amount && watchedValues.currency
+                      ? formatCurrency(watchedValues.amount, watchedValues.currency)
+                      : "—",
+                  },
+                  { label: "Frequency",  value: watchedValues.billingCycle || "—" },
+                  {
+                    label: "Needed by",
+                    value: watchedValues.neededByDate
+                      ? new Date(watchedValues.neededByDate).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })
+                      : "—",
+                  },
+                ].map(({ label, value }) => (
+                  <div key={label} className="flex justify-between gap-2">
+                    <dt className="text-gray-500 shrink-0">{label}</dt>
+                    <dd className="text-gray-900 text-right font-medium truncate">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </form>
+  );
+}

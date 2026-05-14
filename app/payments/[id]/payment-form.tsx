@@ -1,0 +1,316 @@
+"use client";
+
+import { useState, useTransition, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { completePayment } from "@/app/actions/payments";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { CARD_HOLDER_NAME, PAYMENT_METHODS, type PaymentMethod } from "@/lib/config";
+
+interface Props {
+  requestId: string;
+}
+
+// ── Checklist sidebar ─────────────────────────────────────────────────────────
+
+type StepState = "done" | "active" | "pending";
+
+interface StepProps {
+  index: number;
+  label: string;
+  description: string;
+  state: StepState;
+}
+
+function ChecklistStep({ index, label, description, state }: StepProps) {
+  return (
+    <div className="flex gap-3">
+      <div className={cn(
+        "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold",
+        state === "done"   && "border-green-500 bg-green-500 text-white",
+        state === "active" && "border-indigo-600 bg-white text-indigo-600",
+        state === "pending" && "border-gray-200 bg-white text-gray-400",
+      )}>
+        {state === "done" ? (
+          <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+          </svg>
+        ) : index}
+      </div>
+      <div className="min-w-0">
+        <p className={cn(
+          "text-sm font-medium",
+          state === "done"    && "text-gray-900",
+          state === "active"  && "text-indigo-700",
+          state === "pending" && "text-gray-400",
+        )}>{label}</p>
+        <p className="text-xs text-gray-400 mt-0.5">{description}</p>
+        {state === "done" && (
+          <span className="mt-1 inline-block text-xs font-medium text-green-600">✓ Complete</span>
+        )}
+        {state === "active" && (
+          <span className="mt-1 inline-block text-xs font-medium text-indigo-600">→ In Progress</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Field wrapper ─────────────────────────────────────────────────────────────
+
+interface FieldProps { label: string; required?: boolean; children: React.ReactNode; hint?: string }
+function Field({ label, required, children, hint }: FieldProps) {
+  return (
+    <div className="space-y-1.5">
+      <Label>
+        {label}
+        {required && <span className="ml-0.5 text-red-500">*</span>}
+      </Label>
+      {children}
+      {hint && <p className="text-xs text-gray-400">{hint}</p>}
+    </div>
+  );
+}
+
+// ── Main form ─────────────────────────────────────────────────────────────────
+
+export function PaymentForm({ requestId }: Props) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PAYMENT_METHODS[0]);
+  const [error, setError] = useState<string | null>(null);
+  const [savedDraft, setSavedDraft] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const hasFile = !!selectedFile;
+  const isCreditCard = paymentMethod === "Corporate Credit Card";
+
+  const steps: { label: string; description: string; state: StepState }[] = [
+    { label: "Verify Approval",  description: "Request approved by Finance Director", state: "done" },
+    { label: "Make Payment",     description: "Process payment using approved method",  state: hasFile ? "done" : "active" },
+    { label: "Upload Receipt",   description: "Attach proof of payment",                state: hasFile ? "done" : "pending" },
+    { label: "Mark Complete",    description: "Finalise and close the request",          state: hasFile ? "active" : "pending" },
+  ];
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setSelectedFile(e.target.files?.[0] ?? null);
+    setSavedDraft(false);
+  }
+
+  function handleSaveDraft() {
+    setSavedDraft(true);
+    setTimeout(() => setSavedDraft(false), 3000);
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!selectedFile) { setError("Please upload a receipt before marking as complete."); return; }
+    setError(null);
+    const fd = new FormData(e.currentTarget);
+    fd.set("receipt", selectedFile);
+    startTransition(async () => {
+      const result = await completePayment(requestId, fd);
+      if (result.ok) {
+        router.push(`/requests/${requestId}`);
+      } else {
+        setError(result.error);
+      }
+    });
+  }
+
+  return (
+    <div className="grid grid-cols-3 gap-6 items-start">
+      {/* ── Left: form ──────────────────────────────────────────────────── */}
+      <form ref={formRef} onSubmit={handleSubmit} className="col-span-2 space-y-5">
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5">
+          <h2 className="text-sm font-semibold text-gray-700">Payment Details</h2>
+
+          <Field label="Payment Method" required>
+            <Select
+              name="paymentMethod"
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+              disabled={isPending}
+            >
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </Select>
+          </Field>
+
+          {isCreditCard && (
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Card Holder">
+                <Input name="cardHolder" defaultValue={CARD_HOLDER_NAME} disabled={isPending} />
+              </Field>
+              <Field label="Last 4 Digits" hint="Numbers only">
+                <Input
+                  name="cardLast4"
+                  maxLength={4}
+                  pattern="\d{4}"
+                  placeholder="1234"
+                  disabled={isPending}
+                />
+              </Field>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Payment Date" required>
+              <Input
+                type="date"
+                name="paymentDate"
+                defaultValue={new Date().toISOString().split("T")[0]}
+                disabled={isPending}
+              />
+            </Field>
+            <Field label="Reference Number">
+              <Input
+                name="referenceNumber"
+                placeholder="e.g. TXN-2025-0042"
+                disabled={isPending}
+              />
+            </Field>
+          </div>
+
+          <Field label="Notes">
+            <Textarea
+              name="notes"
+              rows={3}
+              placeholder="Any additional notes about this payment…"
+              disabled={isPending}
+            />
+          </Field>
+        </div>
+
+        {/* Receipt upload */}
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-4">
+          <div>
+            <h2 className="text-sm font-semibold text-gray-700">Upload Receipt</h2>
+            <p className="text-xs text-gray-400 mt-0.5">PDF, JPG or PNG · max 10 MB · required to mark complete</p>
+          </div>
+
+          {selectedFile ? (
+            <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-4 py-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <svg className="h-5 w-5 shrink-0 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                    d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-900 truncate">{selectedFile.name}</p>
+                  <p className="text-xs text-gray-500">{(selectedFile.size / 1024).toFixed(1)} KB</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setSelectedFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }}
+                className="ml-3 shrink-0 text-xs text-gray-400 hover:text-red-500"
+              >
+                Remove
+              </button>
+            </div>
+          ) : (
+            <label className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-200 bg-gray-50 px-6 py-8 cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30 transition-colors">
+              <svg className="h-8 w-8 text-gray-300 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
+                  d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+              <p className="text-sm text-gray-500">
+                <span className="font-medium text-indigo-600">Click to upload</span> or drag and drop
+              </p>
+              <p className="text-xs text-gray-400 mt-1">PDF, JPG, PNG up to 10 MB</p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png"
+                className="sr-only"
+                onChange={handleFileChange}
+                disabled={isPending}
+              />
+            </label>
+          )}
+        </div>
+
+        {error && (
+          <div className="rounded-lg bg-red-50 border border-red-100 px-3 py-2">
+            <p className="text-sm text-red-700">{error}</p>
+          </div>
+        )}
+
+        {savedDraft && (
+          <div className="rounded-lg bg-green-50 border border-green-100 px-3 py-2">
+            <p className="text-sm text-green-700">Draft saved.</p>
+          </div>
+        )}
+
+        {/* Actions */}
+        <div className="flex items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleSaveDraft}
+            disabled={isPending}
+          >
+            Save Progress
+          </Button>
+          <Button
+            type="submit"
+            disabled={isPending || !hasFile}
+            className={cn(
+              "bg-green-600 hover:bg-green-700 text-white",
+              (!hasFile) && "opacity-50 cursor-not-allowed",
+            )}
+          >
+            {isPending ? "Processing…" : "✓ Mark Payment Completed"}
+          </Button>
+        </div>
+      </form>
+
+      {/* ── Right: checklist ────────────────────────────────────────────── */}
+      <div className="space-y-4 sticky top-6">
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-4">
+            Payment Checklist
+          </h2>
+          <ol className="space-y-5">
+            {steps.map((step, i) => (
+              <li key={step.label}>
+                <ChecklistStep
+                  index={i + 1}
+                  label={step.label}
+                  description={step.description}
+                  state={step.state}
+                />
+                {i < steps.length - 1 && (
+                  <div className="ml-3.5 mt-1 h-4 w-0.5 bg-gray-200" />
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        {!hasFile && (
+          <div className="rounded-lg bg-amber-50 border border-amber-100 px-4 py-3">
+            <p className="text-xs font-medium text-amber-700">
+              Upload the receipt to enable the Mark Complete button.
+            </p>
+          </div>
+        )}
+        {hasFile && (
+          <div className="rounded-lg bg-green-50 border border-green-100 px-4 py-3">
+            <p className="text-xs font-medium text-green-700">
+              Receipt ready. Click &ldquo;Mark Payment Completed&rdquo; to finalise.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

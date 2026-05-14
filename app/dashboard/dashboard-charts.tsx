@@ -1,0 +1,142 @@
+"use client";
+
+import {
+  PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
+  LineChart, Line, XAxis, YAxis, CartesianGrid,
+} from "recharts";
+import { STATUS_LABEL } from "@/lib/format";
+import type { StatusBreakdown, MonthlyVolume } from "@/lib/data/dashboard";
+
+const STATUS_COLOR: Record<string, string> = {
+  SUBMITTED:       "#475569",
+  LM_REVIEW:       "#d97706",
+  EXEC_REVIEW:     "#ea580c",
+  FD_REVIEW:       "#7c3aed",
+  PENDING_PAYMENT: "#2563eb",
+  COMPLETED:       "#16a34a",
+  REJECTED:        "#dc2626",
+  WITHDRAWN:       "#9ca3af",
+};
+
+interface Props {
+  statusData: StatusBreakdown;
+  volumeData: MonthlyVolume;
+  total: number;
+}
+
+function yAxisTick(v: unknown): string {
+  const n = Number(v);
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(0)}K`;
+  return `$${n}`;
+}
+
+export function DashboardCharts({ statusData, volumeData, total }: Props) {
+  const pieData = statusData.map((s) => ({
+    name: STATUS_LABEL[s.status] ?? s.status,
+    value: s.count,
+    color: STATUS_COLOR[s.status] ?? "#9ca3af",
+  }));
+
+  return (
+    <div className="grid grid-cols-2 gap-6">
+      {/* ── Donut: status breakdown ─────────────────────────────────────── */}
+      <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+        <h2 className="text-sm font-semibold text-gray-700 mb-1">Request Status Breakdown</h2>
+        <p className="text-xs text-gray-400 mb-4">All requests by current status</p>
+
+        <div className="relative h-[200px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={pieData}
+                cx="50%"
+                cy="50%"
+                innerRadius={65}
+                outerRadius={90}
+                dataKey="value"
+                paddingAngle={2}
+                startAngle={90}
+                endAngle={-270}
+              >
+                {pieData.map((entry, i) => (
+                  <Cell key={i} fill={entry.color} />
+                ))}
+              </Pie>
+              <Tooltip
+                formatter={(value: unknown) => [String(value), "Requests"]}
+                contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+          {/* Center label — positioned absolutely over the SVG */}
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-3xl font-bold text-gray-900">{total}</span>
+            <span className="text-xs text-gray-400 mt-0.5">Total</span>
+          </div>
+        </div>
+
+        {/* Custom legend */}
+        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2">
+          {pieData.map((entry) => (
+            <div key={entry.name} className="flex items-center gap-1.5 min-w-0">
+              <div
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: entry.color }}
+              />
+              <span className="truncate text-xs text-gray-600">{entry.name}</span>
+              <span className="ml-auto shrink-0 text-xs font-semibold text-gray-800">
+                {entry.value}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── Line: monthly payment volume ────────────────────────────────── */}
+      <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+        <h2 className="text-sm font-semibold text-gray-700 mb-1">Monthly Request Volume</h2>
+        <p className="text-xs text-gray-400 mb-4">Total requested amount per month (all currencies)</p>
+
+        <div className="h-[240px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart
+              data={volumeData}
+              margin={{ top: 4, right: 8, bottom: 0, left: 8 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
+              <XAxis
+                dataKey="month"
+                tick={{ fontSize: 11, fill: "#9ca3af" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                tick={{ fontSize: 11, fill: "#9ca3af" }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={yAxisTick}
+                width={52}
+              />
+              <Tooltip
+                formatter={(value: unknown) => [
+                  `$${Number(value).toLocaleString()}`,
+                  "Total Amount",
+                ]}
+                contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }}
+              />
+              <Line
+                type="monotone"
+                dataKey="amount"
+                stroke="#6366f1"
+                strokeWidth={2.5}
+                dot={{ fill: "#6366f1", r: 4, strokeWidth: 0 }}
+                activeDot={{ r: 6, strokeWidth: 0 }}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  );
+}

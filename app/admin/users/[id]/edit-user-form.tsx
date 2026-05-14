@@ -1,0 +1,171 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { updateUser } from "@/app/actions/admin";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { humanRole, humanCompany } from "@/lib/format";
+
+type Role = "EMPLOYEE" | "LINE_MANAGER" | "FINANCE_DIRECTOR" | "FINANCE_TEAM" | "ADMIN" | "CHAIRMAN" | "CEO" | "COO";
+type UserStatus = "PENDING" | "ACTIVE" | "INACTIVE";
+type Company = "NEXT_EDUCATION_GROUP" | "NEXT_CAMPUS";
+
+const ALL_ROLES: Role[] = ["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO"];
+const ALL_STATUSES: UserStatus[] = ["PENDING", "ACTIVE", "INACTIVE"];
+
+interface LineManager { id: string; name: string }
+interface Props {
+  userId: string;
+  name: string;
+  email: string;
+  role: Role;
+  company: Company;
+  department: string | null;
+  lineManagerId: string | null;
+  status: UserStatus;
+  lineManagers: LineManager[];
+  departments: string[];
+}
+
+interface FieldProps { label: string; children: React.ReactNode }
+function Field({ label, children }: FieldProps) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+interface ReadOnlyFieldProps { value: string }
+function ReadOnlyField({ value }: ReadOnlyFieldProps) {
+  return (
+    <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
+      {value}
+    </p>
+  );
+}
+
+const STATUS_STYLE: Record<UserStatus, string> = {
+  PENDING:  "bg-amber-50 text-amber-700 border-amber-200",
+  ACTIVE:   "bg-green-50 text-green-700 border-green-200",
+  INACTIVE: "bg-gray-100 text-gray-500 border-gray-200",
+};
+
+export function EditUserForm({
+  userId, name, email, role: initialRole, company,
+  department: initialDepartment, lineManagerId: initialLineManagerId,
+  status: initialStatus, lineManagers, departments,
+}: Props) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setSuccess(false);
+    const fd = new FormData(e.currentTarget);
+    startTransition(async () => {
+      const result = await updateUser(userId, fd);
+      if (result.ok) {
+        setSuccess(true);
+        router.refresh();
+      } else {
+        setError(result.error);
+      }
+    });
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5 max-w-xl">
+      {/* Read-only identity */}
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Name"><ReadOnlyField value={name} /></Field>
+        <Field label="Company"><ReadOnlyField value={humanCompany(company)} /></Field>
+      </div>
+      <Field label="Email"><ReadOnlyField value={email} /></Field>
+
+      {/* Editable */}
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Role">
+          <Select name="role" defaultValue={initialRole}>
+            {ALL_ROLES.map((r) => (
+              <option key={r} value={r}>{humanRole(r)}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Status">
+          <Select name="status" defaultValue={initialStatus}>
+            {ALL_STATUSES.map((s) => (
+              <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+
+      <Field label="Department">
+        <Input
+          name="department"
+          list="dept-list"
+          defaultValue={initialDepartment ?? ""}
+          placeholder="e.g. Technology"
+        />
+        <datalist id="dept-list">
+          {departments.map((d) => <option key={d} value={d} />)}
+        </datalist>
+      </Field>
+
+      <Field label="Line Manager">
+        <Select name="lineManagerId" defaultValue={initialLineManagerId ?? ""}>
+          <option value="">— No line manager —</option>
+          {lineManagers.map((lm) => (
+            <option key={lm.id} value={lm.id}>{lm.name}</option>
+          ))}
+        </Select>
+      </Field>
+
+      {/* Current status callout */}
+      <div className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${STATUS_STYLE[initialStatus]}`}>
+        <span className="font-medium">Current status:</span>
+        <span>{initialStatus}</span>
+        {initialStatus === "PENDING" && (
+          <span className="text-xs">— change Role + Status to ACTIVE to activate this user</span>
+        )}
+      </div>
+
+      {error && (
+        <div className="rounded-lg bg-red-50 border border-red-100 px-3 py-2">
+          <p className="text-sm text-red-700">{error}</p>
+        </div>
+      )}
+      {success && (
+        <div className="rounded-lg bg-green-50 border border-green-100 px-3 py-2">
+          <p className="text-sm text-green-700">User updated successfully.</p>
+        </div>
+      )}
+
+      <div className="flex items-center gap-3 pt-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => router.push("/admin/users")}
+          disabled={isPending}
+        >
+          ← Back
+        </Button>
+        <Button
+          type="submit"
+          disabled={isPending}
+          className="bg-indigo-600 hover:bg-indigo-700 text-white"
+        >
+          {isPending ? "Saving…" : "Save Changes"}
+        </Button>
+      </div>
+    </form>
+  );
+}

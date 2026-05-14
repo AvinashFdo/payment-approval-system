@@ -1,0 +1,234 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireRole } from "@/lib/session";
+import { AppShell } from "@/components/app-shell";
+import { StatusBadge } from "@/components/status-badge";
+import { ApprovalTimeline } from "@/components/approval-timeline";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { getRequestById } from "@/lib/data/requests";
+import { getFinanceTeamMembers, getExecUsers } from "@/lib/data/users";
+import { ApprovalActions } from "./approval-actions";
+import {
+  formatCurrency, formatDate, shortId, humanCompany,
+} from "@/lib/format";
+type ApprovalStage = "LINE_MANAGER" | "EXEC" | "FINANCE_DIRECTOR";
+
+const EXEC_ROLES = ["CHAIRMAN", "CEO", "COO"] as const;
+
+interface Props { params: Promise<{ id: string }> }
+
+export default async function ApprovalDetailPage({ params }: Props) {
+  const session = await requireRole("LINE_MANAGER", "FINANCE_DIRECTOR", "CHAIRMAN", "CEO", "COO");
+  const { user } = session;
+  const { id } = await params;
+
+  const request = await getRequestById(id, user.id, user.role);
+  if (!request) notFound();
+
+  const isLineManager = user.role === "LINE_MANAGER";
+  const isFinanceDirector = user.role === "FINANCE_DIRECTOR";
+  const isExec = (EXEC_ROLES as readonly string[]).includes(user.role);
+
+  const canAct =
+    (isLineManager && request.status === "LM_REVIEW") ||
+    (isExec && request.status === "EXEC_REVIEW" && request.assignedExecId === user.id) ||
+    (isFinanceDirector && request.status === "FD_REVIEW");
+
+  const stage: ApprovalStage = isFinanceDirector
+    ? "FINANCE_DIRECTOR"
+    : isExec
+    ? "EXEC"
+    : "LINE_MANAGER";
+
+  const [financeTeamMembers, execUsers] = await Promise.all([
+    isFinanceDirector ? getFinanceTeamMembers() : Promise.resolve([]),
+    isLineManager ? getExecUsers(request.requester.company) : Promise.resolve([]),
+  ]);
+
+  return (
+    <AppShell user={user}>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        {/* Breadcrumb + header */}
+        <div className="mb-6">
+          <Link href="/approvals" className="text-sm text-indigo-600 hover:text-indigo-800">
+            ← Back to Approvals
+          </Link>
+          <div className="mt-3 flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <div className="flex items-center gap-3">
+                <h1 className="text-2xl font-bold text-gray-900">
+                  Review Request #{shortId(request.id)}
+                </h1>
+                <StatusBadge status={request.status} />
+              </div>
+              <p className="text-sm text-gray-500 mt-0.5">
+                Submitted by <span className="font-medium">{request.requester.name}</span>{" "}
+                · {humanCompany(request.requester.company)} · {formatDate(request.createdAt)}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-6">
+
+          {/* ── Left: request details ──────────────────────────────────────── */}
+          <div className="col-span-2 space-y-6">
+            <Card>
+              <CardHeader><CardTitle>Request Information</CardTitle></CardHeader>
+              <CardContent>
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                  {[
+                    { label: "Payment Description",     value: request.description },
+                    { label: "Payee / Vendor",          value: request.vendor },
+                    { label: "Amount",                  value: formatCurrency(Number(request.amount), request.currency) },
+                    { label: "Payment Frequency",        value: request.billingCycle },
+                    { label: "Currency",                 value: request.currency },
+                    { label: "Department",               value: request.department },
+                    { label: "Company",                  value: humanCompany(request.company) },
+                    { label: "Needed By",                value: formatDate(request.neededByDate) },
+                  ].map(({ label, value }) => (
+                    <div key={label}>
+                      <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">{label}</dt>
+                      <dd className="text-gray-900 font-medium">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="mt-5 pt-5 border-t border-gray-100">
+                  <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">
+                    Business Justification
+                  </dt>
+                  <dd className="text-gray-700 text-sm leading-relaxed whitespace-pre-wrap">
+                    {request.businessJustification}
+                  </dd>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Attachments */}
+            {(request.attachments?.length ?? 0) > 0 && (
+              <Card>
+                <CardHeader><CardTitle>Attachments</CardTitle></CardHeader>
+                <CardContent>
+                  <ul className="space-y-2">
+                    {request.attachments.map((att) => (
+                      <li key={att.id}>
+                        <a
+                          href={att.fileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 text-sm text-indigo-600 hover:text-indigo-800"
+                        >
+                          <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                              d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                          </svg>
+                          {att.fileName}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Prior approvals */}
+            {request.approvals.length > 0 && (
+              <Card>
+                <CardHeader><CardTitle>Prior Decisions</CardTitle></CardHeader>
+                <CardContent>
+                  <ol className="space-y-4">
+                    {request.approvals.map((a: (typeof request.approvals)[number]) => (
+                      <li key={a.id} className="flex gap-3 text-sm">
+                        <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                          <svg className="h-3 w-3" fill="currentColor" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="4" />
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {a.decision === "APPROVED" ? "Approved" : a.decision === "REJECTED" ? "Rejected" : "Changes Requested"}{" "}
+                            by {a.approver.name}
+                          </p>
+                          {a.comment && (
+                            <p className="text-gray-600 mt-0.5 italic">&ldquo;{a.comment}&rdquo;</p>
+                          )}
+                          <p className="text-xs text-gray-400 mt-0.5">
+                            {a.stage === "LINE_MANAGER"
+                              ? "Line Manager"
+                              : a.stage === "EXEC"
+                              ? "Executive"
+                              : "Finance Director"}{" "}
+                            · {formatDate(a.createdAt)}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+
+          {/* ── Right: timeline + actions ──────────────────────────────────── */}
+          <div className="space-y-4">
+            <Card>
+              <CardHeader><CardTitle>Approval Progress</CardTitle></CardHeader>
+              <CardContent>
+                <ApprovalTimeline
+                  status={request.status}
+                  requesterRole={request.requester.role}
+                  approvals={request.approvals.map((a: (typeof request.approvals)[number]) => ({
+                    stage: a.stage,
+                    decision: a.decision,
+                    comment: a.comment,
+                    createdAt: a.createdAt,
+                    approver: { name: a.approver.name },
+                  }))}
+                  requesterName={request.requester.name}
+                  createdAt={request.createdAt}
+                  assignedFinanceMember={request.assignedFinanceMember}
+                  assignedExec={request.assignedExec}
+                />
+              </CardContent>
+            </Card>
+
+            {canAct ? (
+              <Card>
+                <CardHeader><CardTitle>Your Decision</CardTitle></CardHeader>
+                <CardContent>
+                  <ApprovalActions
+                    requestId={request.id}
+                    stage={stage}
+                    isFinanceDirector={isFinanceDirector}
+                    isLineManager={isLineManager}
+                    financeTeamMembers={financeTeamMembers.map((m) => ({
+                      id: m.id,
+                      name: m.name ?? m.email,
+                    }))}
+                    execUsers={execUsers.map((m) => ({
+                      id: m.id,
+                      name: m.name ?? m.email,
+                    }))}
+                  />
+                </CardContent>
+              </Card>
+            ) : (
+              <Card>
+                <CardContent className="py-6">
+                  <p className="text-sm text-gray-500 text-center">
+                    {request.status === "REJECTED"
+                      ? "This request has been rejected."
+                      : request.status === "COMPLETED"
+                      ? "This request has been completed."
+                      : "No action required from you at this stage."}
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+      </main>
+    </AppShell>
+  );
+}

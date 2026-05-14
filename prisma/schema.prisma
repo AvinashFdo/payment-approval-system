@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  EMPLOYEE
+  LINE_MANAGER
+  FINANCE_DIRECTOR
+  FINANCE_TEAM
+  ADMIN
+  CHAIRMAN
+  CEO
+  COO
+}
+
+enum Company {
+  NEXT_EDUCATION_GROUP
+  NEXT_CAMPUS
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+}
+
+enum RequestStatus {
+  SUBMITTED
+  LM_REVIEW
+  EXEC_REVIEW
+  FD_REVIEW
+  PENDING_PAYMENT
+  COMPLETED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ApprovalStage {
+  LINE_MANAGER
+  EXEC
+  FINANCE_DIRECTOR
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+model User {
+  id            String     @id @default(cuid())
+  name          String
+  email         String     @unique
+  role          Role       @default(EMPLOYEE)
+  company       Company
+  department    String?
+  lineManagerId String?
+  lineManager   User?      @relation("TeamMembers", fields: [lineManagerId], references: [id])
+  teamMembers   User[]     @relation("TeamMembers")
+  status        UserStatus @default(PENDING)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  requestsMade         PaymentRequest[] @relation("Requester")
+  approvalsGiven       Approval[]
+  paymentsAssigned     PaymentRequest[] @relation("AssignedFinanceMember")
+  execAssignedRequests PaymentRequest[] @relation("AssignedExec")
+  receiptsUploaded     Receipt[]
+  notifications        Notification[]
+
+  // NextAuth adapter fields
+  accounts Account[]
+  sessions Session[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model PaymentRequest {
+  id                      String        @id @default(cuid())
+  requesterId             String
+  requester               User          @relation("Requester", fields: [requesterId], references: [id])
+  company                 Company
+  department              String
+  vendor                  String
+  description             String
+  amount                  Decimal       @db.Decimal(10, 2)
+  currency                String        @default("USD")
+  billingCycle            String
+  businessJustification   String
+  neededByDate            DateTime
+  status                  RequestStatus @default(SUBMITTED)
+  assignedFinanceMemberId String?
+  assignedFinanceMember   User?         @relation("AssignedFinanceMember", fields: [assignedFinanceMemberId], references: [id])
+  assignedExecId          String?
+  assignedExec            User?         @relation("AssignedExec", fields: [assignedExecId], references: [id])
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+
+  approvals   Approval[]
+  receipt     Receipt?
+  auditLogs   AuditLog[]
+  attachments Attachment[]
+}
+
+model Approval {
+  id         String           @id @default(cuid())
+  requestId  String
+  request    PaymentRequest   @relation(fields: [requestId], references: [id])
+  approverId String
+  approver   User             @relation(fields: [approverId], references: [id])
+  stage      ApprovalStage
+  decision   ApprovalDecision
+  comment    String?
+  createdAt  DateTime         @default(now())
+}
+
+model Receipt {
+  id           String         @id @default(cuid())
+  requestId    String         @unique
+  request      PaymentRequest @relation(fields: [requestId], references: [id])
+  uploadedById String
+  uploadedBy   User           @relation(fields: [uploadedById], references: [id])
+  fileUrl      String
+  fileName     String
+  fileSize     Int
+  uploadedAt   DateTime       @default(now())
+}
+
+model Attachment {
+  id         String         @id @default(cuid())
+  requestId  String
+  request    PaymentRequest @relation(fields: [requestId], references: [id])
+  fileUrl    String
+  fileName   String
+  fileSize   Int
+  uploadedAt DateTime       @default(now())
+}
+
+model AuditLog {
+  id        String         @id @default(cuid())
+  requestId String
+  request   PaymentRequest @relation(fields: [requestId], references: [id])
+  actorId   String
+  action    String
+  metadata  Json?
+  createdAt DateTime       @default(now())
+}
+
+model Department {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  company   Company
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  message   String
+  requestId String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
