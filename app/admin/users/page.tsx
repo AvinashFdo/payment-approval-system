@@ -73,12 +73,13 @@ export default async function AdminUsersPage({ searchParams }: Props) {
         </div>
 
         {/* Filters */}
-        <form method="GET" className="mb-5 flex flex-wrap gap-2">
+        <form method="GET" className="mb-5">
+          <div className="flex flex-col sm:flex-row flex-wrap gap-2">
           <input
             name="search"
             defaultValue={search}
             placeholder="Search name or email…"
-            className="h-10 w-64 rounded-md border border-input bg-white px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-10 w-full sm:w-64 rounded-md border border-input bg-white px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <select
             name="role"
@@ -115,11 +116,13 @@ export default async function AdminUsersPage({ searchParams }: Props) {
               <Button type="button" variant="ghost">Clear</Button>
             </Link>
           )}
+          </div>
         </form>
 
         {/* Table */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[700px]">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Name</th>
@@ -170,6 +173,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
               )}
             </tbody>
           </table>
+          </div>
         </div>
 
         {/* Pagination */}

@@ -143,13 +143,21 @@ interface SidebarProps {
 }
 
 export function Sidebar({ user }: SidebarProps) {
+  // Desktop: collapsed/expanded state (persisted to localStorage)
   const [collapsed, setCollapsed] = useState(true);
+  // Mobile: overlay open/closed
+  const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
 
   useEffect(() => {
     const saved = localStorage.getItem("sidebar-collapsed");
     if (saved !== null) setCollapsed(JSON.parse(saved) as boolean);
   }, []);
+
+  // Close mobile overlay on route change
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
 
   function toggle() {
     const next = !collapsed;
@@ -160,116 +168,158 @@ export function Sidebar({ user }: SidebarProps) {
   const links = NAV_LINKS[user.role] ?? [];
   const initials = getInitials(user.name);
 
+  // On mobile overlay: always show expanded (icons + labels).
+  // On desktop: respect the collapsed/expanded toggle.
+  const showLabels = mobileOpen || !collapsed;
+
+  // Width: mobile overlay always 256px; desktop respects collapsed state.
+  const sidebarWidth = mobileOpen ? 256 : collapsed ? 64 : 240;
+
   return (
-    <aside
-      className="flex flex-col shrink-0 h-screen transition-[width] duration-300 ease-in-out overflow-hidden"
-      style={{ width: collapsed ? 64 : 240, background: "#1e1e2e" }}
-    >
-      {/* Logo */}
-      <div
-        className="flex items-center h-16 px-4 shrink-0 border-b"
-        style={{ borderColor: "rgba(255,255,255,0.08)" }}
+    <>
+      {/* ── Mobile hamburger button (fixed, top-left, hidden on desktop) ─── */}
+      <button
+        onClick={() => setMobileOpen(true)}
+        className="lg:hidden fixed top-4 left-4 z-50 flex h-9 w-9 items-center justify-center rounded-lg bg-[#1e1e2e] text-white shadow-md"
+        aria-label="Open navigation menu"
       >
-        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-600 shrink-0">
-          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-              d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-          </svg>
-        </div>
-        {!collapsed && (
-          <span className="ml-3 font-bold text-white text-sm tracking-wide whitespace-nowrap">PMS</span>
-        )}
-      </div>
+        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
 
-      {/* Nav links */}
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-4 space-y-0.5 px-2">
-        {links.map((link) => {
-          const active = isActive(pathname, link.href);
-          const Icon = link.icon;
-          return (
-            <Link
-              key={link.href}
-              href={link.href}
-              title={collapsed ? link.label : undefined}
-              className={`flex items-center rounded-lg text-sm font-medium transition-colors ${
-                collapsed
-                  ? "w-10 h-10 justify-center mx-auto"
-                  : "gap-3 px-2 py-2.5"
-              } ${
-                active
-                  ? "bg-indigo-600 text-white"
-                  : "text-white/60 hover:text-white hover:bg-white/10"
-              }`}
-            >
-              <Icon className="h-5 w-5 shrink-0" />
-              {!collapsed && (
-                <span className="whitespace-nowrap overflow-hidden text-ellipsis">
-                  {link.label}
-                </span>
-              )}
-            </Link>
-          );
-        })}
+      {/* ── Mobile backdrop (closes sidebar when clicked) ────────────────── */}
+      {mobileOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-40 bg-black/50"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-        <NotificationBell collapsed={collapsed} />
-      </nav>
-
-      {/* User section */}
-      <div
-        className="shrink-0 border-t p-3 space-y-2.5"
-        style={{ background: "#2a2a3e", borderColor: "rgba(255,255,255,0.08)" }}
+      {/* ── Sidebar ──────────────────────────────────────────────────────── */}
+      <aside
+        className={[
+          "flex flex-col shrink-0 h-screen overflow-hidden",
+          "transition-all duration-300 ease-in-out",
+          // Mobile: fixed overlay, slides in from left
+          "fixed lg:relative inset-y-0 left-0 z-50",
+          mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
+        ].join(" ")}
+        style={{ width: sidebarWidth, background: "#1e1e2e" }}
       >
-        <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}>
-          <div
-            className={`flex items-center justify-center rounded-full shrink-0 text-white text-xs font-bold ${ROLE_AVATAR_BG[user.role]}`}
-            style={{ width: 34, height: 34 }}
-          >
-            {initials}
+        {/* Logo / brand */}
+        <div
+          className="flex items-center h-16 px-4 shrink-0 border-b"
+          style={{ borderColor: "rgba(255,255,255,0.08)" }}
+        >
+          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-600 shrink-0">
+            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+            </svg>
           </div>
-          {!collapsed && (
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-white truncate leading-tight">
-                {user.name ?? user.email}
-              </p>
-              <p className="text-xs text-white/40 truncate mt-0.5">
-                {humanCompany(user.company)}
-              </p>
-              <span
-                className={`mt-1 inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium ${ROLE_BADGE[user.role]}`}
-              >
-                {ROLE_LABEL[user.role]}
-              </span>
-            </div>
+          {showLabels && (
+            <span className="ml-3 font-bold text-white text-sm tracking-wide whitespace-nowrap">PMS</span>
           )}
         </div>
 
-        <form action={signOutAction}>
-          <button
-            type="submit"
-            title={collapsed ? "Sign out" : undefined}
-            className={`flex items-center gap-2 w-full rounded-lg px-2 py-1.5 text-xs font-medium text-white/50 hover:text-white hover:bg-white/10 transition-colors ${
-              collapsed ? "justify-center" : ""
-            }`}
-          >
-            <LogOut className="h-4 w-4 shrink-0" />
-            {!collapsed && <span>Sign out</span>}
-          </button>
-        </form>
-      </div>
+        {/* Nav links */}
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden py-4 space-y-0.5 px-2">
+          {links.map((link) => {
+            const active = isActive(pathname, link.href);
+            const Icon = link.icon;
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                title={!showLabels ? link.label : undefined}
+                className={[
+                  "flex items-center rounded-lg text-sm font-medium transition-colors",
+                  showLabels ? "gap-3 px-2 py-2.5" : "w-10 h-10 justify-center mx-auto",
+                  active
+                    ? "bg-indigo-600 text-white"
+                    : "text-white/60 hover:text-white hover:bg-white/10",
+                ].join(" ")}
+              >
+                <Icon className="h-5 w-5 shrink-0" />
+                {showLabels && (
+                  <span className="whitespace-nowrap overflow-hidden text-ellipsis">
+                    {link.label}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
 
-      {/* Collapse toggle */}
-      <button
-        onClick={toggle}
-        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        className="flex items-center justify-center h-9 shrink-0 border-t text-white/30 hover:text-white hover:bg-white/5 transition-colors"
-        style={{ borderColor: "rgba(255,255,255,0.08)" }}
-      >
-        {collapsed ? (
-          <ChevronRight className="h-4 w-4" />
-        ) : (
+          <NotificationBell collapsed={!showLabels} />
+        </nav>
+
+        {/* User section */}
+        <div
+          className="shrink-0 border-t p-3 space-y-2.5"
+          style={{ background: "#2a2a3e", borderColor: "rgba(255,255,255,0.08)" }}
+        >
+          <div className={`flex items-center gap-3 ${!showLabels ? "justify-center" : ""}`}>
+            <div
+              className={`flex items-center justify-center rounded-full shrink-0 text-white text-xs font-bold ${ROLE_AVATAR_BG[user.role]}`}
+              style={{ width: 34, height: 34 }}
+            >
+              {initials}
+            </div>
+            {showLabels && (
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-white truncate leading-tight">
+                  {user.name ?? user.email}
+                </p>
+                <p className="text-xs text-white/40 truncate mt-0.5">
+                  {humanCompany(user.company)}
+                </p>
+                <span
+                  className={`mt-1 inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium ${ROLE_BADGE[user.role]}`}
+                >
+                  {ROLE_LABEL[user.role]}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <form action={signOutAction}>
+            <button
+              type="submit"
+              title={!showLabels ? "Sign out" : undefined}
+              className={[
+                "flex items-center gap-2 w-full rounded-lg px-2 py-1.5 text-xs font-medium",
+                "text-white/50 hover:text-white hover:bg-white/10 transition-colors",
+                !showLabels ? "justify-center" : "",
+              ].join(" ")}
+            >
+              <LogOut className="h-4 w-4 shrink-0" />
+              {showLabels && <span>Sign out</span>}
+            </button>
+          </form>
+        </div>
+
+        {/* Desktop collapse/expand toggle */}
+        <button
+          onClick={toggle}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="hidden lg:flex items-center justify-center h-9 shrink-0 border-t text-white/30 hover:text-white hover:bg-white/5 transition-colors"
+          style={{ borderColor: "rgba(255,255,255,0.08)" }}
+        >
+          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+        </button>
+
+        {/* Mobile close button */}
+        <button
+          onClick={() => setMobileOpen(false)}
+          className="lg:hidden flex items-center justify-center gap-1 h-9 shrink-0 border-t text-white/40 hover:text-white hover:bg-white/5 transition-colors text-xs"
+          style={{ borderColor: "rgba(255,255,255,0.08)" }}
+        >
           <ChevronLeft className="h-4 w-4" />
-        )}
-      </button>
-    </aside>
+          <span>Close</span>
+        </button>
+      </aside>
+    </>
   );
 }

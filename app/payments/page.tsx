@@ -32,7 +32,8 @@ export default async function PaymentsPage() {
           </div>
 
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[700px]">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50">
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">ID</th>
@@ -67,7 +68,7 @@ export default async function PaymentsPage() {
                     const dueSoon = days >= 0 && days <= 3;
                     return (
                       <tr key={req.id} className={`transition-colors ${overdue ? "bg-red-50/40 hover:bg-red-50" : "hover:bg-gray-50"}`}>
-                        <td className="px-4 py-3 font-mono text-xs text-gray-500">#{shortId(req.id)}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
                         <td className="px-4 py-3 text-gray-800 font-medium">{req.requester.name}</td>
                         <td className="px-4 py-3 text-xs text-gray-600">{humanCompany(req.requester.company)}</td>
                         <td className="px-4 py-3 max-w-[140px] truncate text-gray-900">{req.description}</td>
@@ -107,6 +108,7 @@ export default async function PaymentsPage() {
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
 
@@ -120,7 +122,8 @@ export default async function PaymentsPage() {
           </div>
 
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[700px]">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50">
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">ID</th>
@@ -143,7 +146,7 @@ export default async function PaymentsPage() {
                 ) : (
                   completed.map((req) => (
                     <tr key={req.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-4 py-3 font-mono text-xs text-gray-500">#{shortId(req.id)}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
                       <td className="px-4 py-3 text-gray-800 font-medium">{req.requester.name}</td>
                       <td className="px-4 py-3 text-xs text-gray-600">{humanCompany(req.requester.company)}</td>
                       <td className="px-4 py-3 max-w-[140px] truncate text-gray-900">{req.description}</td>
@@ -167,6 +170,7 @@ export default async function PaymentsPage() {
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
 

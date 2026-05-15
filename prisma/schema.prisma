@@ -116,6 +116,7 @@ model VerificationToken {
 
 model PaymentRequest {
   id                      String        @id @default(cuid())
+  requestNumber           String        @unique @default("")
   requesterId             String
   requester               User          @relation("Requester", fields: [requesterId], references: [id])
   company                 Company?

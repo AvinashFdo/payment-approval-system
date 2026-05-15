@@ -58,7 +58,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
             <div>
               <div className="flex items-center gap-3">
                 <h1 className="text-2xl font-bold text-gray-900">
-                  Review Request #{shortId(request.id)}
+                  Review Request {request.requestNumber || `#${shortId(request.id)}`}
                 </h1>
                 <StatusBadge status={request.status} />
               </div>
@@ -70,14 +70,14 @@ export default async function ApprovalDetailPage({ params }: Props) {
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
           {/* ── Left: request details ──────────────────────────────────────── */}
-          <div className="col-span-2 space-y-6">
+          <div className="col-span-1 lg:col-span-2 space-y-6">
             <Card>
               <CardHeader><CardTitle>Request Information</CardTitle></CardHeader>
               <CardContent>
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
                   {[
                     { label: "Payment Description",     value: request.description },
                     { label: "Payee / Vendor",          value: request.vendor },

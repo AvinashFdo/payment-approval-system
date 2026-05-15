@@ -112,7 +112,7 @@ const EXEC_ROLES = ["CHAIRMAN", "CEO", "COO"] as const;
 // ── Main form ─────────────────────────────────────────────────────────────────
 
 export function RequestForm({
-  userRole, userDepartment, userLineManager, userCompany,
+  userRole, userDepartment, userLineManager,
   lineManagers, financeTeamMembers, execUsers, departments, userName,
 }: Props) {
   const router = useRouter();
@@ -180,10 +180,10 @@ export function RequestForm({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
-      <div className="grid grid-cols-3 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
 
         {/* ── Left: form fields ──────────────────────────────────────────── */}
-        <div className="col-span-2 space-y-6">
+        <div className="col-span-1 lg:col-span-2 space-y-6">
 
           {/* Incomplete profile warning */}
           {showIncompleteWarning && (
@@ -203,7 +203,7 @@ export function RequestForm({
             </CardHeader>
             <CardContent className="space-y-5">
               {/* Row 1 — Department + Currency */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Department" error={errors.department?.message}>
                   {userDepartment ? (
                     <>
@@ -237,7 +237,7 @@ export function RequestForm({
               </Field>
 
               {/* Row 2 — Vendor + LM / Exec / Finance Team */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Payee / Vendor" error={errors.vendor?.message}>
                   <Input placeholder="e.g. Adobe Inc." {...register("vendor")} />
                 </Field>
@@ -286,7 +286,7 @@ export function RequestForm({
               </div>
 
               {/* Row 3 — Amount + Frequency */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Amount" error={errors.amount?.message}>
                   <Input
                     type="number"
@@ -318,7 +318,7 @@ export function RequestForm({
               </Field>
 
               {/* Row 4 — Date + Attachment */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Needed By Date" error={errors.neededByDate?.message}>
                   <Input type="date" {...register("neededByDate")} />
                 </Field>

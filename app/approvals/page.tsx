@@ -30,7 +30,8 @@ export default async function ApprovalsPage() {
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[640px]">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">ID</th>
@@ -60,7 +61,7 @@ export default async function ApprovalsPage() {
               ) : (
                 requests.map((req) => (
                   <tr key={req.id} className="hover:bg-indigo-50/30 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">#{shortId(req.id)}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
                     <td className="px-4 py-3 font-medium text-gray-900 max-w-[150px] truncate">
                       {req.description}
                     </td>
@@ -89,6 +90,7 @@ export default async function ApprovalsPage() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       </main>
     </AppShell>

@@ -20,7 +20,7 @@ export default async function LoginPage({
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 to-indigo-950">
       <div className="w-full max-w-sm px-4">
-        <div className="bg-white rounded-2xl shadow-2xl p-10">
+        <div className="bg-white rounded-2xl shadow-2xl p-6 sm:p-10">
           {/* Logo */}
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-600 mb-5 shadow-lg">

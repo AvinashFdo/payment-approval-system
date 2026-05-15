@@ -62,11 +62,11 @@ export default async function RequestDetailPage({ params }: Props) {
           <Link href="/requests" className="text-sm text-indigo-600 hover:text-indigo-800">
             ← All Requests
           </Link>
-          <div className="mt-3 flex items-center justify-between flex-wrap gap-3">
+          <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <div className="flex items-center gap-3">
                 <h1 className="text-2xl font-bold text-gray-900">
-                  Request #{shortId(request.id)}
+                  Request {request.requestNumber || `#${shortId(request.id)}`}
                 </h1>
                 <StatusBadge status={request.status} />
               </div>
@@ -74,7 +74,7 @@ export default async function RequestDetailPage({ params }: Props) {
                 Submitted by <span className="font-medium">{request.requester.name}</span> · {formatDate(request.createdAt)}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {request.status === "WITHDRAWN" ? (
                 <div className="rounded-lg border border-gray-200 bg-gray-100 px-4 py-2 text-sm text-gray-600">
                   This request was withdrawn by the requester
@@ -104,14 +104,14 @@ export default async function RequestDetailPage({ params }: Props) {
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
           {/* ── Left: details ─────────────────────────────────────────────── */}
-          <div className="col-span-2 space-y-6">
+          <div className="col-span-1 lg:col-span-2 space-y-6">
             <Card>
               <CardHeader><CardTitle>Request Information</CardTitle></CardHeader>
               <CardContent>
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
                   {[
                     { label: "Payment Description",     value: request.description },
                     { label: "Payee / Vendor",          value: request.vendor },
@@ -149,7 +149,7 @@ export default async function RequestDetailPage({ params }: Props) {
                 <Card>
                   <CardHeader><CardTitle>Budget Assessment</CardTitle></CardHeader>
                   <CardContent>
-                    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
                       <div>
                         <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Budget Status</dt>
                         <dd>

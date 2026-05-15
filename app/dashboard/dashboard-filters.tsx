@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 
 const PERIOD_OPTIONS = [
   { value: "this_month",    label: "This Month" },
@@ -31,12 +31,26 @@ export function DashboardFilters({
   companyParam, departmentParam, departments, isFiltered,
 }: Props) {
   const [period, setPeriod] = useState(periodParam || "this_month");
+  const formRef = useRef<HTMLFormElement>(null);
+
+  function buildExportUrl() {
+    const form = formRef.current;
+    if (!form) return "/api/dashboard/export";
+    const data = new FormData(form);
+    const params = new URLSearchParams();
+    data.forEach((v, k) => {
+      if (v) params.set(k, String(v));
+    });
+    // period is controlled state
+    params.set("period", period);
+    return `/api/dashboard/export?${params.toString()}`;
+  }
 
   return (
-    <form method="GET">
-      <div className="flex flex-wrap items-end gap-4">
+    <form method="GET" ref={formRef}>
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3">
         {/* Period */}
-        <div className="w-40 flex-shrink-0">
+        <div className="w-full sm:w-40 flex-shrink-0">
           <label className={LABEL_CLS}>Period</label>
           <select
             name="period"
@@ -53,7 +67,7 @@ export function DashboardFilters({
         {/* Custom date range — only visible when period === "custom" */}
         {period === "custom" && (
           <>
-            <div className="w-40 flex-shrink-0">
+            <div className="w-full sm:w-40 flex-shrink-0">
               <label className={LABEL_CLS}>From</label>
               <input
                 type="date"
@@ -62,7 +76,7 @@ export function DashboardFilters({
                 className={`${SELECT_CLS} px-3`}
               />
             </div>
-            <div className="w-40 flex-shrink-0">
+            <div className="w-full sm:w-40 flex-shrink-0">
               <label className={LABEL_CLS}>To</label>
               <input
                 type="date"
@@ -75,7 +89,7 @@ export function DashboardFilters({
         )}
 
         {/* Company — auto-submits to reload filtered department list */}
-        <div className="w-52 flex-shrink-0">
+        <div className="w-full sm:w-52 flex-shrink-0">
           <label className={LABEL_CLS}>Company</label>
           <select
             name="company"
@@ -97,7 +111,7 @@ export function DashboardFilters({
         </div>
 
         {/* Department */}
-        <div className="w-52 flex-shrink-0">
+        <div className="w-full sm:w-52 flex-shrink-0">
           <label className={LABEL_CLS}>Department</label>
           <select name="department" defaultValue={departmentParam} className={SELECT_CLS}>
             <option value="">All Departments</option>
@@ -108,21 +122,35 @@ export function DashboardFilters({
         </div>
 
         {/* Actions */}
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:items-end">
           <button
             type="submit"
-            className="h-9 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700"
+            className="h-9 flex-1 sm:flex-none rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700"
           >
             Apply
           </button>
           {isFiltered && (
             <a
               href="/dashboard"
-              className="h-9 flex items-center rounded-md border border-gray-200 px-3 text-sm text-gray-600 hover:bg-gray-50"
+              className="h-9 flex items-center justify-center flex-1 sm:flex-none rounded-md border border-gray-200 px-3 text-sm text-gray-600 hover:bg-gray-50"
             >
               Clear
             </a>
           )}
+          <a
+            href={buildExportUrl()}
+            onClick={(e) => {
+              (e.currentTarget as HTMLAnchorElement).href = buildExportUrl();
+            }}
+            className="h-9 flex items-center justify-center gap-1.5 flex-1 sm:flex-none rounded-md border border-gray-200 bg-white px-3 text-sm text-gray-600 hover:bg-gray-50"
+            download
+          >
+            <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                d="M12 10v6m0 0l-3-3m3 3l3-3M3 17V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
+            </svg>
+            Export CSV
+          </a>
         </div>
       </div>
     </form>

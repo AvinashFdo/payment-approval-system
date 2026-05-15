@@ -220,6 +220,7 @@ export async function getRecentRequests(
     where: Object.keys(where).length > 0 ? where : {},
     select: {
       id: true,
+      requestNumber: true,
       description: true,
       vendor: true,
       amount: true,

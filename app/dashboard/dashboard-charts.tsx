@@ -40,7 +40,7 @@ export function DashboardCharts({ statusData, volumeData, total, granularity }: 
   }));
 
   return (
-    <div className="grid grid-cols-2 gap-6">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* ── Donut: status breakdown ─────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
         <h2 className="text-sm font-semibold text-gray-700 mb-1">Request Status Breakdown</h2>

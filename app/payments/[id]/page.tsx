@@ -31,7 +31,7 @@ export default async function PaymentDetailPage({ params }: Props) {
             ← Payment Queue
           </Link>
           <h1 className="mt-3 text-2xl font-bold text-gray-900">
-            Process Payment #{shortId(request.id)}
+            Process Payment {request.requestNumber || `#${shortId(request.id)}`}
           </h1>
           <p className="text-sm text-gray-500 mt-0.5">
             Complete the payment and upload proof of transaction.
@@ -46,7 +46,7 @@ export default async function PaymentDetailPage({ params }: Props) {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <dl className="grid grid-cols-3 gap-x-6 gap-y-4 text-sm">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-4 text-sm">
               {[
                 { label: "Requester",    value: request.requester.name },
                 { label: "Department",   value: request.requester.department ?? "—" },

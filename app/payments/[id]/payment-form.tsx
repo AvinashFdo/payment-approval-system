@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { CARD_HOLDER_NAME, PAYMENT_METHODS, type PaymentMethod } from "@/lib/config";
+import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/config";
 
 interface Props {
   requestId: string;
@@ -125,9 +125,9 @@ export function PaymentForm({ requestId }: Props) {
   }
 
   return (
-    <div className="grid grid-cols-3 gap-6 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
       {/* ── Left: form ──────────────────────────────────────────────────── */}
-      <form ref={formRef} onSubmit={handleSubmit} className="col-span-2 space-y-5">
+      <form ref={formRef} onSubmit={handleSubmit} className="col-span-1 lg:col-span-2 space-y-5">
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5">
           <h2 className="text-sm font-semibold text-gray-700">Payment Details</h2>
 
@@ -145,20 +145,15 @@ export function PaymentForm({ requestId }: Props) {
           </Field>
 
           {isCreditCard && (
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Card Holder">
-                <Input name="cardHolder" defaultValue={CARD_HOLDER_NAME} disabled={isPending} />
-              </Field>
-              <Field label="Last 4 Digits" hint="Numbers only">
-                <Input
-                  name="cardLast4"
-                  maxLength={4}
-                  pattern="\d{4}"
-                  placeholder="1234"
-                  disabled={isPending}
-                />
-              </Field>
-            </div>
+            <Field label="Last 4 Digits" hint="Numbers only">
+              <Input
+                name="cardLast4"
+                maxLength={4}
+                pattern="\d{4}"
+                placeholder="1234"
+                disabled={isPending}
+              />
+            </Field>
           )}
 
           <div className="grid grid-cols-2 gap-4">
@@ -251,7 +246,7 @@ export function PaymentForm({ requestId }: Props) {
         )}
 
         {/* Actions */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <Button
             type="button"
             variant="outline"

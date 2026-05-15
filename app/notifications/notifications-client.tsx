@@ -153,7 +153,7 @@ export function NotificationsClient({
   return (
     <div className="space-y-6">
       {/* Page header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Notifications</h1>
           <p className="text-sm text-gray-500 mt-0.5">
@@ -165,7 +165,7 @@ export function NotificationsClient({
         {unreadCount > 0 && (
           <button
             onClick={handleMarkAllRead}
-            className="mt-1 text-sm font-medium text-indigo-600 hover:text-indigo-800 transition-colors"
+            className="text-sm font-medium text-indigo-600 hover:text-indigo-800 transition-colors shrink-0"
           >
             Mark all as read
           </button>
@@ -179,7 +179,7 @@ export function NotificationsClient({
             <Bell className="h-8 w-8 text-gray-300" />
           </div>
           <h3 className="text-sm font-semibold text-gray-700">
-            You're all caught up
+            You&apos;re all caught up
           </h3>
           <p className="text-sm text-gray-400 mt-1">No notifications yet</p>
         </div>
@@ -198,7 +198,7 @@ export function NotificationsClient({
                 <button
                   key={n.id}
                   onClick={() => handleClickNotification(n)}
-                  className={`w-full text-left flex items-start gap-3 p-4 rounded-xl border transition-all hover:shadow-sm ${
+                  className={`w-full text-left flex items-start gap-3 p-4 min-h-[64px] rounded-xl border transition-all hover:shadow-sm ${
                     n.read
                       ? "bg-white border-gray-100 hover:border-gray-200"
                       : "bg-indigo-50/60 border-indigo-100 hover:border-indigo-200"

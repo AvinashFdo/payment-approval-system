@@ -126,7 +126,7 @@ export default async function DashboardPage({ searchParams }: Props) {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
         {/* Header + inline filters */}
-        <div className="flex items-start justify-between gap-6">
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
             <p className="text-sm text-gray-500 mt-0.5">
@@ -145,7 +145,7 @@ export default async function DashboardPage({ searchParams }: Props) {
         </div>
 
         {/* KPI cards */}
-        <div className="grid grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           <KpiCard
             label="Awaiting LM Approval"
             value={String(kpis.newRequests.value)}
@@ -203,7 +203,8 @@ export default async function DashboardPage({ searchParams }: Props) {
             </div>
           </div>
 
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[800px]">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">ID</th>
@@ -226,7 +227,7 @@ export default async function DashboardPage({ searchParams }: Props) {
               ) : (
                 recentRequests.map((req) => (
                   <tr key={req.id} className="hover:bg-indigo-50/30 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">#{shortId(req.id)}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
                     <td className="px-4 py-3 text-xs">
                       <div className="font-medium text-gray-800">{req.requester.name}</div>
                       <div className="text-gray-400">{humanCompany(req.requester.company)}</div>
@@ -259,6 +260,7 @@ export default async function DashboardPage({ searchParams }: Props) {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       </main>
     </AppShell>

@@ -126,8 +126,17 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
 
   const status = await getInitialStatus(user.role, data.lineManagerId);
 
+  // Generate REQ-YYYY-NNNN sequential number
+  const currentYear = new Date().getFullYear();
+  const yearStart = new Date(`${currentYear}-01-01T00:00:00.000Z`);
+  const countThisYear = await db.paymentRequest.count({
+    where: { createdAt: { gte: yearStart } },
+  });
+  const requestNumber = `REQ-${currentYear}-${String(countThisYear + 1).padStart(4, "0")}`;
+
   const request = await db.paymentRequest.create({
     data: {
+      requestNumber,
       requesterId: user.id,
       company: dbUser.company,
       department: data.department,

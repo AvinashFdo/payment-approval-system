@@ -86,15 +86,15 @@ export function EditUserForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5 max-w-xl">
+    <form onSubmit={handleSubmit} className="space-y-5">
       {/* Read-only identity */}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Name"><ReadOnlyField value={name} /></Field>
         <Field label="Email"><ReadOnlyField value={email} /></Field>
       </div>
 
       {/* Editable fields */}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Role">
           <Select name="role" defaultValue={initialRole}>
             {ALL_ROLES.map((r) => (
@@ -161,19 +161,20 @@ export function EditUserForm({
         </div>
       )}
 
-      <div className="flex items-center gap-3 pt-2">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
         <Button
           type="button"
           variant="outline"
           onClick={() => router.push("/admin/users")}
           disabled={isPending}
+          className="sm:w-auto"
         >
           ← Back
         </Button>
         <Button
           type="submit"
           disabled={isPending}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white"
+          className="bg-indigo-600 hover:bg-indigo-700 text-white sm:w-auto"
         >
           {isPending ? "Saving…" : "Save Changes"}
         </Button>

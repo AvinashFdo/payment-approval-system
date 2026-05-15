@@ -59,24 +59,24 @@ export default async function AllRequestsPage({ searchParams }: Props) {
 
         {/* Filters */}
         <form method="GET" className="mb-5">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col sm:flex-row flex-wrap gap-2">
             <input
               name="search"
               defaultValue={search}
               placeholder="Search by description, vendor or ID…"
-              className="flex h-10 w-full max-w-xs rounded-md border border-input bg-white px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-10 w-full sm:max-w-xs rounded-md border border-input bg-white px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             <select
               name="company"
               defaultValue={company}
-              className="h-10 rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {COMPANIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
             <select
               name="status"
               defaultValue={status}
-              className="h-10 rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
@@ -90,7 +90,8 @@ export default async function AllRequestsPage({ searchParams }: Props) {
         </form>
 
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[640px]">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">ID</th>
@@ -113,7 +114,7 @@ export default async function AllRequestsPage({ searchParams }: Props) {
               ) : (
                 requests.map((req) => (
                   <tr key={req.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">#{shortId(req.id)}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
                     <td className="px-4 py-3 text-gray-600 text-xs">
                       <div className="font-medium text-gray-900">{req.requester.name}</div>
                       <div className="text-gray-400">{humanCompany(req.requester.company)}</div>
@@ -135,6 +136,7 @@ export default async function AllRequestsPage({ searchParams }: Props) {
               )}
             </tbody>
           </table>
+          </div>
         </div>
 
         {totalPages > 1 && (
