@@ -210,9 +210,6 @@ export function RequestForm({
                       {/* Hidden input keeps the value in RHF for form submission */}
                       <input type="hidden" {...register("department")} />
                       <ReadOnlyValue value={userDepartment} />
-                      <p className="text-xs text-gray-400 mt-1">
-                        Your department is set by your administrator
-                      </p>
                     </>
                   ) : (
                     <>
