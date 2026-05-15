@@ -10,6 +10,14 @@ import { createNotificationForMany } from "@/lib/notifications";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
+  logger: {
+    error: (code, ...message) => {
+      console.error("[AUTH ERROR]", code, message);
+    },
+    warn: (code) => {
+      console.warn("[AUTH WARN]", code);
+    },
+  },
   adapter: PrismaAdapter(db),
   session: {
     // JWT strategy: session is a signed cookie — no DB read needed in middleware.
@@ -20,58 +28,76 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     ...authConfig.callbacks,
 
     async signIn({ user, account }) {
-      if (!user.email) return false;
+      console.log("[AUTH] signIn callback fired", {
+        email: user.email,
+        provider: account?.provider,
+      });
 
-      // Any Microsoft 365 authenticated user is allowed in — they land on
-      // /pending-activation until Admin assigns their company, role, and department.
-
-      if (account?.provider === "microsoft-entra-id") {
-        const existing = await db.user.findUnique({
-          where: { email: user.email },
-        });
-
-        if (!existing) {
-          const newUser = await db.user.create({
-            data: {
-              email: user.email,
-              name: user.name ?? user.email,
-              // company is not auto-detected — Admin assigns it during activation
-              status: UserStatus.PENDING,
-            },
-          });
-
-          // Notify admin of pending activation — non-blocking
-          try {
-            const adminEmail = process.env.ADMIN_EMAIL;
-            const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
-            if (adminEmail) {
-              await sendEmail(
-                adminEmail,
-                `New user pending activation: ${newUser.name}`,
-                newUserPendingToAdmin(
-                  newUser.name,
-                  newUser.email,
-                  `${appUrl}/admin/users/${newUser.id}`
-                )
-              );
-            }
-            // In-app notifications for all ADMIN users
-            const admins = await db.user.findMany({
-              where: { role: "ADMIN", status: "ACTIVE" },
-              select: { id: true },
-            });
-            await createNotificationForMany(
-              admins.map((u) => u.id),
-              "New User Pending Activation",
-              `${newUser.name} (${newUser.email}) has signed in for the first time and needs activation`
-            );
-          } catch (emailError) {
-            console.error("Email notification failed:", emailError);
-          }
-        }
+      if (!user.email) {
+        console.error("[AUTH] signIn rejected: no email on user object");
+        return false;
       }
 
-      return true;
+      try {
+        // Any Microsoft 365 authenticated user is allowed in — they land on
+        // /pending-activation until Admin assigns their company, role, and department.
+
+        if (account?.provider === "microsoft-entra-id") {
+          const existing = await db.user.findUnique({
+            where: { email: user.email },
+          });
+
+          console.log("[AUTH] DB lookup result:", existing ? "user exists" : "new user");
+
+          if (!existing) {
+            const newUser = await db.user.create({
+              data: {
+                email: user.email,
+                name: user.name ?? user.email,
+                // company is not auto-detected — Admin assigns it during activation
+                status: UserStatus.PENDING,
+              },
+            });
+
+            console.log("[AUTH] New user created:", newUser.id);
+
+            // Notify admin of pending activation — non-blocking
+            try {
+              const adminEmail = process.env.ADMIN_EMAIL;
+              const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+              if (adminEmail) {
+                await sendEmail(
+                  adminEmail,
+                  `New user pending activation: ${newUser.name}`,
+                  newUserPendingToAdmin(
+                    newUser.name,
+                    newUser.email,
+                    `${appUrl}/admin/users/${newUser.id}`
+                  )
+                );
+              }
+              // In-app notifications for all ADMIN users
+              const admins = await db.user.findMany({
+                where: { role: "ADMIN", status: "ACTIVE" },
+                select: { id: true },
+              });
+              await createNotificationForMany(
+                admins.map((u) => u.id),
+                "New User Pending Activation",
+                `${newUser.name} (${newUser.email}) has signed in for the first time and needs activation`
+              );
+            } catch (emailError) {
+              console.error("[AUTH] Email notification failed:", emailError);
+            }
+          }
+        }
+
+        console.log("[AUTH] signIn returning true for", user.email);
+        return true;
+      } catch (err) {
+        console.error("[AUTH] signIn callback threw an error:", err);
+        return false;
+      }
     },
 
     async jwt({ token, trigger }) {
