@@ -125,16 +125,14 @@ export default async function DashboardPage({ searchParams }: Props) {
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
-        {/* Header */}
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Showing data for: <span className="font-medium text-gray-700">{periodSubtitle}</span>
-          </p>
-        </div>
-
-        {/* Filter bar */}
-        <div className="bg-white rounded-xl border border-gray-200 px-5 py-4 shadow-sm">
+        {/* Header + inline filters */}
+        <div className="flex items-start justify-between gap-6">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
+            <p className="text-sm text-gray-500 mt-0.5">
+              Showing data for: <span className="font-medium text-gray-700">{periodSubtitle}</span>
+            </p>
+          </div>
           <DashboardFilters
             periodParam={periodParam}
             dateFromParam={dateFromParam}
