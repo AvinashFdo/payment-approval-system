@@ -77,13 +77,20 @@ export default async function DashboardPage({ searchParams }: Props) {
         </div>
 
         {/* KPI cards */}
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-5 gap-4">
           <KpiCard
             label="Awaiting LM Approval"
             value={String(kpis.newRequests.value)}
             sub="Requests at Line Manager stage"
             change={kpis.newRequests.change}
             accent="border-t-blue-500"
+          />
+          <KpiCard
+            label="Awaiting Exec Approval"
+            value={String(kpis.awaitingExecApproval.value)}
+            sub="Requests at Executive stage"
+            change={kpis.awaitingExecApproval.change}
+            accent="border-t-orange-600"
           />
           <KpiCard
             label="Awaiting FD Approval"
@@ -97,7 +104,7 @@ export default async function DashboardPage({ searchParams }: Props) {
             value={String(kpis.pendingPayment.value)}
             sub="Assigned to Finance Team"
             change={kpis.pendingPayment.change}
-            accent="border-t-orange-500"
+            accent="border-t-violet-500"
           />
           <KpiCard
             label="Completed This Month"

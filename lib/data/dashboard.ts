@@ -30,14 +30,18 @@ export async function getDashboardKpis(company?: Company, department?: string) {
 
   const [
     lmReviewCount,
+    execReviewCount,
     fdReviewCount,
     pendingPaymentCount,
     thisMonthCompleted,
     lastMonthCompleted,
     thisMonthCreated,
     lastMonthCreated,
+    thisMonthExec,
+    lastMonthExec,
   ] = await Promise.all([
     db.paymentRequest.count({ where: { ...co, status: "LM_REVIEW" } }),
+    db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW" } }),
     db.paymentRequest.count({ where: { ...co, status: "FD_REVIEW" } }),
     db.paymentRequest.count({ where: { ...co, status: "PENDING_PAYMENT" } }),
     db.paymentRequest.aggregate({
@@ -51,12 +55,18 @@ export async function getDashboardKpis(company?: Company, department?: string) {
     }),
     db.paymentRequest.count({ where: { ...co, createdAt: thisMonth } }),
     db.paymentRequest.count({ where: { ...co, createdAt: lastMonth } }),
+    db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW", createdAt: thisMonth } }),
+    db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW", createdAt: lastMonth } }),
   ]);
 
   return {
     newRequests: {
       value: lmReviewCount,
       change: pctChange(thisMonthCreated, lastMonthCreated),
+    },
+    awaitingExecApproval: {
+      value: execReviewCount,
+      change: pctChange(thisMonthExec, lastMonthExec),
     },
     pendingApproval: {
       value: fdReviewCount,
