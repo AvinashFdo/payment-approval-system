@@ -5,6 +5,11 @@ const nextConfig = {
       bodySizeLimit: "10mb",
     },
   },
+  env: {
+    AUTH_SECRET: process.env.AUTH_SECRET,
+    NEXTAUTH_SECRET: process.env.AUTH_SECRET,
+    NEXTAUTH_URL: process.env.AUTH_URL,
+  },
 };
 
 export default nextConfig;
