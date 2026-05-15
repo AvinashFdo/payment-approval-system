@@ -1,0 +1,118 @@
+"use client";
+
+import { useState } from "react";
+
+const PERIOD_OPTIONS = [
+  { value: "this_month",    label: "This Month" },
+  { value: "last_month",    label: "Last Month" },
+  { value: "last_3_months", label: "Last 3 Months" },
+  { value: "last_6_months", label: "Last 6 Months" },
+  { value: "this_year",     label: "This Year" },
+  { value: "custom",        label: "Custom Range" },
+];
+
+interface Props {
+  periodParam:     string;
+  dateFromParam:   string;
+  dateToParam:     string;
+  companyParam:    string;
+  departmentParam: string;
+  departments:     string[];
+  isFiltered:      boolean;
+}
+
+const SELECT_CLS =
+  "h-9 rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-700 " +
+  "focus:outline-none focus:ring-2 focus:ring-indigo-500";
+const LABEL_CLS = "block text-xs font-medium text-gray-500 mb-1";
+
+export function DashboardFilters({
+  periodParam, dateFromParam, dateToParam,
+  companyParam, departmentParam, departments, isFiltered,
+}: Props) {
+  const [period, setPeriod] = useState(periodParam || "this_month");
+
+  return (
+    <form method="GET">
+      <div className="flex flex-wrap items-end gap-4">
+        {/* Period */}
+        <div>
+          <label className={LABEL_CLS}>Period</label>
+          <select
+            name="period"
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+            className={SELECT_CLS}
+          >
+            {PERIOD_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* Custom date range — only visible when period === "custom" */}
+        {period === "custom" && (
+          <>
+            <div>
+              <label className={LABEL_CLS}>From</label>
+              <input
+                type="date"
+                name="dateFrom"
+                defaultValue={dateFromParam}
+                className={`${SELECT_CLS} px-3`}
+              />
+            </div>
+            <div>
+              <label className={LABEL_CLS}>To</label>
+              <input
+                type="date"
+                name="dateTo"
+                defaultValue={dateToParam}
+                className={`${SELECT_CLS} px-3`}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Company */}
+        <div>
+          <label className={LABEL_CLS}>Company</label>
+          <select name="company" defaultValue={companyParam} className={SELECT_CLS}>
+            <option value="">All Companies</option>
+            <option value="NEXT_EDUCATION_GROUP">NEXT Education Group</option>
+            <option value="NEXT_CAMPUS">NEXT Campus</option>
+          </select>
+        </div>
+
+        {/* Department */}
+        <div>
+          <label className={LABEL_CLS}>Department</label>
+          <select name="department" defaultValue={departmentParam} className={SELECT_CLS}>
+            <option value="">All Departments</option>
+            {departments.map((d) => (
+              <option key={d} value={d}>{d}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* Actions */}
+        <div className="flex items-end gap-2">
+          <button
+            type="submit"
+            className="h-9 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700"
+          >
+            Apply
+          </button>
+          {isFiltered && (
+            <a
+              href="/dashboard"
+              className="h-9 flex items-center rounded-md border border-gray-200 px-3 text-sm text-gray-600 hover:bg-gray-50"
+            >
+              Clear
+            </a>
+          )}
+        </div>
+      </div>
+    </form>
+  );
+}

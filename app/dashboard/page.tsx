@@ -3,19 +3,29 @@ import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 import { StatusBadge } from "@/components/status-badge";
 import { DashboardCharts } from "./dashboard-charts";
+import { DashboardFilters } from "./dashboard-filters";
 import {
   getDashboardKpis,
   getStatusBreakdown,
   getMonthlyVolume,
   getRecentRequests,
+  getPeriodRange,
 } from "@/lib/data/dashboard";
 import { getDepartments } from "@/lib/data/departments";
 import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
 import type { Company } from "@prisma/client";
 
 interface Props {
-  searchParams: Promise<{ company?: string; department?: string }>;
+  searchParams: Promise<{
+    period?:     string;
+    dateFrom?:   string;
+    dateTo?:     string;
+    company?:    string;
+    department?: string;
+  }>;
 }
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 const VALID_COMPANIES: Company[] = ["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS"];
 function parseCompany(v: string | undefined): Company | undefined {
@@ -23,10 +33,38 @@ function parseCompany(v: string | undefined): Company | undefined {
   return undefined;
 }
 
+const COMPLETED_LABELS: Record<string, string> = {
+  this_month:    "Completed This Month",
+  last_month:    "Completed Last Month",
+  last_3_months: "Completed Last 3 Months",
+  last_6_months: "Completed Last 6 Months",
+  this_year:     "Completed This Year",
+  custom:        "Completed in Period",
+};
+
+function formatPeriodSubtitle(period: string, start: Date, end: Date): string {
+  const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) =>
+    d.toLocaleDateString("en-US", opts);
+
+  switch (period) {
+    case "this_month":
+    case "last_month":
+      return fmt(start, { month: "long", year: "numeric" });
+    case "this_year":
+      return String(start.getFullYear());
+    case "custom":
+      return `${fmt(start, { month: "short", day: "numeric", year: "numeric" })} — ${fmt(end, { month: "short", day: "numeric", year: "numeric" })}`;
+    default:
+      return `${fmt(start, { month: "short", year: "numeric" })} — ${fmt(end, { month: "short", year: "numeric" })}`;
+  }
+}
+
+// ── KPI card ──────────────────────────────────────────────────────────────────
+
 interface KpiCardProps {
-  label: string;
-  value: string;
-  sub?: string;
+  label:  string;
+  value:  string;
+  sub?:   string;
   change: number | null;
   accent: string;
 }
@@ -39,41 +77,73 @@ function KpiCard({ label, value, sub, change, accent }: KpiCardProps) {
       {sub && <p className="mt-0.5 text-xs text-gray-400">{sub}</p>}
       {change !== null && (
         <p className={`mt-2 text-xs font-medium ${change >= 0 ? "text-green-600" : "text-red-600"}`}>
-          {change >= 0 ? "▲" : "▼"} {Math.abs(change)}% vs last month
+          {change >= 0 ? "▲" : "▼"} {Math.abs(change)}% vs prev. period
         </p>
       )}
     </div>
   );
 }
 
+// ── Page ──────────────────────────────────────────────────────────────────────
+
 export default async function DashboardPage({ searchParams }: Props) {
   const session = await requireRole("FINANCE_DIRECTOR", "ADMIN", "CHAIRMAN", "CEO", "COO");
   const { user } = session;
-  const { company: companyParam, department: departmentParam } = await searchParams;
-  const companyFilter = parseCompany(companyParam);
-  const departmentFilter = departmentParam || undefined;
 
-  const [kpis, statusBreakdown, volumeData, recentRequests, allDepartments] = await Promise.all([
-    getDashboardKpis(companyFilter, departmentFilter),
-    getStatusBreakdown(companyFilter, departmentFilter),
-    getMonthlyVolume(companyFilter, departmentFilter),
-    getRecentRequests(companyFilter, departmentFilter),
+  const {
+    period:     periodParam     = "this_month",
+    dateFrom:   dateFromParam   = "",
+    dateTo:     dateToParam     = "",
+    company:    companyParam    = "",
+    department: departmentParam = "",
+  } = await searchParams;
+
+  const companyFilter    = parseCompany(companyParam);
+  const departmentFilter = departmentParam || undefined;
+  const periodRange      = getPeriodRange(periodParam, dateFromParam, dateToParam);
+
+  const [kpis, statusBreakdown, volumeResult, recentRequests, allDepartments] = await Promise.all([
+    getDashboardKpis(companyFilter, departmentFilter, periodRange),
+    getStatusBreakdown(companyFilter, departmentFilter, periodRange),
+    getMonthlyVolume(companyFilter, departmentFilter, periodRange),
+    getRecentRequests(companyFilter, departmentFilter, periodRange),
     getDepartments(),
   ]);
 
-  const totalRequests = statusBreakdown.reduce((sum, s) => sum + s.count, 0);
-  const isFiltered = !!(companyFilter || departmentFilter);
+  const { data: volumeData, granularity } = volumeResult;
+  const totalRequests  = statusBreakdown.reduce((sum, s) => sum + s.count, 0);
+  const completedLabel = COMPLETED_LABELS[periodParam] ?? "Completed in Period";
+  const periodSubtitle = formatPeriodSubtitle(periodParam, periodRange.start, periodRange.end);
+
+  const isFiltered = !!(
+    companyFilter || departmentFilter ||
+    (periodParam && periodParam !== "this_month") ||
+    dateFromParam || dateToParam
+  );
 
   return (
     <AppShell user={user}>
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
         {/* Header */}
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            Overview of payment requests across all entities
+            Showing data for: <span className="font-medium text-gray-700">{periodSubtitle}</span>
           </p>
+        </div>
+
+        {/* Filter bar */}
+        <div className="bg-white rounded-xl border border-gray-200 px-5 py-4 shadow-sm">
+          <DashboardFilters
+            periodParam={periodParam}
+            dateFromParam={dateFromParam}
+            dateToParam={dateToParam}
+            companyParam={companyParam}
+            departmentParam={departmentParam}
+            departments={allDepartments}
+            isFiltered={isFiltered}
+          />
         </div>
 
         {/* KPI cards */}
@@ -107,10 +177,10 @@ export default async function DashboardPage({ searchParams }: Props) {
             accent="border-t-blue-500"
           />
           <KpiCard
-            label="Completed This Month"
-            value={formatCurrency(kpis.completedThisMonth.value, "USD")}
-            sub={`${kpis.completedThisMonth.count} request${kpis.completedThisMonth.count !== 1 ? "s" : ""}`}
-            change={kpis.completedThisMonth.change}
+            label={completedLabel}
+            value={formatCurrency(kpis.completedThisPeriod.value, "USD")}
+            sub={`${kpis.completedThisPeriod.count} request${kpis.completedThisPeriod.count !== 1 ? "s" : ""}`}
+            change={kpis.completedThisPeriod.change}
             accent="border-t-green-500"
           />
         </div>
@@ -120,51 +190,19 @@ export default async function DashboardPage({ searchParams }: Props) {
           statusData={statusBreakdown}
           volumeData={volumeData}
           total={totalRequests}
+          granularity={granularity}
         />
 
-        {/* Recent requests */}
+        {/* Requests table */}
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
           <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
             <div>
-              <h2 className="text-sm font-semibold text-gray-700">Recent Payment Requests</h2>
-              <p className="text-xs text-gray-400 mt-0.5">Last 10 requests</p>
+              <h2 className="text-sm font-semibold text-gray-700">Payment Requests</h2>
+              <p className="text-xs text-gray-400 mt-0.5">
+                {recentRequests.length} request{recentRequests.length !== 1 ? "s" : ""} in period
+                {recentRequests.length === 50 ? " (showing first 50)" : ""}
+              </p>
             </div>
-            {/* Filters */}
-            <form method="GET" className="flex items-center gap-2">
-              <select
-                name="company"
-                defaultValue={companyParam ?? ""}
-                className="h-8 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <option value="">All Companies</option>
-                <option value="NEXT_EDUCATION_GROUP">NEXT Education Group</option>
-                <option value="NEXT_CAMPUS">NEXT Campus</option>
-              </select>
-              <select
-                name="department"
-                defaultValue={departmentParam ?? ""}
-                className="h-8 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <option value="">All Departments</option>
-                {allDepartments.map((d) => (
-                  <option key={d} value={d}>{d}</option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                className="h-8 rounded-md bg-indigo-600 px-3 text-xs font-medium text-white hover:bg-indigo-700"
-              >
-                Filter
-              </button>
-              {isFiltered && (
-                <a
-                  href="/dashboard"
-                  className="h-8 flex items-center rounded-md border border-gray-200 px-3 text-xs text-gray-600 hover:bg-gray-50"
-                >
-                  Clear
-                </a>
-              )}
-            </form>
           </div>
 
           <table className="w-full text-sm">
@@ -184,7 +222,7 @@ export default async function DashboardPage({ searchParams }: Props) {
               {recentRequests.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-12 text-center text-sm text-gray-400">
-                    No requests found.
+                    No requests found for this period.
                   </td>
                 </tr>
               ) : (

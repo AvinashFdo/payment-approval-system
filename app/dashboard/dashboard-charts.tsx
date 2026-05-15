@@ -19,9 +19,10 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 interface Props {
-  statusData: StatusBreakdown;
-  volumeData: MonthlyVolume;
-  total: number;
+  statusData:   StatusBreakdown;
+  volumeData:   MonthlyVolume;
+  total:        number;
+  granularity:  "daily" | "monthly";
 }
 
 function yAxisTick(v: unknown): string {
@@ -31,7 +32,7 @@ function yAxisTick(v: unknown): string {
   return `$${n}`;
 }
 
-export function DashboardCharts({ statusData, volumeData, total }: Props) {
+export function DashboardCharts({ statusData, volumeData, total, granularity }: Props) {
   const pieData = statusData.map((s) => ({
     name: STATUS_LABEL[s.status] ?? s.status,
     value: s.count,
@@ -93,10 +94,14 @@ export function DashboardCharts({ statusData, volumeData, total }: Props) {
         </div>
       </div>
 
-      {/* ── Line: monthly payment volume ────────────────────────────────── */}
+      {/* ── Line: volume chart ──────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
-        <h2 className="text-sm font-semibold text-gray-700 mb-1">Monthly Request Volume</h2>
-        <p className="text-xs text-gray-400 mb-4">Total requested amount per month (all currencies)</p>
+        <h2 className="text-sm font-semibold text-gray-700 mb-1">
+          {granularity === "daily" ? "Daily Request Volume" : "Monthly Request Volume"}
+        </h2>
+        <p className="text-xs text-gray-400 mb-4">
+          Total requested amount per {granularity === "daily" ? "day" : "month"} (all currencies)
+        </p>
 
         <div className="h-[240px]">
           <ResponsiveContainer width="100%" height="100%">

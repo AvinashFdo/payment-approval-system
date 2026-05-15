@@ -1,16 +1,15 @@
 import { db } from "@/lib/db";
 import type { Company, RequestStatus } from "@prisma/client";
+import {
+  startOfMonth, endOfMonth, startOfDay, endOfDay,
+  startOfYear, subMonths, addDays, differenceInDays, format,
+} from "date-fns";
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function pctChange(current: number, prev: number): number | null {
   if (prev === 0) return null;
   return Math.round(((current - prev) / prev) * 100);
-}
-
-function monthRange(year: number, month: number) {
-  return {
-    gte: new Date(year, month, 1),
-    lt: new Date(year, month + 1, 1),
-  };
 }
 
 function buildWhere(company?: Company, department?: string) {
@@ -20,114 +19,205 @@ function buildWhere(company?: Company, department?: string) {
   };
 }
 
-export async function getDashboardKpis(company?: Company, department?: string) {
+// ── Period range ──────────────────────────────────────────────────────────────
+
+export type PeriodRange = { start: Date; end: Date };
+
+export function getPeriodRange(
+  period?: string,
+  dateFrom?: string,
+  dateTo?: string,
+): PeriodRange {
   const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth();
-  const thisMonth = monthRange(y, m);
-  const lastMonth = monthRange(y, m - 1);
-  const co = buildWhere(company, department);
+  switch (period) {
+    case "last_month": {
+      const d = subMonths(now, 1);
+      return { start: startOfMonth(d), end: endOfMonth(d) };
+    }
+    case "last_3_months":
+      return { start: startOfMonth(subMonths(now, 3)), end: endOfDay(now) };
+    case "last_6_months":
+      return { start: startOfMonth(subMonths(now, 6)), end: endOfDay(now) };
+    case "this_year":
+      return { start: startOfYear(now), end: endOfDay(now) };
+    case "custom":
+      return {
+        start: dateFrom ? startOfDay(new Date(dateFrom)) : startOfMonth(now),
+        end:   dateTo   ? endOfDay(new Date(dateTo))     : endOfDay(now),
+      };
+    default: // this_month
+      return { start: startOfMonth(now), end: endOfDay(now) };
+  }
+}
+
+// ── KPIs ──────────────────────────────────────────────────────────────────────
+
+export async function getDashboardKpis(
+  company?: Company,
+  department?: string,
+  periodRange?: PeriodRange,
+) {
+  const range = periodRange ?? getPeriodRange();
+  const co    = buildWhere(company, department);
+
+  const dateFilter = { gte: range.start, lte: range.end };
+
+  // Previous equivalent period for % change
+  const periodMs   = range.end.getTime() - range.start.getTime();
+  const prevEnd    = new Date(range.start.getTime() - 1);
+  const prevStart  = new Date(range.start.getTime() - periodMs);
+  const prevFilter = { gte: prevStart, lte: prevEnd };
 
   const [
     lmReviewCount,
     execReviewCount,
     fdReviewCount,
     pendingPaymentCount,
-    thisMonthCompleted,
-    lastMonthCompleted,
-    thisMonthCreated,
-    lastMonthCreated,
-    thisMonthExec,
-    lastMonthExec,
+    periodCompleted,
+    prevPeriodCompleted,
+    periodCreated,
+    prevPeriodCreated,
+    prevPeriodExec,
   ] = await Promise.all([
-    db.paymentRequest.count({ where: { ...co, status: "LM_REVIEW" } }),
-    db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW" } }),
-    db.paymentRequest.count({ where: { ...co, status: "FD_REVIEW" } }),
-    db.paymentRequest.count({ where: { ...co, status: "PENDING_PAYMENT" } }),
+    db.paymentRequest.count({ where: { ...co, status: "LM_REVIEW",       createdAt: dateFilter } }),
+    db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW",     createdAt: dateFilter } }),
+    db.paymentRequest.count({ where: { ...co, status: "FD_REVIEW",       createdAt: dateFilter } }),
+    db.paymentRequest.count({ where: { ...co, status: "PENDING_PAYMENT", createdAt: dateFilter } }),
     db.paymentRequest.aggregate({
-      where: { ...co, status: "COMPLETED", updatedAt: thisMonth },
-      _sum: { amount: true },
-      _count: true,
+      where: { ...co, status: "COMPLETED", updatedAt: dateFilter },
+      _sum: { amount: true }, _count: true,
     }),
     db.paymentRequest.aggregate({
-      where: { ...co, status: "COMPLETED", updatedAt: lastMonth },
+      where: { ...co, status: "COMPLETED", updatedAt: prevFilter },
       _sum: { amount: true },
     }),
-    db.paymentRequest.count({ where: { ...co, createdAt: thisMonth } }),
-    db.paymentRequest.count({ where: { ...co, createdAt: lastMonth } }),
-    db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW", createdAt: thisMonth } }),
-    db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW", createdAt: lastMonth } }),
+    db.paymentRequest.count({ where: { ...co, createdAt: dateFilter } }),
+    db.paymentRequest.count({ where: { ...co, createdAt: prevFilter } }),
+    db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW", createdAt: prevFilter } }),
   ]);
 
   return {
     newRequests: {
-      value: lmReviewCount,
-      change: pctChange(thisMonthCreated, lastMonthCreated),
+      value:  lmReviewCount,
+      change: pctChange(periodCreated, prevPeriodCreated),
     },
     awaitingExecApproval: {
-      value: execReviewCount,
-      change: pctChange(thisMonthExec, lastMonthExec),
+      value:  execReviewCount,
+      change: pctChange(execReviewCount, prevPeriodExec),
     },
     pendingApproval: {
-      value: fdReviewCount,
+      value:  fdReviewCount,
       change: null as number | null,
     },
     pendingPayment: {
-      value: pendingPaymentCount,
+      value:  pendingPaymentCount,
       change: null as number | null,
     },
-    completedThisMonth: {
-      value: Number(thisMonthCompleted._sum.amount ?? 0),
-      count: thisMonthCompleted._count as number,
+    completedThisPeriod: {
+      value:  Number(periodCompleted._sum.amount ?? 0),
+      count:  periodCompleted._count as number,
       change: pctChange(
-        Number(thisMonthCompleted._sum.amount ?? 0),
-        Number(lastMonthCompleted._sum.amount ?? 0),
+        Number(periodCompleted._sum.amount ?? 0),
+        Number(prevPeriodCompleted._sum.amount ?? 0),
       ),
     },
   };
 }
 
-export async function getStatusBreakdown(company?: Company, department?: string) {
-  const co = buildWhere(company, department);
+// ── Status breakdown ──────────────────────────────────────────────────────────
+
+export async function getStatusBreakdown(
+  company?: Company,
+  department?: string,
+  periodRange?: PeriodRange,
+) {
+  const co         = buildWhere(company, department);
+  const dateFilter = periodRange
+    ? { createdAt: { gte: periodRange.start, lte: periodRange.end } }
+    : {};
+  const where = { ...co, ...dateFilter };
+
   const groups = await db.paymentRequest.groupBy({
     by: ["status"],
-    ...(Object.keys(co).length > 0 ? { where: co } : {}),
+    ...(Object.keys(where).length > 0 ? { where } : {}),
     _count: { _all: true },
   });
   return groups.map((g) => ({
     status: g.status as RequestStatus,
-    count: g._count._all,
+    count:  g._count._all,
   }));
 }
 
-export async function getMonthlyVolume(company?: Company, department?: string) {
-  const now = new Date();
-  const co = buildWhere(company, department);
-  const months = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
-    return {
-      label: d.toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
-      start: new Date(d.getFullYear(), d.getMonth(), 1),
-      end: new Date(d.getFullYear(), d.getMonth() + 1, 1),
-    };
-  });
+// ── Volume chart ──────────────────────────────────────────────────────────────
 
-  const results = await Promise.all(
-    months.map(async ({ label, start, end }) => {
+export type MonthlyVolume = { month: string; amount: number }[];
+
+export async function getMonthlyVolume(
+  company?: Company,
+  department?: string,
+  periodRange?: PeriodRange,
+): Promise<{ data: MonthlyVolume; granularity: "daily" | "monthly" }> {
+  const range       = periodRange ?? getPeriodRange();
+  const co          = buildWhere(company, department);
+  const days        = differenceInDays(range.end, range.start) + 1;
+  const granularity = days < 60 ? "daily" : "monthly";
+
+  if (granularity === "daily") {
+    const buckets = Array.from({ length: days }, (_, i) => {
+      const d = addDays(range.start, i);
+      return { label: format(d, "MMM d"), start: startOfDay(d), end: endOfDay(d) };
+    });
+    const data = await Promise.all(
+      buckets.map(async ({ label, start, end }) => {
+        const agg = await db.paymentRequest.aggregate({
+          where: { ...co, createdAt: { gte: start, lte: end } },
+          _sum: { amount: true },
+        });
+        return { month: label, amount: Number(agg._sum.amount ?? 0) };
+      }),
+    );
+    return { data, granularity: "daily" };
+  }
+
+  // Monthly buckets spanning the range
+  const buckets: { label: string; start: Date; end: Date }[] = [];
+  let cursor = startOfMonth(range.start);
+  while (cursor <= range.end) {
+    const mEnd = endOfMonth(cursor);
+    buckets.push({
+      label: format(cursor, "MMM yy"),
+      start: cursor,
+      end:   mEnd,
+    });
+    cursor = startOfMonth(addDays(mEnd, 1));
+  }
+  const data = await Promise.all(
+    buckets.map(async ({ label, start, end }) => {
       const agg = await db.paymentRequest.aggregate({
-        where: { ...co, createdAt: { gte: start, lt: end } },
+        where: { ...co, createdAt: { gte: start, lte: end } },
         _sum: { amount: true },
       });
       return { month: label, amount: Number(agg._sum.amount ?? 0) };
-    })
+    }),
   );
-  return results;
+  return { data, granularity: "monthly" };
 }
 
-export async function getRecentRequests(company?: Company, department?: string) {
-  const co = buildWhere(company, department);
+// ── Recent requests ───────────────────────────────────────────────────────────
+
+export async function getRecentRequests(
+  company?: Company,
+  department?: string,
+  periodRange?: PeriodRange,
+) {
+  const co         = buildWhere(company, department);
+  const dateFilter = periodRange
+    ? { createdAt: { gte: periodRange.start, lte: periodRange.end } }
+    : {};
+  const where = { ...co, ...dateFilter };
+
   return db.paymentRequest.findMany({
-    where: Object.keys(co).length > 0 ? co : {},
+    where: Object.keys(where).length > 0 ? where : {},
     select: {
       id: true,
       description: true,
@@ -137,15 +227,16 @@ export async function getRecentRequests(company?: Company, department?: string) 
       status: true,
       budgetStatus: true,
       createdAt: true,
-      requester: { select: { name: true, company: true } },
+      requester:            { select: { name: true, company: true } },
       assignedFinanceMember: { select: { name: true } },
     },
     orderBy: { createdAt: "desc" },
-    take: 10,
+    take: 50,
   });
 }
 
-export type DashboardKpis = Awaited<ReturnType<typeof getDashboardKpis>>;
-export type StatusBreakdown = Awaited<ReturnType<typeof getStatusBreakdown>>;
-export type MonthlyVolume = Awaited<ReturnType<typeof getMonthlyVolume>>;
-export type RecentRequests = Awaited<ReturnType<typeof getRecentRequests>>;
+// ── Exported types ────────────────────────────────────────────────────────────
+
+export type DashboardKpis    = Awaited<ReturnType<typeof getDashboardKpis>>;
+export type StatusBreakdown  = Awaited<ReturnType<typeof getStatusBreakdown>>;
+export type RecentRequests   = Awaited<ReturnType<typeof getRecentRequests>>;
