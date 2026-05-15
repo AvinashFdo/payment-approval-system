@@ -22,7 +22,7 @@ interface Props {
 }
 
 const SELECT_CLS =
-  "h-9 rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-700 " +
+  "h-9 w-full rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-700 " +
   "focus:outline-none focus:ring-2 focus:ring-indigo-500";
 const LABEL_CLS = "block text-xs font-medium text-gray-500 mb-1";
 
@@ -36,7 +36,7 @@ export function DashboardFilters({
     <form method="GET">
       <div className="flex flex-wrap items-end gap-4">
         {/* Period */}
-        <div>
+        <div className="w-40 flex-shrink-0">
           <label className={LABEL_CLS}>Period</label>
           <select
             name="period"
@@ -53,7 +53,7 @@ export function DashboardFilters({
         {/* Custom date range — only visible when period === "custom" */}
         {period === "custom" && (
           <>
-            <div>
+            <div className="w-40 flex-shrink-0">
               <label className={LABEL_CLS}>From</label>
               <input
                 type="date"
@@ -62,7 +62,7 @@ export function DashboardFilters({
                 className={`${SELECT_CLS} px-3`}
               />
             </div>
-            <div>
+            <div className="w-40 flex-shrink-0">
               <label className={LABEL_CLS}>To</label>
               <input
                 type="date"
@@ -75,7 +75,7 @@ export function DashboardFilters({
         )}
 
         {/* Company — auto-submits to reload filtered department list */}
-        <div>
+        <div className="w-52 flex-shrink-0">
           <label className={LABEL_CLS}>Company</label>
           <select
             name="company"
@@ -97,7 +97,7 @@ export function DashboardFilters({
         </div>
 
         {/* Department */}
-        <div>
+        <div className="w-52 flex-shrink-0">
           <label className={LABEL_CLS}>Department</label>
           <select name="department" defaultValue={departmentParam} className={SELECT_CLS}>
             <option value="">All Departments</option>
