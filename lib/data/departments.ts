@@ -1,8 +1,10 @@
 import { db } from "@/lib/db";
+import type { Company } from "@prisma/client";
 
-/** Returns all department names across all companies, alphabetically. */
-export async function getDepartments(): Promise<string[]> {
+/** Returns department names, optionally filtered by company, alphabetically. */
+export async function getDepartments(company?: Company): Promise<string[]> {
   const rows = await db.department.findMany({
+    where: company ? { company } : {},
     select: { name: true },
     orderBy: { name: "asc" },
   });

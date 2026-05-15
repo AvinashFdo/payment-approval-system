@@ -74,10 +74,22 @@ export function DashboardFilters({
           </>
         )}
 
-        {/* Company */}
+        {/* Company — auto-submits to reload filtered department list */}
         <div>
           <label className={LABEL_CLS}>Company</label>
-          <select name="company" defaultValue={companyParam} className={SELECT_CLS}>
+          <select
+            name="company"
+            defaultValue={companyParam}
+            className={SELECT_CLS}
+            onChange={(e) => {
+              const form = e.target.closest("form");
+              const deptSelect = form?.querySelector(
+                "select[name='department']",
+              ) as HTMLSelectElement | null;
+              if (deptSelect) deptSelect.value = "";
+              form?.submit();
+            }}
+          >
             <option value="">All Companies</option>
             <option value="NEXT_EDUCATION_GROUP">NEXT Education Group</option>
             <option value="NEXT_CAMPUS">NEXT Campus</option>

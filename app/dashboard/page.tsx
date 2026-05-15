@@ -107,7 +107,7 @@ export default async function DashboardPage({ searchParams }: Props) {
     getStatusBreakdown(companyFilter, departmentFilter, periodRange),
     getMonthlyVolume(companyFilter, departmentFilter, periodRange),
     getRecentRequests(companyFilter, departmentFilter, periodRange),
-    getDepartments(),
+    getDepartments(companyFilter),
   ]);
 
   const { data: volumeData, granularity } = volumeResult;
