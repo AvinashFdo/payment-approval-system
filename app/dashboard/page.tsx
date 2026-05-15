@@ -70,7 +70,7 @@ export default async function DashboardPage({ searchParams }: Props) {
 
         {/* Header */}
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Finance Director Dashboard</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
           <p className="text-sm text-gray-500 mt-0.5">
             Overview of payment requests across all entities
           </p>
@@ -83,28 +83,28 @@ export default async function DashboardPage({ searchParams }: Props) {
             value={String(kpis.newRequests.value)}
             sub="Requests at Line Manager stage"
             change={kpis.newRequests.change}
-            accent="border-t-blue-500"
+            accent="border-t-amber-500"
           />
           <KpiCard
             label="Awaiting Exec Approval"
             value={String(kpis.awaitingExecApproval.value)}
             sub="Requests at Executive stage"
             change={kpis.awaitingExecApproval.change}
-            accent="border-t-orange-600"
+            accent="border-t-orange-500"
           />
           <KpiCard
             label="Awaiting FD Approval"
             value={String(kpis.pendingApproval.value)}
             sub="Requests ready for your review"
             change={kpis.pendingApproval.change}
-            accent="border-t-amber-500"
+            accent="border-t-purple-500"
           />
           <KpiCard
             label="Pending Payment"
             value={String(kpis.pendingPayment.value)}
             sub="Assigned to Finance Team"
             change={kpis.pendingPayment.change}
-            accent="border-t-violet-500"
+            accent="border-t-blue-500"
           />
           <KpiCard
             label="Completed This Month"

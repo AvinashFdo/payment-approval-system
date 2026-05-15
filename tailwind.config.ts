@@ -16,6 +16,11 @@ const config: Config = {
     "bg-green-100",  "text-green-700",
     "bg-red-100",    "text-red-700",
     "bg-gray-100",   "text-gray-600",
+    "border-t-amber-500",
+    "border-t-orange-500",
+    "border-t-purple-500",
+    "border-t-blue-500",
+    "border-t-green-500",
   ],
   theme: {
     container: {
