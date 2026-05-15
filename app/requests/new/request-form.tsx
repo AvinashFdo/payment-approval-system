@@ -51,6 +51,7 @@ interface Props {
   userRole: Role;
   userDepartment: string | null;
   userLineManagerId: string | null;
+  userCompany: string | null;
   lineManagers: LineManager[];
   financeTeamMembers: FinanceTeamMember[];
   execUsers: ExecUser[];
@@ -100,7 +101,7 @@ const EXEC_ROLES = ["CHAIRMAN", "CEO", "COO"] as const;
 
 // ── Main form ─────────────────────────────────────────────────────────────────
 
-export function RequestForm({ userRole, userDepartment, userLineManagerId, lineManagers, financeTeamMembers, execUsers, departments, userName }: Props) {
+export function RequestForm({ userRole, userDepartment, userLineManagerId, userCompany, lineManagers, financeTeamMembers, execUsers, departments, userName }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [serverError, setServerError] = useState<string | null>(null);

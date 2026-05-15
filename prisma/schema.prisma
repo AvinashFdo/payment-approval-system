@@ -22,6 +22,7 @@ enum Role {
 enum Company {
   NEXT_EDUCATION_GROUP
   NEXT_CAMPUS
+  NGES
 }
 
 enum UserStatus {
@@ -58,7 +59,7 @@ model User {
   name          String
   email         String     @unique
   role          Role       @default(EMPLOYEE)
-  company       Company
+  company       Company?
   department    String?
   lineManagerId String?
   lineManager   User?      @relation("TeamMembers", fields: [lineManagerId], references: [id])
@@ -118,7 +119,7 @@ model PaymentRequest {
   id                      String        @id @default(cuid())
   requesterId             String
   requester               User          @relation("Requester", fields: [requesterId], references: [id])
-  company                 Company
+  company                 Company?
   department              String
   vendor                  String
   description             String

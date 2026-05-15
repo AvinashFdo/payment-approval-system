@@ -5,7 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getUserForEdit } from "@/lib/data/admin";
 import { getSeniorUsers } from "@/lib/data/users";
-import { getDepartmentsByCompany } from "@/lib/data/departments";
+import { getDepartments } from "@/lib/data/departments";
 import { EditUserForm } from "./edit-user-form";
 import { humanRole } from "@/lib/format";
 
@@ -22,8 +22,8 @@ export default async function AdminUserEditPage({ params }: Props) {
   if (!target) notFound();
 
   const [seniorUsers, departments] = await Promise.all([
-    getSeniorUsers(target.company),
-    getDepartmentsByCompany(target.company),
+    getSeniorUsers(),
+    getDepartments(),
   ]);
   const lmChoices = seniorUsers
     .filter((u) => u.id !== id)
@@ -93,6 +93,7 @@ export default async function AdminUserEditPage({ params }: Props) {
               <CardContent className="text-xs text-gray-600 space-y-2">
                 <p>To activate a new user:</p>
                 <ol className="list-decimal list-inside space-y-1 text-gray-600">
+                  <li>Set the correct <strong>Company</strong></li>
                   <li>Set the correct <strong>Role</strong></li>
                   <li>Set <strong>Department</strong></li>
                   <li>Set <strong>Line Manager</strong> (if EMPLOYEE)</li>

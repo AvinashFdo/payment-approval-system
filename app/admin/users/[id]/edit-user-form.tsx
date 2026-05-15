@@ -7,14 +7,19 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { humanRole, humanCompany } from "@/lib/format";
+import { humanRole } from "@/lib/format";
 
 type Role = "EMPLOYEE" | "LINE_MANAGER" | "FINANCE_DIRECTOR" | "FINANCE_TEAM" | "ADMIN" | "CHAIRMAN" | "CEO" | "COO";
 type UserStatus = "PENDING" | "ACTIVE" | "INACTIVE";
-type Company = "NEXT_EDUCATION_GROUP" | "NEXT_CAMPUS";
+type Company = "NEXT_EDUCATION_GROUP" | "NEXT_CAMPUS" | "NGES";
 
 const ALL_ROLES: Role[] = ["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO"];
 const ALL_STATUSES: UserStatus[] = ["PENDING", "ACTIVE", "INACTIVE"];
+const ALL_COMPANIES: { value: Company; label: string }[] = [
+  { value: "NEXT_EDUCATION_GROUP", label: "NEXT Education Group" },
+  { value: "NEXT_CAMPUS",          label: "NEXT Campus" },
+  { value: "NGES",                 label: "NGES" },
+];
 
 interface LineManager { id: string; name: string }
 interface Props {
@@ -22,7 +27,7 @@ interface Props {
   name: string;
   email: string;
   role: Role;
-  company: Company;
+  company: Company | null;
   department: string | null;
   lineManagerId: string | null;
   status: UserStatus;
@@ -56,7 +61,7 @@ const STATUS_STYLE: Record<UserStatus, string> = {
 };
 
 export function EditUserForm({
-  userId, name, email, role: initialRole, company,
+  userId, name, email, role: initialRole, company: initialCompany,
   department: initialDepartment, lineManagerId: initialLineManagerId,
   status: initialStatus, lineManagers, departments,
 }: Props) {
@@ -86,11 +91,10 @@ export function EditUserForm({
       {/* Read-only identity */}
       <div className="grid grid-cols-2 gap-4">
         <Field label="Name"><ReadOnlyField value={name} /></Field>
-        <Field label="Company"><ReadOnlyField value={humanCompany(company)} /></Field>
+        <Field label="Email"><ReadOnlyField value={email} /></Field>
       </div>
-      <Field label="Email"><ReadOnlyField value={email} /></Field>
 
-      {/* Editable */}
+      {/* Editable fields */}
       <div className="grid grid-cols-2 gap-4">
         <Field label="Role">
           <Select name="role" defaultValue={initialRole}>
@@ -107,6 +111,15 @@ export function EditUserForm({
           </Select>
         </Field>
       </div>
+
+      <Field label="Company *">
+        <Select name="company" defaultValue={initialCompany ?? ""}>
+          <option value="">— Not assigned —</option>
+          {ALL_COMPANIES.map((c) => (
+            <option key={c.value} value={c.value}>{c.label}</option>
+          ))}
+        </Select>
+      </Field>
 
       <Field label="Department">
         <Input
@@ -134,7 +147,7 @@ export function EditUserForm({
         <span className="font-medium">Current status:</span>
         <span>{initialStatus}</span>
         {initialStatus === "PENDING" && (
-          <span className="text-xs">— change Role + Status to ACTIVE to activate this user</span>
+          <span className="text-xs">— set Company, Role &amp; Status to ACTIVE to activate</span>
         )}
       </div>
 

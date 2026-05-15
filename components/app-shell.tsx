@@ -6,7 +6,7 @@ interface AppShellProps {
     name?: string | null;
     email?: string | null;
     role: Role;
-    company: string;
+    company?: string | null;
   };
   children: React.ReactNode;
 }

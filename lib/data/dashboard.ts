@@ -13,13 +13,20 @@ function monthRange(year: number, month: number) {
   };
 }
 
-export async function getDashboardKpis(company?: Company) {
+function buildWhere(company?: Company, department?: string) {
+  return {
+    ...(company ? { company } : {}),
+    ...(department ? { requester: { department } } : {}),
+  };
+}
+
+export async function getDashboardKpis(company?: Company, department?: string) {
   const now = new Date();
   const y = now.getFullYear();
   const m = now.getMonth();
   const thisMonth = monthRange(y, m);
   const lastMonth = monthRange(y, m - 1);
-  const co = company ? { company } : {};
+  const co = buildWhere(company, department);
 
   const [
     lmReviewCount,
@@ -70,10 +77,11 @@ export async function getDashboardKpis(company?: Company) {
   };
 }
 
-export async function getStatusBreakdown(company?: Company) {
+export async function getStatusBreakdown(company?: Company, department?: string) {
+  const co = buildWhere(company, department);
   const groups = await db.paymentRequest.groupBy({
     by: ["status"],
-    ...(company ? { where: { company } } : {}),
+    ...(Object.keys(co).length > 0 ? { where: co } : {}),
     _count: { _all: true },
   });
   return groups.map((g) => ({
@@ -82,9 +90,9 @@ export async function getStatusBreakdown(company?: Company) {
   }));
 }
 
-export async function getMonthlyVolume(company?: Company) {
+export async function getMonthlyVolume(company?: Company, department?: string) {
   const now = new Date();
-  const co = company ? { company } : {};
+  const co = buildWhere(company, department);
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
     return {
@@ -106,9 +114,10 @@ export async function getMonthlyVolume(company?: Company) {
   return results;
 }
 
-export async function getRecentRequests(company?: Company) {
+export async function getRecentRequests(company?: Company, department?: string) {
+  const co = buildWhere(company, department);
   return db.paymentRequest.findMany({
-    where: company ? { company } : {},
+    where: Object.keys(co).length > 0 ? co : {},
     select: {
       id: true,
       description: true,

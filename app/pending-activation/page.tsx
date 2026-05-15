@@ -25,15 +25,15 @@ export default async function PendingActivationPage() {
             Welcome, <span className="font-medium text-gray-700">{session.user.name}</span>.
           </p>
           <p className="text-gray-500 text-sm mb-8">
-            Your account has been created but is awaiting activation by an administrator.
-            You will receive an email once your account is active.
+            Your account is pending activation. An administrator will assign your role, company,
+            and department before you can access the system.
           </p>
 
           <div className="p-4 bg-blue-50 rounded-lg text-left mb-8">
             <p className="text-sm text-blue-700 font-medium mb-1">What happens next?</p>
             <ul className="text-sm text-blue-600 space-y-1 list-disc list-inside">
               <li>Your IT administrator reviews your account</li>
-              <li>They assign your role and department</li>
+              <li>They assign your company, role, and department</li>
               <li>You receive an email confirmation</li>
               <li>You can then sign in and use the system</li>
             </ul>

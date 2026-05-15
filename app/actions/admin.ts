@@ -8,6 +8,7 @@ import type { Company } from "@prisma/client";
 
 const schema = z.object({
   role: z.enum(["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO"]),
+  company: z.enum(["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS", "NGES"]).optional(),
   department: z.string().optional(),
   lineManagerId: z.string().optional(),
   status: z.enum(["PENDING", "ACTIVE", "INACTIVE"]),
@@ -26,6 +27,7 @@ export async function updateUser(
 
   const parsed = schema.safeParse({
     role: formData.get("role"),
+    company: formData.get("company") || undefined,
     department: formData.get("department") || undefined,
     lineManagerId: formData.get("lineManagerId") || undefined,
     status: formData.get("status"),
@@ -35,26 +37,38 @@ export async function updateUser(
     return { ok: false, error: "Invalid input." };
   }
 
-  const { role, department, lineManagerId, status } = parsed.data;
+  const { role, company, department, lineManagerId, status } = parsed.data;
 
-  const targetUser = await db.user.findUnique({ where: { id: userId }, select: { company: true } });
+  // Fetch current user record
+  const targetUser = await db.user.findUnique({
+    where: { id: userId },
+    select: { company: true },
+  });
   if (!targetUser) return { ok: false, error: "User not found." };
+
+  // Company must be set before activating a user
+  const effectiveCompany = company ?? targetUser.company;
+  if (status === "ACTIVE" && !effectiveCompany) {
+    return { ok: false, error: "Company must be assigned before activating this user." };
+  }
 
   await db.user.update({
     where: { id: userId },
     data: {
       role,
       status,
+      ...(company !== undefined ? { company } : {}),
       department: department ?? null,
       lineManagerId: lineManagerId ?? null,
     },
   });
 
-  if (department) {
+  // Upsert department record (only if we have a company to associate it with)
+  if (department && effectiveCompany) {
     await db.department.upsert({
       where: { name: department },
       update: {},
-      create: { name: department, company: targetUser.company as Company },
+      create: { name: department, company: effectiveCompany as Company },
     });
   }
 

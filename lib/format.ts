@@ -64,8 +64,17 @@ export function humanRole(role: string): string {
   return role.replace(/_/g, " ");
 }
 
-export function humanCompany(company: string): string {
-  return company === "NEXT_EDUCATION_GROUP" ? "NEXT Education Group" : "NEXT Campus";
+// ── Company labels ────────────────────────────────────────────────────────────
+
+export const COMPANY_LABEL: Record<string, string> = {
+  NEXT_EDUCATION_GROUP: "NEXT Education Group",
+  NEXT_CAMPUS:          "NEXT Campus",
+  NGES:                 "NGES",
+};
+
+export function humanCompany(company: string | null | undefined): string {
+  if (!company) return "—";
+  return COMPANY_LABEL[company] ?? company;
 }
 
 // ── Short IDs ─────────────────────────────────────────────────────────────────

@@ -9,14 +9,15 @@ import {
   getMonthlyVolume,
   getRecentRequests,
 } from "@/lib/data/dashboard";
+import { getDepartments } from "@/lib/data/departments";
 import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
 import type { Company } from "@prisma/client";
 
 interface Props {
-  searchParams: Promise<{ company?: string }>;
+  searchParams: Promise<{ company?: string; department?: string }>;
 }
 
-const VALID_COMPANIES: Company[] = ["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS"];
+const VALID_COMPANIES: Company[] = ["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS", "NGES"];
 function parseCompany(v: string | undefined): Company | undefined {
   if (v && VALID_COMPANIES.includes(v as Company)) return v as Company;
   return undefined;
@@ -48,17 +49,20 @@ function KpiCard({ label, value, sub, change, accent }: KpiCardProps) {
 export default async function DashboardPage({ searchParams }: Props) {
   const session = await requireRole("FINANCE_DIRECTOR", "ADMIN", "CHAIRMAN", "CEO", "COO");
   const { user } = session;
-  const { company: companyParam } = await searchParams;
+  const { company: companyParam, department: departmentParam } = await searchParams;
   const companyFilter = parseCompany(companyParam);
+  const departmentFilter = departmentParam || undefined;
 
-  const [kpis, statusBreakdown, volumeData, recentRequests] = await Promise.all([
-    getDashboardKpis(companyFilter),
-    getStatusBreakdown(companyFilter),
-    getMonthlyVolume(companyFilter),
-    getRecentRequests(companyFilter),
+  const [kpis, statusBreakdown, volumeData, recentRequests, allDepartments] = await Promise.all([
+    getDashboardKpis(companyFilter, departmentFilter),
+    getStatusBreakdown(companyFilter, departmentFilter),
+    getMonthlyVolume(companyFilter, departmentFilter),
+    getRecentRequests(companyFilter, departmentFilter),
+    getDepartments(),
   ]);
 
   const totalRequests = statusBreakdown.reduce((sum, s) => sum + s.count, 0);
+  const isFiltered = !!(companyFilter || departmentFilter);
 
   return (
     <AppShell user={user}>
@@ -68,7 +72,7 @@ export default async function DashboardPage({ searchParams }: Props) {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Finance Director Dashboard</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            Overview of payment requests across NEXT Education Group &amp; NEXT Campus
+            Overview of payment requests across all entities
           </p>
         </div>
 
@@ -118,7 +122,7 @@ export default async function DashboardPage({ searchParams }: Props) {
               <h2 className="text-sm font-semibold text-gray-700">Recent Payment Requests</h2>
               <p className="text-xs text-gray-400 mt-0.5">Last 10 requests</p>
             </div>
-            {/* Company filter */}
+            {/* Filters */}
             <form method="GET" className="flex items-center gap-2">
               <select
                 name="company"
@@ -128,6 +132,17 @@ export default async function DashboardPage({ searchParams }: Props) {
                 <option value="">All Companies</option>
                 <option value="NEXT_EDUCATION_GROUP">NEXT Education Group</option>
                 <option value="NEXT_CAMPUS">NEXT Campus</option>
+                <option value="NGES">NGES</option>
+              </select>
+              <select
+                name="department"
+                defaultValue={departmentParam ?? ""}
+                className="h-8 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">All Departments</option>
+                {allDepartments.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
               </select>
               <button
                 type="submit"
@@ -135,7 +150,7 @@ export default async function DashboardPage({ searchParams }: Props) {
               >
                 Filter
               </button>
-              {companyFilter && (
+              {isFiltered && (
                 <a
                   href="/dashboard"
                   className="h-8 flex items-center rounded-md border border-gray-200 px-3 text-xs text-gray-600 hover:bg-gray-50"

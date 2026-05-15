@@ -1,7 +1,7 @@
 import { requireActiveUser } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 import { getLineManagers, getFinanceTeamMembers, getExecUsers } from "@/lib/data/users";
-import { getDepartmentsByCompany } from "@/lib/data/departments";
+import { getDepartments } from "@/lib/data/departments";
 import { RequestForm } from "./request-form";
 
 export default async function NewRequestPage() {
@@ -12,10 +12,10 @@ export default async function NewRequestPage() {
   const isFD = user.role === "FINANCE_DIRECTOR";
 
   const [lineManagers, financeTeamMembers, execUsers, departments] = await Promise.all([
-    getLineManagers(user.company),
+    getLineManagers(),
     isFD ? getFinanceTeamMembers() : Promise.resolve([]),
     isLM ? getExecUsers(user.company) : Promise.resolve([]),
-    getDepartmentsByCompany(user.company),
+    getDepartments(),
   ]);
 
   return (
@@ -32,6 +32,7 @@ export default async function NewRequestPage() {
           userRole={user.role}
           userDepartment={user.department ?? null}
           userLineManagerId={user.lineManagerId ?? null}
+          userCompany={user.company ?? null}
           lineManagers={lineManagers}
           financeTeamMembers={financeTeamMembers}
           execUsers={execUsers}

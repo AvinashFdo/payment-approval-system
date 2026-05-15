@@ -2,7 +2,6 @@ import NextAuth from "next-auth";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { db } from "@/lib/db";
 import { authConfig } from "@/auth.config";
-import { detectCompany, isAllowedDomain } from "@/lib/detect-company";
 import { UserStatus } from "@prisma/client";
 import type { Role, Company } from "@prisma/client";
 import { sendEmail } from "@/lib/email";
@@ -23,9 +22,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async signIn({ user, account }) {
       if (!user.email) return false;
 
-      if (!isAllowedDomain(user.email)) {
-        return "/login?error=unauthorized-domain";
-      }
+      // Any Microsoft 365 authenticated user is allowed in — they land on
+      // /pending-activation until Admin assigns their company, role, and department.
 
       if (account?.provider === "microsoft-entra-id") {
         const existing = await db.user.findUnique({
@@ -33,12 +31,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         });
 
         if (!existing) {
-          const company = detectCompany(user.email);
           const newUser = await db.user.create({
             data: {
               email: user.email,
               name: user.name ?? user.email,
-              company,
+              // company is not auto-detected — Admin assigns it during activation
               status: UserStatus.PENDING,
             },
           });
@@ -59,12 +56,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
               );
             }
             // In-app notifications for all ADMIN users
-            const superAdmins = await db.user.findMany({
+            const admins = await db.user.findMany({
               where: { role: "ADMIN", status: "ACTIVE" },
               select: { id: true },
             });
             await createNotificationForMany(
-              superAdmins.map((u) => u.id),
+              admins.map((u) => u.id),
               "New User Pending Activation",
               `${newUser.name} (${newUser.email}) has signed in for the first time and needs activation`
             );
@@ -95,7 +92,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         if (dbUser) {
           token.id = dbUser.id;
           token.role = dbUser.role;
-          token.company = dbUser.company;
+          token.company = dbUser.company ?? undefined;
           token.status = dbUser.status;
           token.department = dbUser.department ?? undefined;
           token.lineManagerId = dbUser.lineManagerId ?? undefined;
@@ -109,7 +106,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (token && session.user) {
         session.user.id = token.id as string;
         session.user.role = token.role as Role;
-        session.user.company = token.company as Company;
+        session.user.company = (token.company ?? null) as Company | null;
         session.user.status = token.status as UserStatus;
         session.user.department = token.department as string | undefined;
         session.user.lineManagerId = token.lineManagerId as string | undefined;
