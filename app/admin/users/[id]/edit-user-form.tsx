@@ -125,7 +125,7 @@ export function EditUserForm({
           name="department"
           list="dept-list"
           defaultValue={initialDepartment ?? ""}
-          placeholder="e.g. Technology"
+          placeholder="e.g. NGES Development"
         />
         <datalist id="dept-list">
           {departments.map((d) => <option key={d} value={d} />)}
