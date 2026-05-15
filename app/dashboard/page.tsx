@@ -17,7 +17,7 @@ interface Props {
   searchParams: Promise<{ company?: string; department?: string }>;
 }
 
-const VALID_COMPANIES: Company[] = ["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS", "NGES"];
+const VALID_COMPANIES: Company[] = ["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS"];
 function parseCompany(v: string | undefined): Company | undefined {
   if (v && VALID_COMPANIES.includes(v as Company)) return v as Company;
   return undefined;
@@ -132,7 +132,6 @@ export default async function DashboardPage({ searchParams }: Props) {
                 <option value="">All Companies</option>
                 <option value="NEXT_EDUCATION_GROUP">NEXT Education Group</option>
                 <option value="NEXT_CAMPUS">NEXT Campus</option>
-                <option value="NGES">NGES</option>
               </select>
               <select
                 name="department"

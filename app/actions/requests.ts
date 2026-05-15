@@ -114,11 +114,11 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     if (!exec || exec.status !== "ACTIVE") {
       return { ok: false, error: "Selected executive is not valid." };
     }
-    // null or NGES company → all exec roles valid; otherwise company-specific
+    // null company → all exec roles valid; otherwise company-specific
     const validRoles: string[] =
       dbUser.company === "NEXT_EDUCATION_GROUP" ? ["CEO", "CHAIRMAN"] :
       dbUser.company === "NEXT_CAMPUS" ? ["COO", "CHAIRMAN"] :
-      ["CEO", "COO", "CHAIRMAN"]; // null or NGES
+      ["CEO", "COO", "CHAIRMAN"]; // null (unassigned)
     if (!validRoles.includes(exec.role)) {
       return { ok: false, error: "Selected executive is not valid for your company." };
     }

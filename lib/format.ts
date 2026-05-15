@@ -69,7 +69,6 @@ export function humanRole(role: string): string {
 export const COMPANY_LABEL: Record<string, string> = {
   NEXT_EDUCATION_GROUP: "NEXT Education Group",
   NEXT_CAMPUS:          "NEXT Campus",
-  NGES:                 "NGES",
 };
 
 export function humanCompany(company: string | null | undefined): string {

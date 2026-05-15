@@ -22,7 +22,6 @@ enum Role {
 enum Company {
   NEXT_EDUCATION_GROUP
   NEXT_CAMPUS
-  NGES
 }
 
 enum UserStatus {

@@ -11,14 +11,13 @@ import { humanRole } from "@/lib/format";
 
 type Role = "EMPLOYEE" | "LINE_MANAGER" | "FINANCE_DIRECTOR" | "FINANCE_TEAM" | "ADMIN" | "CHAIRMAN" | "CEO" | "COO";
 type UserStatus = "PENDING" | "ACTIVE" | "INACTIVE";
-type Company = "NEXT_EDUCATION_GROUP" | "NEXT_CAMPUS" | "NGES";
+type Company = "NEXT_EDUCATION_GROUP" | "NEXT_CAMPUS";
 
 const ALL_ROLES: Role[] = ["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO"];
 const ALL_STATUSES: UserStatus[] = ["PENDING", "ACTIVE", "INACTIVE"];
 const ALL_COMPANIES: { value: Company; label: string }[] = [
   { value: "NEXT_EDUCATION_GROUP", label: "NEXT Education Group" },
   { value: "NEXT_CAMPUS",          label: "NEXT Campus" },
-  { value: "NGES",                 label: "NGES" },
 ];
 
 interface LineManager { id: string; name: string }

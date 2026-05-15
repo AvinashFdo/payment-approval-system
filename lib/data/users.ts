@@ -26,8 +26,8 @@ export async function getSeniorUsers() {
 }
 
 export async function getExecUsers(company: Company | null) {
-  // null or NGES → show all exec roles (CEO + COO + CHAIRMAN)
-  if (!company || company === "NGES") {
+  // null company → show all exec roles (CEO + COO + CHAIRMAN)
+  if (!company) {
     return db.user.findMany({
       where: {
         status: "ACTIVE",

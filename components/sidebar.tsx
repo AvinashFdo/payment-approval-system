@@ -117,7 +117,6 @@ function humanCompany(company: string | null | undefined): string {
   if (!company) return "—";
   if (company === "NEXT_EDUCATION_GROUP") return "NEXT Education Group";
   if (company === "NEXT_CAMPUS") return "NEXT Campus";
-  if (company === "NGES") return "NGES";
   return company;
 }
 

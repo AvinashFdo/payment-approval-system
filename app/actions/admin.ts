@@ -8,7 +8,7 @@ import type { Company } from "@prisma/client";
 
 const schema = z.object({
   role: z.enum(["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO"]),
-  company: z.enum(["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS", "NGES"]).optional(),
+  company: z.enum(["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS"]).optional(),
   department: z.string().optional(),
   lineManagerId: z.string().optional(),
   status: z.enum(["PENDING", "ACTIVE", "INACTIVE"]),
