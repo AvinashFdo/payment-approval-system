@@ -10,6 +10,7 @@ import { createNotificationForMany } from "@/lib/notifications";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
+  secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,
   logger: {
     error: (code, ...message) => {
       console.error("[AUTH ERROR]", code, message);
