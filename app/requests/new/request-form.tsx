@@ -47,10 +47,12 @@ type FormValues = z.infer<typeof schema>;
 interface LineManager { id: string; name: string; email: string; department: string | null; role: string; }
 interface FinanceTeamMember { id: string; name: string | null; email: string; }
 interface ExecUser { id: string; name: string | null; email: string; role: string; }
+interface LineManagerInfo { id: string; name: string | null; role: string; }
+
 interface Props {
   userRole: Role;
   userDepartment: string | null;
-  userLineManagerId: string | null;
+  userLineManager: LineManagerInfo | null;
   userCompany: string | null;
   lineManagers: LineManager[];
   financeTeamMembers: FinanceTeamMember[];
@@ -69,6 +71,14 @@ function Field({ label, error, children }: FieldProps) {
       {children}
       {error && <p className="text-xs text-red-500">{error}</p>}
     </div>
+  );
+}
+
+function ReadOnlyValue({ value }: { value: string }) {
+  return (
+    <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
+      {value}
+    </p>
   );
 }
 
@@ -101,12 +111,21 @@ const EXEC_ROLES = ["CHAIRMAN", "CEO", "COO"] as const;
 
 // ── Main form ─────────────────────────────────────────────────────────────────
 
-export function RequestForm({ userRole, userDepartment, userLineManagerId, userCompany, lineManagers, financeTeamMembers, execUsers, departments, userName }: Props) {
+export function RequestForm({
+  userRole, userDepartment, userLineManager, userCompany,
+  lineManagers, financeTeamMembers, execUsers, departments, userName,
+}: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [serverError, setServerError] = useState<string | null>(null);
   const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
   const attachmentRef = useRef<HTMLInputElement>(null);
+
+  const isLMRequester   = userRole === "LINE_MANAGER";
+  const isFDRequester   = userRole === "FINANCE_DIRECTOR";
+  const isExecRequester = (EXEC_ROLES as readonly string[]).includes(userRole);
+  // Pre-fill applies to regular employees/admins/finance_team — not LM/FD/exec
+  const showPrefilledLM = !!userLineManager && !isLMRequester && !isFDRequester && !isExecRequester;
 
   const {
     register,
@@ -119,19 +138,28 @@ export function RequestForm({ userRole, userDepartment, userLineManagerId, userC
       department: userDepartment ?? "",
       currency: "USD",
       billingCycle: "One-time",
-      lineManagerId: userLineManagerId ?? "",
+      lineManagerId: userLineManager?.id ?? "",
     },
   });
 
-  const watchedValues = watch();
-  const amountField = register("amount");
-  const selectedLM = lineManagers.find((lm) => lm.id === watchedValues.lineManagerId);
-  const selectedFT = financeTeamMembers.find((m) => m.id === watchedValues.financeTeamMemberId);
-  const selectedExec = execUsers.find((m) => m.id === watchedValues.execId);
-  const isLMRequester = userRole === "LINE_MANAGER";
-  const isFDRequester = userRole === "FINANCE_DIRECTOR";
-  const isExecRequester = (EXEC_ROLES as readonly string[]).includes(userRole);
-  const selectedLMIsFD = !isLMRequester && !isFDRequester && !isExecRequester && selectedLM?.role === "FINANCE_DIRECTOR";
+  const watchedValues  = watch();
+  const amountField    = register("amount");
+  const selectedLM     = lineManagers.find((lm) => lm.id === watchedValues.lineManagerId);
+  const selectedFT     = financeTeamMembers.find((m) => m.id === watchedValues.financeTeamMemberId);
+  const selectedExec   = execUsers.find((m) => m.id === watchedValues.execId);
+
+  // Effective LM name/role for sidebar — prefer the pre-filled object, fall back to selected
+  const effectiveLMName   = userLineManager?.name ?? selectedLM?.name ?? null;
+  const effectiveLMIsFD   = userLineManager
+    ? userLineManager.role === "FINANCE_DIRECTOR"
+    : selectedLM?.role === "FINANCE_DIRECTOR";
+  const selectedLMIsFD    = !isLMRequester && !isFDRequester && !isExecRequester && effectiveLMIsFD;
+
+  // Incomplete profile banner: show when both department and LM are unset
+  // (not relevant for LM/FD/exec who manage their own routing)
+  const showIncompleteWarning =
+    !userDepartment && !userLineManager &&
+    !isLMRequester && !isFDRequester && !isExecRequester;
 
   function onSubmit(values: FormValues) {
     setServerError(null);
@@ -156,22 +184,48 @@ export function RequestForm({ userRole, userDepartment, userLineManagerId, userC
 
         {/* ── Left: form fields ──────────────────────────────────────────── */}
         <div className="col-span-2 space-y-6">
+
+          {/* Incomplete profile warning */}
+          {showIncompleteWarning && (
+            <div className="flex gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+              <span className="text-amber-500 text-base leading-5 shrink-0">⚠</span>
+              <p className="text-sm text-amber-800">
+                <span className="font-semibold">Your profile is incomplete.</span> Your department
+                and line manager have not been assigned yet. Please contact your administrator
+                before submitting a request, or fill in the fields manually below.
+              </p>
+            </div>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>Payment Details</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
-              {/* Row 1 */}
+              {/* Row 1 — Department + Currency */}
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Department" error={errors.department?.message}>
-                  <Input
-                    list="dept-list"
-                    placeholder="e.g. Technology"
-                    {...register("department")}
-                  />
-                  <datalist id="dept-list">
-                    {departments.map((d) => <option key={d} value={d} />)}
-                  </datalist>
+                  {userDepartment ? (
+                    <>
+                      {/* Hidden input keeps the value in RHF for form submission */}
+                      <input type="hidden" {...register("department")} />
+                      <ReadOnlyValue value={userDepartment} />
+                      <p className="text-xs text-gray-400 mt-1">
+                        Your department is set by your administrator
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <Input
+                        list="dept-list"
+                        placeholder="e.g. Technology"
+                        {...register("department")}
+                      />
+                      <datalist id="dept-list">
+                        {departments.map((d) => <option key={d} value={d} />)}
+                      </datalist>
+                    </>
+                  )}
                 </Field>
                 <Field label="Currency" error={errors.currency?.message}>
                   <Select {...register("currency")}>
@@ -185,19 +239,18 @@ export function RequestForm({ userRole, userDepartment, userLineManagerId, userC
                 <Input placeholder="e.g. Annual software license, office supplies, consulting fee" {...register("description")} />
               </Field>
 
-              {/* Row 2 */}
+              {/* Row 2 — Vendor + LM / Exec / Finance Team */}
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Payee / Vendor" error={errors.vendor?.message}>
                   <Input placeholder="e.g. Adobe Inc." {...register("vendor")} />
                 </Field>
+
                 {isFDRequester ? (
                   <Field label="Assign to Finance Team Member" error={errors.financeTeamMemberId?.message}>
                     <Select {...register("financeTeamMemberId")}>
                       <option value="">Select team member</option>
                       {financeTeamMembers.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name ?? m.email}
-                        </option>
+                        <option key={m.id} value={m.id}>{m.name ?? m.email}</option>
                       ))}
                     </Select>
                   </Field>
@@ -206,27 +259,36 @@ export function RequestForm({ userRole, userDepartment, userLineManagerId, userC
                     <Select {...register("execId")}>
                       <option value="">Select executive</option>
                       {execUsers.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name ?? m.email}
-                        </option>
+                        <option key={m.id} value={m.id}>{m.name ?? m.email}</option>
                       ))}
                     </Select>
                   </Field>
                 ) : !isExecRequester && (
                   <Field label="Line Manager" error={errors.lineManagerId?.message}>
-                    <Select {...register("lineManagerId")}>
-                      <option value="">Select line manager</option>
-                      {lineManagers.map((lm) => (
-                        <option key={lm.id} value={lm.id}>
-                          {lm.name}{lm.department ? ` — ${lm.department}` : ""}
-                        </option>
-                      ))}
-                    </Select>
+                    {showPrefilledLM ? (
+                      <>
+                        {/* Hidden input carries the pre-filled LM ID through RHF */}
+                        <input type="hidden" {...register("lineManagerId")} />
+                        <ReadOnlyValue value={userLineManager!.name ?? ""} />
+                        <p className="text-xs text-gray-400 mt-1">
+                          Your line manager is set by your administrator
+                        </p>
+                      </>
+                    ) : (
+                      <Select {...register("lineManagerId")}>
+                        <option value="">Select line manager</option>
+                        {lineManagers.map((lm) => (
+                          <option key={lm.id} value={lm.id}>
+                            {lm.name}{lm.department ? ` — ${lm.department}` : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
                   </Field>
                 )}
               </div>
 
-              {/* Row 3 */}
+              {/* Row 3 — Amount + Frequency */}
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Amount" error={errors.amount?.message}>
                   <Input
@@ -258,7 +320,7 @@ export function RequestForm({ userRole, userDepartment, userLineManagerId, userC
                 />
               </Field>
 
-              {/* Row 4 */}
+              {/* Row 4 — Date + Attachment */}
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Needed By Date" error={errors.neededByDate?.message}>
                   <Input type="date" {...register("neededByDate")} />
@@ -356,7 +418,7 @@ export function RequestForm({ userRole, userDepartment, userLineManagerId, userC
                   <Separator />
                   <RouteStep
                     label="Finance Director"
-                    sub={selectedLM?.name ?? ""}
+                    sub={effectiveLMName ?? ""}
                     state="active"
                   />
                 </>
@@ -364,8 +426,8 @@ export function RequestForm({ userRole, userDepartment, userLineManagerId, userC
                 <>
                   <RouteStep
                     label="Line Manager"
-                    sub={selectedLM?.name ?? "Not selected"}
-                    state={selectedLM ? "active" : "pending"}
+                    sub={effectiveLMName ?? "Not selected"}
+                    state={effectiveLMName ? "active" : "pending"}
                   />
                   <Separator />
                   <RouteStep label="Executive" sub="Selected by Line Manager" state="pending" />

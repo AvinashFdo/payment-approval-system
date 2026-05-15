@@ -1,5 +1,6 @@
 import { requireActiveUser } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
+import { db } from "@/lib/db";
 import { getLineManagers, getFinanceTeamMembers, getExecUsers } from "@/lib/data/users";
 import { getDepartments } from "@/lib/data/departments";
 import { RequestForm } from "./request-form";
@@ -11,7 +12,14 @@ export default async function NewRequestPage() {
   const isLM = user.role === "LINE_MANAGER";
   const isFD = user.role === "FINANCE_DIRECTOR";
 
-  const [lineManagers, financeTeamMembers, execUsers, departments] = await Promise.all([
+  const [currentUser, lineManagers, financeTeamMembers, execUsers, departments] = await Promise.all([
+    db.user.findUnique({
+      where: { id: user.id },
+      select: {
+        department: true,
+        lineManager: { select: { id: true, name: true, role: true } },
+      },
+    }),
     getLineManagers(),
     isFD ? getFinanceTeamMembers() : Promise.resolve([]),
     isLM ? getExecUsers(user.company) : Promise.resolve([]),
@@ -30,8 +38,8 @@ export default async function NewRequestPage() {
 
         <RequestForm
           userRole={user.role}
-          userDepartment={user.department ?? null}
-          userLineManagerId={user.lineManagerId ?? null}
+          userDepartment={currentUser?.department ?? null}
+          userLineManager={currentUser?.lineManager ?? null}
           userCompany={user.company ?? null}
           lineManagers={lineManagers}
           financeTeamMembers={financeTeamMembers}
