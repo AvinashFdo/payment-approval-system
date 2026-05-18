@@ -1,25 +1,19 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/auth";
-import { redirect } from "next/navigation";
 import { LoginButton } from "@/components/login-button";
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; callbackUrl?: string }>;
+  searchParams: Promise<{ error?: string }>;
 }) {
-  const session = await getServerSession(authOptions);
-  if (session?.user) redirect("/dashboard");
-
   const params = await searchParams;
   const error = params.error;
 
   const errorMessages: Record<string, string> = {
     "unauthorized-domain": "Your email domain is not authorised. Only @nexteducationgroup.com and @next.lk accounts are allowed.",
     "account-inactive": "Your account has been deactivated. Please contact your administrator.",
-    "Configuration": "Authentication configuration error. Please contact your administrator.",
-    "AccessDenied": "Access denied. Please use your company Microsoft account.",
-    "OAuthCallback": "Authentication error. Please try again.",
+    Configuration: "Authentication configuration error. Please contact your administrator.",
+    AccessDenied: "Access denied. Please use your company Microsoft account.",
+    OAuthCallback: "Authentication error. Please try again.",
   };
 
   return (
