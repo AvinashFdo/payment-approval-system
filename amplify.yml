@@ -4,6 +4,8 @@ frontend:
     preBuild:
       commands:
         - npm install
+        - echo "NEXTAUTH_SECRET defined=$( [ -n "$NEXTAUTH_SECRET" ] && echo true || echo false)"
+        - echo "DATABASE_URL defined=$( [ -n "$DATABASE_URL" ] && echo true || echo false)"
     build:
       commands:
         - npx prisma generate
