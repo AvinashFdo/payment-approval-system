@@ -20,6 +20,9 @@ const ALL_COMPANIES: { value: Company; label: string }[] = [
   { value: "NEXT_CAMPUS",          label: "NEXT Campus" },
 ];
 
+// Roles that are global across both companies — no company assignment needed
+const GLOBAL_ROLES: Role[] = ["FINANCE_DIRECTOR", "CHAIRMAN"];
+
 interface LineManager { id: string; name: string }
 interface Props {
   userId: string;
@@ -68,6 +71,9 @@ export function EditUserForm({
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [selectedRole, setSelectedRole] = useState<Role>(initialRole);
+
+  const isGlobalRole = GLOBAL_ROLES.includes(selectedRole);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -96,7 +102,11 @@ export function EditUserForm({
       {/* Editable fields */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Role">
-          <Select name="role" defaultValue={initialRole}>
+          <Select
+            name="role"
+            defaultValue={initialRole}
+            onChange={(e) => setSelectedRole(e.target.value as Role)}
+          >
             {ALL_ROLES.map((r) => (
               <option key={r} value={r}>{humanRole(r)}</option>
             ))}
@@ -111,14 +121,26 @@ export function EditUserForm({
         </Field>
       </div>
 
-      <Field label="Company *">
-        <Select name="company" defaultValue={initialCompany ?? ""}>
-          <option value="">— Not assigned —</option>
-          {ALL_COMPANIES.map((c) => (
-            <option key={c.value} value={c.value}>{c.label}</option>
-          ))}
-        </Select>
-      </Field>
+      {isGlobalRole ? (
+        /* Hidden input sends empty value — server action will set company to null */
+        <div>
+          <input type="hidden" name="company" value="" />
+          <div className="rounded-lg bg-indigo-50 border border-indigo-100 px-3 py-2.5">
+            <p className="text-sm text-indigo-700 font-medium">
+              {humanRole(selectedRole)} is a global role — not assigned to a specific company.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <Field label="Company *">
+          <Select name="company" defaultValue={initialCompany ?? ""}>
+            <option value="">— Not assigned —</option>
+            {ALL_COMPANIES.map((c) => (
+              <option key={c.value} value={c.value}>{c.label}</option>
+            ))}
+          </Select>
+        </Field>
+      )}
 
       <Field label="Department">
         <Input

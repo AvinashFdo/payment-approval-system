@@ -41,7 +41,12 @@ export async function updateUser(
     return { ok: false, error: "Invalid input." };
   }
 
-  const { role, company, department, lineManagerId, status } = parsed.data;
+  const { role, department, lineManagerId, status } = parsed.data;
+
+  // FINANCE_DIRECTOR and CHAIRMAN are global roles — company is always null
+  const GLOBAL_ROLES = ["FINANCE_DIRECTOR", "CHAIRMAN"] as const;
+  const isGlobalRole = GLOBAL_ROLES.includes(role as typeof GLOBAL_ROLES[number]);
+  const company = isGlobalRole ? undefined : parsed.data.company;
 
   // Fetch current user record to detect status change
   const targetUser = await db.user.findUnique({
@@ -53,9 +58,9 @@ export async function updateUser(
   const wasInactive = targetUser.status === "PENDING" || targetUser.status === "INACTIVE";
   const isBeingActivated = wasInactive && status === "ACTIVE";
 
-  // Company must be set before activating a user
-  const effectiveCompany = company ?? targetUser.company;
-  if (status === "ACTIVE" && !effectiveCompany) {
+  // Company must be set before activating a user (global roles are exempt)
+  const effectiveCompany = isGlobalRole ? null : (company ?? targetUser.company);
+  if (status === "ACTIVE" && !isGlobalRole && !effectiveCompany) {
     return { ok: false, error: "Company must be assigned before activating this user." };
   }
 
@@ -64,7 +69,8 @@ export async function updateUser(
     data: {
       role,
       status,
-      ...(company !== undefined ? { company } : {}),
+      // Global roles (FD, Chairman) always get null company; others use submitted value
+      company: isGlobalRole ? null : (company ?? null),
       department: department ?? null,
       lineManagerId: lineManagerId ?? null,
     },
