@@ -6,6 +6,9 @@ import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { Company } from "@prisma/client";
+import { sendEmail } from "@/lib/email";
+import { accountActivated } from "@/lib/email-templates";
+import { createNotification } from "@/lib/notifications";
 
 const schema = z.object({
   role: z.enum(["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO"]),
@@ -40,12 +43,15 @@ export async function updateUser(
 
   const { role, company, department, lineManagerId, status } = parsed.data;
 
-  // Fetch current user record
+  // Fetch current user record to detect status change
   const targetUser = await db.user.findUnique({
     where: { id: userId },
-    select: { company: true },
+    select: { status: true, company: true },
   });
   if (!targetUser) return { ok: false, error: "User not found." };
+
+  const wasInactive = targetUser.status === "PENDING" || targetUser.status === "INACTIVE";
+  const isBeingActivated = wasInactive && status === "ACTIVE";
 
   // Company must be set before activating a user
   const effectiveCompany = company ?? targetUser.company;
@@ -53,7 +59,7 @@ export async function updateUser(
     return { ok: false, error: "Company must be assigned before activating this user." };
   }
 
-  await db.user.update({
+  const updatedUser = await db.user.update({
     where: { id: userId },
     data: {
       role,
@@ -62,6 +68,7 @@ export async function updateUser(
       department: department ?? null,
       lineManagerId: lineManagerId ?? null,
     },
+    select: { id: true, name: true, email: true, role: true },
   });
 
   // Upsert department record (only if we have a company to associate it with)
@@ -75,5 +82,36 @@ export async function updateUser(
 
   revalidatePath("/admin/users");
   revalidatePath(`/admin/users/${userId}`);
+
+  // Send activation email + in-app notification — non-blocking
+  if (isBeingActivated) {
+    try {
+      const loginUrl = `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/login`;
+      await sendEmail(
+        updatedUser.email,
+        "Your Payment Management System account has been activated",
+        accountActivated(
+          updatedUser.name,
+          updatedUser.email,
+          loginUrl,
+          updatedUser.role
+        )
+      );
+    } catch (emailError) {
+      console.error("[ADMIN] Activation email failed:", emailError);
+    }
+
+    try {
+      await createNotification(
+        updatedUser.id,
+        "Account Activated",
+        "Your account has been activated. You can now sign in and use the system.",
+        undefined
+      );
+    } catch (notifError) {
+      console.error("[ADMIN] Activation notification failed:", notifError);
+    }
+  }
+
   return { ok: true };
 }

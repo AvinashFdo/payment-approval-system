@@ -297,6 +297,26 @@ export function execRejectedToRequester(
   `);
 }
 
+export function accountActivated(
+  userName: string,
+  userEmail: string,
+  loginUrl: string,
+  role: string
+): string {
+  const roleLabel = role.replace(/_/g, " ");
+  return layout(`
+    ${heading("Your Account Has Been Activated")}
+    ${para("Your Payment Management System account has been activated. You can now sign in and start using the system.")}
+    ${detailBox([
+      ["Name",  userName],
+      ["Email", userEmail],
+      ["Role",  roleLabel],
+    ])}
+    ${para("If you have any questions, please contact your system administrator.")}
+    ${ctaButton("Sign In Now →", loginUrl)}
+  `);
+}
+
 export function newUserPendingToAdmin(
   userName: string,
   userEmail: string,
