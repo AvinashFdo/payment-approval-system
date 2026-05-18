@@ -1,7 +1,8 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { Prisma, RequestStatus } from "@prisma/client";
 import type { Role } from "@prisma/client";
@@ -54,7 +55,7 @@ export type CreateRequestResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
 
 export async function createRequest(formData: FormData): Promise<CreateRequestResult> {
-  const session = await auth();
+  const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };
 
   const parsed = schema.safeParse({
@@ -267,7 +268,7 @@ export async function updateRequest(
   requestId: string,
   formData: FormData
 ): Promise<UpdateRequestResult> {
-  const session = await auth();
+  const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };
 
   const request = await db.paymentRequest.findUnique({
@@ -333,7 +334,7 @@ export async function updateRequest(
 export type WithdrawRequestResult = { ok: true } | { ok: false; error: string };
 
 export async function withdrawRequest(requestId: string): Promise<WithdrawRequestResult> {
-  const session = await auth();
+  const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };
 
   const request = await db.paymentRequest.findUnique({

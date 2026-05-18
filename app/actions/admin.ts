@@ -1,7 +1,8 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { Company } from "@prisma/client";
@@ -20,7 +21,7 @@ export async function updateUser(
   userId: string,
   formData: FormData,
 ): Promise<UpdateUserResult> {
-  const session = await auth();
+  const session = await getServerSession(authOptions);
   if (!session?.user || session.user.role !== "ADMIN") {
     return { ok: false, error: "Unauthorized." };
   }

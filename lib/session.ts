@@ -1,9 +1,10 @@
-import { auth } from "@/auth";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
 import { redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
 
 export async function requireAuth() {
-  const session = await auth();
+  const session = await getServerSession(authOptions);
   if (!session?.user) redirect("/login");
   return session;
 }

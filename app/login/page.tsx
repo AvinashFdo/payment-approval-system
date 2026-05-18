@@ -1,12 +1,14 @@
-import { auth, signIn } from "@/auth";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
 import { redirect } from "next/navigation";
+import { LoginButton } from "@/components/login-button";
 
 export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string; callbackUrl?: string }>;
 }) {
-  const session = await auth();
+  const session = await getServerSession(authOptions);
   if (session?.user) redirect("/dashboard");
 
   const params = await searchParams;
@@ -15,6 +17,9 @@ export default async function LoginPage({
   const errorMessages: Record<string, string> = {
     "unauthorized-domain": "Your email domain is not authorised. Only @nexteducationgroup.com and @next.lk accounts are allowed.",
     "account-inactive": "Your account has been deactivated. Please contact your administrator.",
+    "Configuration": "Authentication configuration error. Please contact your administrator.",
+    "AccessDenied": "Access denied. Please use your company Microsoft account.",
+    "OAuthCallback": "Authentication error. Please try again.",
   };
 
   return (
@@ -40,25 +45,7 @@ export default async function LoginPage({
             </div>
           )}
 
-          <form
-            action={async () => {
-              "use server";
-              await signIn("microsoft-entra-id", { redirectTo: "/dashboard" });
-            }}
-          >
-            <button
-              type="submit"
-              className="flex items-center justify-center gap-3 w-full h-11 rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-700 shadow-sm hover:shadow-md hover:border-gray-300 transition-all"
-            >
-              <svg className="w-5 h-5 shrink-0" viewBox="0 0 21 21" fill="none">
-                <rect x="1" y="1" width="9" height="9" fill="#F25022" />
-                <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
-                <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
-                <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
-              </svg>
-              Continue with Microsoft
-            </button>
-          </form>
+          <LoginButton />
 
           <p className="text-center text-xs text-gray-400 mt-5">
             Use your @nexteducationgroup.com or @next.lk account

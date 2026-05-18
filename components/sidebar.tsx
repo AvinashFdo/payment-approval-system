@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { NotificationBell } from "@/components/notification-bell";
 import type { Role } from "@prisma/client";
-import { signOutAction } from "@/app/actions/auth";
+import { signOut } from "next-auth/react";
 
 type NavLink = { href: string; label: string; icon: LucideIcon };
 
@@ -284,10 +284,10 @@ export function Sidebar({ user }: SidebarProps) {
             )}
           </div>
 
-          <form action={signOutAction}>
-            <button
-              type="submit"
+          <button
+              type="button"
               title={!showLabels ? "Sign out" : undefined}
+              onClick={() => signOut({ callbackUrl: "/login" })}
               className={[
                 "flex items-center gap-2 w-full rounded-lg px-2 py-1.5 text-xs font-medium",
                 "text-white/50 hover:text-white hover:bg-white/10 transition-colors",
@@ -297,7 +297,6 @@ export function Sidebar({ user }: SidebarProps) {
               <LogOut className="h-4 w-4 shrink-0" />
               {showLabels && <span>Sign out</span>}
             </button>
-          </form>
         </div>
 
         {/* Desktop collapse/expand toggle */}

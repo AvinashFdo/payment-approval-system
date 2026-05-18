@@ -1,12 +1,22 @@
-import NextAuth from "next-auth";
-import { authConfig } from "@/auth.config";
+import { withAuth } from "next-auth/middleware";
+import { NextResponse } from "next/server";
 
-// Edge-safe auth: reads the JWT session cookie, never touches Prisma.
-// Role/status guards live in page and layout server components.
-export const { auth: middleware } = NextAuth(authConfig);
+export default withAuth(
+  function middleware() {
+    return NextResponse.next();
+  },
+  {
+    callbacks: {
+      authorized: ({ token }) => !!token,
+    },
+    pages: {
+      signIn: "/login",
+    },
+  }
+);
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/auth|login|pending-activation|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

@@ -1,7 +1,8 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { ApprovalDecision, ApprovalStage, RequestStatus } from "@prisma/client";
 import { sendEmail } from "@/lib/email";
@@ -29,7 +30,7 @@ export async function submitApproval(
   budgetStatus?: string,
   budgetJustification?: string
 ): Promise<ApprovalResult> {
-  const session = await auth();
+  const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };
 
   const { user } = session;

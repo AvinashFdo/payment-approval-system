@@ -1,7 +1,8 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { uploadReceipt } from "@/lib/upload";
 import { sendEmail } from "@/lib/email";
@@ -14,7 +15,7 @@ export async function completePayment(
   requestId: string,
   formData: FormData
 ): Promise<PaymentResult> {
-  const session = await auth();
+  const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated." };
   if (session.user.role !== "FINANCE_TEAM") return { ok: false, error: "Not authorised." };
 

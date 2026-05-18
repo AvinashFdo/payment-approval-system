@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { signOut } from "@/auth";
+import { SignOutButton } from "@/components/sign-out-button";
 import type { Role } from "@prisma/client";
 
 const NAV_LINKS: Record<Role, { href: string; label: string }[]> = {
@@ -104,19 +104,9 @@ export function Nav({ user, currentPath }: NavProps) {
                 {user.role.replace(/_/g, " ")} · {user.company.replace(/_/g, " ")}
               </p>
             </div>
-            <form
-              action={async () => {
-                "use server";
-                await signOut({ redirectTo: "/login" });
-              }}
-            >
-              <button
-                type="submit"
-                className="text-sm text-gray-500 hover:text-gray-900 transition-colors"
-              >
-                Sign out
-              </button>
-            </form>
+            <SignOutButton variant="ghost" className="text-sm text-gray-500 hover:text-gray-900 p-0 h-auto">
+              Sign out
+            </SignOutButton>
           </div>
         </div>
       </div>

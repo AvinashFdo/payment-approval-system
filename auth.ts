@@ -1,33 +1,37 @@
-import NextAuth from "next-auth";
-import { PrismaAdapter } from "@auth/prisma-adapter";
+import NextAuth, { NextAuthOptions } from "next-auth";
+import AzureADProvider from "next-auth/providers/azure-ad";
 import { db } from "@/lib/db";
-import { authConfig } from "@/auth.config";
 import { UserStatus } from "@prisma/client";
 import type { Role, Company } from "@prisma/client";
 import { sendEmail } from "@/lib/email";
 import { newUserPendingToAdmin } from "@/lib/email-templates";
 import { createNotificationForMany } from "@/lib/notifications";
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
-  ...authConfig,
-  secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,
+export const authOptions: NextAuthOptions = {
+  // No PrismaAdapter — using JWT strategy, users managed manually in signIn callback
+  providers: [
+    AzureADProvider({
+      clientId: process.env.AZURE_AD_CLIENT_ID!,
+      clientSecret: process.env.AZURE_AD_CLIENT_SECRET!,
+      tenantId: process.env.AZURE_AD_TENANT_ID!, // set to "common" in Amplify console
+      allowDangerousEmailAccountLinking: true,
+    }),
+  ],
+  session: { strategy: "jwt" },
+  secret: process.env.NEXTAUTH_SECRET,
+  pages: {
+    signIn: "/login",
+    error: "/login",
+  },
   logger: {
-    error: (code, ...message) => {
-      console.error("[AUTH ERROR]", code, message);
+    error(code, metadata) {
+      console.error("[AUTH ERROR]", code, metadata);
     },
-    warn: (code) => {
+    warn(code) {
       console.warn("[AUTH WARN]", code);
     },
   },
-  adapter: PrismaAdapter(db),
-  session: {
-    // JWT strategy: session is a signed cookie — no DB read needed in middleware.
-    // The Prisma adapter is still used for User/Account management.
-    strategy: "jwt",
-  },
   callbacks: {
-    ...authConfig.callbacks,
-
     async signIn({ user, account }) {
       console.log("[AUTH] signIn callback fired", {
         email: user.email,
@@ -40,56 +44,49 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       }
 
       try {
-        // Any Microsoft 365 authenticated user is allowed in — they land on
-        // /pending-activation until Admin assigns their company, role, and department.
+        const existing = await db.user.findUnique({
+          where: { email: user.email },
+        });
 
-        if (account?.provider === "microsoft-entra-id") {
-          const existing = await db.user.findUnique({
-            where: { email: user.email },
+        console.log("[AUTH] DB lookup result:", existing ? "user exists" : "new user");
+
+        if (!existing) {
+          const newUser = await db.user.create({
+            data: {
+              email: user.email,
+              name: user.name ?? user.email,
+              status: UserStatus.PENDING,
+            },
           });
 
-          console.log("[AUTH] DB lookup result:", existing ? "user exists" : "new user");
+          console.log("[AUTH] New user created:", newUser.id);
 
-          if (!existing) {
-            const newUser = await db.user.create({
-              data: {
-                email: user.email,
-                name: user.name ?? user.email,
-                // company is not auto-detected — Admin assigns it during activation
-                status: UserStatus.PENDING,
-              },
-            });
-
-            console.log("[AUTH] New user created:", newUser.id);
-
-            // Notify admin of pending activation — non-blocking
-            try {
-              const adminEmail = process.env.ADMIN_EMAIL;
-              const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
-              if (adminEmail) {
-                await sendEmail(
-                  adminEmail,
-                  `New user pending activation: ${newUser.name}`,
-                  newUserPendingToAdmin(
-                    newUser.name,
-                    newUser.email,
-                    `${appUrl}/admin/users/${newUser.id}`
-                  )
-                );
-              }
-              // In-app notifications for all ADMIN users
-              const admins = await db.user.findMany({
-                where: { role: "ADMIN", status: "ACTIVE" },
-                select: { id: true },
-              });
-              await createNotificationForMany(
-                admins.map((u) => u.id),
-                "New User Pending Activation",
-                `${newUser.name} (${newUser.email}) has signed in for the first time and needs activation`
+          // Notify admin of pending activation — non-blocking
+          try {
+            const adminEmail = process.env.ADMIN_EMAIL;
+            const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+            if (adminEmail) {
+              await sendEmail(
+                adminEmail,
+                `New user pending activation: ${newUser.name}`,
+                newUserPendingToAdmin(
+                  newUser.name,
+                  newUser.email,
+                  `${appUrl}/admin/users/${newUser.id}`
+                )
               );
-            } catch (emailError) {
-              console.error("[AUTH] Email notification failed:", emailError);
             }
+            const admins = await db.user.findMany({
+              where: { role: "ADMIN", status: "ACTIVE" },
+              select: { id: true },
+            });
+            await createNotificationForMany(
+              admins.map((u) => u.id),
+              "New User Pending Activation",
+              `${newUser.name} (${newUser.email}) has signed in for the first time and needs activation`
+            );
+          } catch (emailError) {
+            console.error("[AUTH] Email notification failed:", emailError);
           }
         }
 
@@ -102,7 +99,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     },
 
     async jwt({ token, trigger }) {
-      // Refresh role/status from DB on first sign-in or explicit update
+      // Load user data from DB on first sign-in or when role is not yet set
       if (token.email && (trigger === "signIn" || trigger === "update" || !token.role)) {
         const dbUser = await db.user.findUnique({
           where: { email: token.email },
@@ -141,4 +138,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       return session;
     },
   },
-});
+};
+
+export default NextAuth(authOptions);

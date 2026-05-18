@@ -1,9 +1,10 @@
-import { auth, signOut } from "@/auth";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
 import { redirect } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { SignOutButton } from "@/components/sign-out-button";
 
 export default async function PendingActivationPage() {
-  const session = await auth();
+  const session = await getServerSession(authOptions);
 
   if (!session?.user) redirect("/login");
 
@@ -39,16 +40,7 @@ export default async function PendingActivationPage() {
             </ul>
           </div>
 
-          <form
-            action={async () => {
-              "use server";
-              await signOut({ redirectTo: "/login" });
-            }}
-          >
-            <Button type="submit" variant="outline" className="w-full">
-              Sign out
-            </Button>
-          </form>
+          <SignOutButton className="w-full" />
         </div>
       </div>
     </div>
