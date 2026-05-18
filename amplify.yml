@@ -4,12 +4,26 @@ frontend:
     preBuild:
       commands:
         - npm install
-        - echo "NEXTAUTH_SECRET defined=$( [ -n "$NEXTAUTH_SECRET" ] && echo true || echo false)"
-        - echo "DATABASE_URL defined=$( [ -n "$DATABASE_URL" ] && echo true || echo false)"
     build:
       commands:
         - npx prisma generate
         - npx prisma migrate deploy
+        - |
+          cat > .env.production << EOF
+          NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
+          NEXTAUTH_URL=${NEXTAUTH_URL}
+          AUTH_URL=${AUTH_URL}
+          AUTH_SECRET=${NEXTAUTH_SECRET}
+          DATABASE_URL=${DATABASE_URL}
+          DIRECT_URL=${DIRECT_URL}
+          AZURE_AD_CLIENT_ID=${AZURE_AD_CLIENT_ID}
+          AZURE_AD_CLIENT_SECRET=${AZURE_AD_CLIENT_SECRET}
+          AZURE_AD_TENANT_ID=${AZURE_AD_TENANT_ID}
+          ADMIN_EMAIL=${ADMIN_EMAIL}
+          MAIL_FROM=${MAIL_FROM}
+          MAIL_TENANT_ID=${MAIL_TENANT_ID}
+          NEXT_PUBLIC_APP_URL=${NEXTAUTH_URL}
+          EOF
         - npm run build
   artifacts:
     baseDirectory: .next
