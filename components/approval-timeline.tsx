@@ -18,6 +18,7 @@ interface ApprovalTimelineProps {
   createdAt: Date;
   assignedFinanceMember?: { name: string } | null;
   assignedExec?: { name: string } | null;
+  changesRequestedByStage?: string | null;
 }
 
 const DECISION_LABEL: Record<ApprovalDecision, string> = {
@@ -45,7 +46,7 @@ interface TimelineStep {
 }
 
 function buildSteps(props: ApprovalTimelineProps): TimelineStep[] {
-  const { status, requesterRole, approvals, requesterName, createdAt, assignedFinanceMember, assignedExec } = props;
+  const { status, requesterRole, approvals, requesterName, createdAt, assignedFinanceMember, assignedExec, changesRequestedByStage } = props;
   const isLMRequester = requesterRole === "LINE_MANAGER";
   const isExecRequester = EXEC_ROLES.includes(requesterRole);
 
@@ -82,7 +83,9 @@ function buildSteps(props: ApprovalTimelineProps): TimelineStep[] {
         ? "done"
         : stepStatus(
             ["EXEC_REVIEW", "FD_REVIEW", "PENDING_PAYMENT", "COMPLETED", "REJECTED"],
-            ["LM_REVIEW"],
+            changesRequestedByStage === "LINE_MANAGER"
+              ? ["LM_REVIEW", "CHANGES_REQUESTED"]
+              : ["LM_REVIEW"],
             false
           ),
       approvalEntry: lmApproval,
@@ -99,7 +102,9 @@ function buildSteps(props: ApprovalTimelineProps): TimelineStep[] {
         ? "done"
         : stepStatus(
             ["FD_REVIEW", "PENDING_PAYMENT", "COMPLETED", "REJECTED"],
-            ["EXEC_REVIEW"],
+            changesRequestedByStage === "EXEC"
+              ? ["EXEC_REVIEW", "CHANGES_REQUESTED"]
+              : ["EXEC_REVIEW"],
             false
           ),
       approvalEntry: execApproval,
@@ -112,7 +117,9 @@ function buildSteps(props: ApprovalTimelineProps): TimelineStep[] {
         ? "done"
         : stepStatus(
             ["PENDING_PAYMENT", "COMPLETED", "REJECTED"],
-            ["FD_REVIEW"],
+            changesRequestedByStage === "FINANCE_DIRECTOR"
+              ? ["FD_REVIEW", "CHANGES_REQUESTED"]
+              : ["FD_REVIEW"],
             false
           ),
       approvalEntry: fdApproval,
@@ -134,6 +141,7 @@ function buildSteps(props: ApprovalTimelineProps): TimelineStep[] {
 
 export function ApprovalTimeline(props: ApprovalTimelineProps) {
   const steps = buildSteps(props);
+  const isChangesRequestedStatus = props.status === "CHANGES_REQUESTED";
 
   return (
     <ol className="relative space-y-0">
@@ -142,6 +150,7 @@ export function ApprovalTimeline(props: ApprovalTimelineProps) {
         const isDone = step.stageStatus === "done";
         const isActive = step.stageStatus === "active";
         const isSkipped = step.stageStatus === "skipped";
+        const isAmberActive = isActive && isChangesRequestedStatus;
 
         return (
           <li key={step.label} className="flex gap-3">
@@ -152,6 +161,8 @@ export function ApprovalTimeline(props: ApprovalTimelineProps) {
                   "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold z-10",
                   isDone && !isSkipped
                     ? "border-indigo-600 bg-indigo-600 text-white"
+                    : isAmberActive
+                    ? "border-amber-500 bg-white text-amber-600"
                     : isActive
                     ? "border-indigo-600 bg-white text-indigo-600"
                     : isSkipped
@@ -163,6 +174,8 @@ export function ApprovalTimeline(props: ApprovalTimelineProps) {
                   <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                   </svg>
+                ) : isAmberActive ? (
+                  "↩"
                 ) : isSkipped ? (
                   "—"
                 ) : (
@@ -179,7 +192,13 @@ export function ApprovalTimeline(props: ApprovalTimelineProps) {
               <p
                 className={cn(
                   "text-sm font-medium",
-                  isDone && !isSkipped ? "text-gray-900" : isActive ? "text-indigo-700" : "text-gray-400"
+                  isDone && !isSkipped
+                    ? "text-gray-900"
+                    : isAmberActive
+                    ? "text-amber-700"
+                    : isActive
+                    ? "text-indigo-700"
+                    : "text-gray-400"
                 )}
               >
                 {step.label}

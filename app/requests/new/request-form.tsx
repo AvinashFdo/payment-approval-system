@@ -41,6 +41,16 @@ const schema = z.object({
   lineManagerId: z.string().optional(),
   financeTeamMemberId: z.string().optional(),
   execId: z.string().optional(),
+  budgetSourceId: z.string().min(1, "Please select a budget source"),
+  budgetJustification: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (data.budgetSourceId === "NOT_BUDGETED" && !data.budgetJustification?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Please provide a justification for unbudgeted requests",
+      path: ["budgetJustification"],
+    });
+  }
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -48,6 +58,7 @@ interface LineManager { id: string; name: string; email: string; department: str
 interface FinanceTeamMember { id: string; name: string | null; email: string; }
 interface ExecUser { id: string; name: string | null; email: string; role: string; }
 interface LineManagerInfo { id: string; name: string | null; role: string; }
+interface BudgetSourceOption { id: string; name: string; }
 
 interface Props {
   userRole: Role;
@@ -58,6 +69,7 @@ interface Props {
   financeTeamMembers: FinanceTeamMember[];
   execUsers: ExecUser[];
   departments: string[];
+  budgetSources: BudgetSourceOption[];
   userName: string;
 }
 
@@ -113,7 +125,7 @@ const EXEC_ROLES = ["CHAIRMAN", "CEO", "COO"] as const;
 
 export function RequestForm({
   userRole, userDepartment, userLineManager,
-  lineManagers, financeTeamMembers, execUsers, departments, userName,
+  lineManagers, financeTeamMembers, execUsers, departments, budgetSources, userName,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -316,6 +328,28 @@ export function RequestForm({
                   {...register("businessJustification")}
                 />
               </Field>
+
+              {/* Budget Source */}
+              <Field label="Budget Source" error={errors.budgetSourceId?.message}>
+                <Select {...register("budgetSourceId")}>
+                  <option value="">— Select budget source (optional) —</option>
+                  {budgetSources.map((bs) => (
+                    <option key={bs.id} value={bs.id}>{bs.name}</option>
+                  ))}
+                  <option value="NOT_BUDGETED">Not Budgeted</option>
+                </Select>
+              </Field>
+
+              {/* Budget justification — shown only when "Not Budgeted" is selected */}
+              {watchedValues.budgetSourceId === "NOT_BUDGETED" && (
+                <Field label="Budget Justification" error={errors.budgetJustification?.message}>
+                  <Textarea
+                    rows={3}
+                    placeholder="Please justify why this expense is not in an existing budget…"
+                    {...register("budgetJustification")}
+                  />
+                </Field>
+              )}
 
               {/* Row 4 — Date + Attachment */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

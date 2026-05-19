@@ -13,6 +13,7 @@ import {
   requestSubmittedToLM,
   requestSubmittedToFD,
   execApprovalRequired,
+  requestResubmittedToApprover,
 } from "@/lib/email-templates";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
 
@@ -33,6 +34,16 @@ const schema = z.object({
   lineManagerId: z.string().optional(),
   financeTeamMemberId: z.string().optional(),
   execId: z.string().optional(),
+  budgetSourceId: z.string().min(1, "Please select a budget source"),
+  budgetJustification: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (data.budgetSourceId === "NOT_BUDGETED" && !data.budgetJustification?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Please provide a justification for unbudgeted requests",
+      path: ["budgetJustification"],
+    });
+  }
 });
 
 async function getInitialStatus(userRole: Role, lineManagerId?: string): Promise<RequestStatus> {
@@ -70,6 +81,8 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     lineManagerId: formData.get("lineManagerId") || undefined,
     financeTeamMemberId: formData.get("financeTeamMemberId") || undefined,
     execId: formData.get("execId") || undefined,
+    budgetSourceId: (formData.get("budgetSourceId") as string) ?? "",
+    budgetJustification: formData.get("budgetJustification") || undefined,
   });
 
   if (!parsed.success) {
@@ -153,6 +166,13 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         ? { assignedFinanceMemberId: data.financeTeamMemberId }
         : {}),
       ...(isLM && data.execId ? { assignedExecId: data.execId } : {}),
+      // Budget source: "NOT_BUDGETED" sentinel means no linked record, store justification text instead
+      ...(data.budgetSourceId && data.budgetSourceId !== "NOT_BUDGETED"
+        ? { budgetSourceId: data.budgetSourceId }
+        : {}),
+      ...(data.budgetSourceId === "NOT_BUDGETED" && data.budgetJustification
+        ? { budgetJustification: data.budgetJustification.trim() }
+        : {}),
     },
   });
 
@@ -245,7 +265,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
   return { ok: true, id: request.id };
 }
 
-// ── Update (edit) a request ───────────────────────────────────────────────────
+// ── Update / resubmit a request ───────────────────────────────────────────────
 
 const updateSchema = z.object({
   description: z.string().min(1, "Payment description is required"),
@@ -258,6 +278,16 @@ const updateSchema = z.object({
   billingCycle: z.string().min(1, "Billing cycle is required"),
   businessJustification: z.string().min(10, "Minimum 10 characters"),
   neededByDate: z.string().min(1, "Date is required"),
+  budgetSourceId: z.string().min(1, "Please select a budget source"),
+  budgetJustification: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (data.budgetSourceId === "NOT_BUDGETED" && !data.budgetJustification?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Please provide a justification for unbudgeted requests",
+      path: ["budgetJustification"],
+    });
+  }
 });
 
 export type UpdateRequestResult =
@@ -273,13 +303,18 @@ export async function updateRequest(
 
   const request = await db.paymentRequest.findUnique({
     where: { id: requestId },
-    select: { requesterId: true, status: true },
+    select: {
+      requesterId: true,
+      status: true,
+      changesRequestedByStage: true,
+      requester: { select: { name: true } },
+    },
   });
   if (!request) return { ok: false, error: "Request not found." };
   if (request.requesterId !== session.user.id)
     return { ok: false, error: "You can only edit your own requests." };
-  if (request.status !== "LM_REVIEW")
-    return { ok: false, error: "Only requests at LM Review stage can be edited." };
+  if (request.status !== "LM_REVIEW" && request.status !== "CHANGES_REQUESTED")
+    return { ok: false, error: "This request cannot be edited at its current stage." };
 
   const parsed = updateSchema.safeParse({
     description: formData.get("description"),
@@ -289,6 +324,8 @@ export async function updateRequest(
     billingCycle: formData.get("billingCycle"),
     businessJustification: formData.get("businessJustification"),
     neededByDate: formData.get("neededByDate"),
+    budgetSourceId: (formData.get("budgetSourceId") as string) ?? "",
+    budgetJustification: formData.get("budgetJustification") || undefined,
   });
 
   if (!parsed.success) {
@@ -300,6 +337,17 @@ export async function updateRequest(
   }
 
   const data = parsed.data;
+  const isResubmit = request.status === "CHANGES_REQUESTED";
+
+  // Determine new status for resubmit
+  let newStatus: RequestStatus = RequestStatus.LM_REVIEW;
+  if (isResubmit) {
+    switch (request.changesRequestedByStage) {
+      case "EXEC":             newStatus = RequestStatus.EXEC_REVIEW; break;
+      case "FINANCE_DIRECTOR": newStatus = RequestStatus.FD_REVIEW;   break;
+      default:                 newStatus = RequestStatus.LM_REVIEW;
+    }
+  }
 
   await db.$transaction([
     db.paymentRequest.update({
@@ -312,20 +360,93 @@ export async function updateRequest(
         billingCycle: data.billingCycle,
         businessJustification: data.businessJustification,
         neededByDate: new Date(data.neededByDate),
+        budgetSourceId: data.budgetSourceId !== "NOT_BUDGETED" ? data.budgetSourceId : null,
+        budgetJustification: data.budgetSourceId === "NOT_BUDGETED"
+          ? (data.budgetJustification?.trim() ?? null)
+          : null,
+        ...(isResubmit ? {
+          status: newStatus,
+          changesRequestedByStage: null,
+        } : {}),
       },
     }),
     db.auditLog.create({
       data: {
         requestId,
         actorId: session.user.id,
-        action: "REQUEST_UPDATED",
-        metadata: {},
+        action: isResubmit ? "REQUEST_RESUBMITTED" : "REQUEST_UPDATED",
+        metadata: isResubmit ? { returnedToStage: newStatus } : {},
       },
     }),
   ]);
 
   revalidatePath(`/requests/${requestId}`);
   revalidatePath("/requests");
+  revalidatePath("/requests/my");
+
+  // On resubmit: notify the relevant approver — non-blocking
+  if (isResubmit) {
+    try {
+      const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+      const requestUrl = `${appUrl}/requests/${requestId}`;
+      const dbRequest = await db.paymentRequest.findUnique({
+        where: { id: requestId },
+        select: {
+          requestNumber: true,
+          currency: true,
+          amount: true,
+          description: true,
+          assignedExecId: true,
+          requester: { select: { name: true, lineManagerId: true } },
+        },
+      });
+      if (dbRequest) {
+        const amountStr = `${dbRequest.currency} ${Number(dbRequest.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+
+        if (newStatus === RequestStatus.LM_REVIEW && dbRequest.requester.lineManagerId) {
+          const lm = await db.user.findUnique({
+            where: { id: dbRequest.requester.lineManagerId },
+            select: { id: true, email: true },
+          });
+          if (lm?.email) {
+            await sendEmail(lm.email, "Payment request resubmitted — your review required",
+              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, requestId, requestUrl));
+          }
+          if (lm?.id) {
+            await createNotification(lm.id, "Request Resubmitted",
+              `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId);
+          }
+        } else if (newStatus === RequestStatus.EXEC_REVIEW && dbRequest.assignedExecId) {
+          const exec = await db.user.findUnique({
+            where: { id: dbRequest.assignedExecId },
+            select: { id: true, email: true },
+          });
+          if (exec?.email) {
+            await sendEmail(exec.email, "Payment request resubmitted — your review required",
+              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, requestId, requestUrl));
+          }
+          if (exec?.id) {
+            await createNotification(exec.id, "Request Resubmitted",
+              `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId);
+          }
+        } else if (newStatus === RequestStatus.FD_REVIEW) {
+          const fds = await db.user.findMany({
+            where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" },
+            select: { id: true, email: true },
+          });
+          if (fds.length > 0) {
+            await sendEmail(fds.map((u) => u.email), "Payment request resubmitted — your review required",
+              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, requestId, requestUrl));
+          }
+          await createNotificationForMany(fds.map((u) => u.id), "Request Resubmitted",
+            `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId);
+        }
+      }
+    } catch (err) {
+      console.error("[RESUBMIT] Notification failed:", err);
+    }
+  }
+
   return { ok: true };
 }
 
@@ -344,7 +465,7 @@ export async function withdrawRequest(requestId: string): Promise<WithdrawReques
   if (!request) return { ok: false, error: "Request not found." };
   if (request.requesterId !== session.user.id)
     return { ok: false, error: "You can only withdraw your own requests." };
-  if (!["LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW"].includes(request.status))
+  if (!["LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "CHANGES_REQUESTED"].includes(request.status))
     return { ok: false, error: "This request cannot be withdrawn at its current stage." };
 
   await db.$transaction([

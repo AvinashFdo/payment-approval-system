@@ -18,6 +18,7 @@ interface Props { params: Promise<{ id: string }> }
 const ACTION_LABEL: Record<string, string> = {
   REQUEST_CREATED:            "Request submitted",
   REQUEST_UPDATED:            "Request edited",
+  REQUEST_RESUBMITTED:        "Request edited and resubmitted",
   REQUEST_WITHDRAWN:          "Request withdrawn by requester",
   APPROVAL_APPROVED:          "Approved",
   APPROVAL_REJECTED:          "Rejected",
@@ -50,12 +51,42 @@ export default async function RequestDetailPage({ params }: Props) {
     (user.role === "FINANCE_DIRECTOR" && request.status === "FD_REVIEW");
 
   const isRequester = request.requesterId === user.id;
-  const canEdit = isRequester && request.status === "LM_REVIEW";
-  const canWithdraw = isRequester && ["LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW"].includes(request.status);
+  const canEdit = isRequester && (request.status === "LM_REVIEW" || request.status === "CHANGES_REQUESTED");
+  const canWithdraw = isRequester && ["LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "CHANGES_REQUESTED"].includes(request.status);
 
   return (
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        {/* Changes Requested banner */}
+        {request.status === "CHANGES_REQUESTED" && (() => {
+          const changesApproval = [...request.approvals]
+            .reverse()
+            .find((a: (typeof request.approvals)[number]) => a.decision === "CHANGES_REQUESTED");
+          return (
+            <div className="mb-6 rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-4">
+              <div className="flex items-start gap-3">
+                <span className="text-yellow-500 text-lg leading-5 shrink-0">⚠</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-yellow-800">Changes Requested</p>
+                  {changesApproval && (
+                    <>
+                      <p className="text-sm text-yellow-700 mt-0.5">
+                        <span className="font-medium">{changesApproval.approver.name}</span> requested changes
+                        on {formatDate(changesApproval.createdAt)}.
+                      </p>
+                      {changesApproval.comment && (
+                        <p className="mt-1.5 text-sm text-yellow-800 bg-yellow-100 rounded px-2.5 py-1.5 italic">
+                          &ldquo;{changesApproval.comment}&rdquo;
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Breadcrumb + header */}
         <div className="mb-6">
@@ -83,8 +114,12 @@ export default async function RequestDetailPage({ params }: Props) {
                 <>
                   {canEdit && (
                     <Link href={`/requests/${request.id}/edit`}>
-                      <button className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
-                        Edit
+                      <button className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+                        request.status === "CHANGES_REQUESTED"
+                          ? "border-yellow-300 bg-yellow-50 text-yellow-800 hover:bg-yellow-100"
+                          : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                      }`}>
+                        {request.status === "CHANGES_REQUESTED" ? "Edit & Resubmit" : "Edit"}
                       </button>
                     </Link>
                   )}
@@ -139,46 +174,36 @@ export default async function RequestDetailPage({ params }: Props) {
               </CardContent>
             </Card>
 
-            {/* Budget Assessment (shown once FD has reviewed) */}
-            {request.budgetStatus && (() => {
-              const fdApproval = request.approvals.find(
-                (a: (typeof request.approvals)[number]) => a.stage === "FINANCE_DIRECTOR"
-              );
-              const isBudgeted = request.budgetStatus === "BUDGETED";
-              return (
-                <Card>
-                  <CardHeader><CardTitle>Budget Assessment</CardTitle></CardHeader>
-                  <CardContent>
-                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
-                      <div>
-                        <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Budget Status</dt>
-                        <dd>
-                          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                            isBudgeted
-                              ? "bg-green-100 text-green-700"
-                              : "bg-amber-100 text-amber-700"
-                          }`}>
-                            {isBudgeted ? "✓ Budgeted" : "⚠ Not Budgeted"}
+            {/* Budget Source (set by requester at submission) */}
+            {(request.budgetSource || request.budgetJustification) && (
+              <Card>
+                <CardHeader><CardTitle>Budget Source</CardTitle></CardHeader>
+                <CardContent>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                    <div>
+                      <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Budget Source</dt>
+                      <dd>
+                        {request.budgetSource ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+                            {request.budgetSource.name}
                           </span>
-                        </dd>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                            Other
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                    {!request.budgetSource && request.budgetJustification && (
+                      <div className="col-span-2">
+                        <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Justification</dt>
+                        <dd className="text-gray-700 leading-relaxed whitespace-pre-wrap">{request.budgetJustification}</dd>
                       </div>
-                      {fdApproval && (
-                        <div>
-                          <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">FD Reviewed By</dt>
-                          <dd className="text-gray-900 font-medium">{fdApproval.approver.name}</dd>
-                        </div>
-                      )}
-                      {!isBudgeted && request.budgetJustification && (
-                        <div className="col-span-2">
-                          <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Justification</dt>
-                          <dd className="text-gray-700 leading-relaxed whitespace-pre-wrap">{request.budgetJustification}</dd>
-                        </div>
-                      )}
-                    </dl>
-                  </CardContent>
-                </Card>
-              );
-            })()}
+                    )}
+                  </dl>
+                </CardContent>
+              </Card>
+            )}
 
             {/* History / Audit log */}
             <Card>
@@ -191,23 +216,40 @@ export default async function RequestDetailPage({ params }: Props) {
                     {(request.auditLogs ?? []).map((log: {
                       id: string; action: string; actorId: string;
                       metadata: unknown; createdAt: Date;
-                    }) => (
-                      <li key={log.id} className="flex gap-3 text-sm">
-                        <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
-                          <svg className="h-3 w-3" fill="currentColor" viewBox="0 0 24 24">
-                            <circle cx="12" cy="12" r="4" />
-                          </svg>
-                        </div>
-                        <div>
-                          <p className="font-medium text-gray-900">
-                            {ACTION_LABEL[log.action] ?? log.action}
-                          </p>
-                          <p className="text-xs text-gray-500 mt-0.5">
-                            {actorMap[log.actorId] ?? log.actorId} · {formatDateTime(log.createdAt)}
-                          </p>
-                        </div>
-                      </li>
-                    ))}
+                    }) => {
+                      const isResubmit = log.action === "REQUEST_RESUBMITTED";
+                      const isChangesReq = log.action === "APPROVAL_CHANGES_REQUESTED";
+                      return (
+                        <li key={log.id} className="flex gap-3 text-sm">
+                          <div className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                            isResubmit
+                              ? "bg-amber-50 text-amber-600"
+                              : isChangesReq
+                              ? "bg-yellow-50 text-yellow-600"
+                              : "bg-indigo-50 text-indigo-600"
+                          }`}>
+                            {isResubmit ? (
+                              <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5}
+                                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                              </svg>
+                            ) : (
+                              <svg className="h-3 w-3" fill="currentColor" viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="4" />
+                              </svg>
+                            )}
+                          </div>
+                          <div>
+                            <p className={`font-medium ${isResubmit ? "text-amber-800" : "text-gray-900"}`}>
+                              {ACTION_LABEL[log.action] ?? log.action}
+                            </p>
+                            <p className="text-xs text-gray-500 mt-0.5">
+                              {actorMap[log.actorId] ?? log.actorId} · {formatDateTime(log.createdAt)}
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
               </CardContent>
@@ -233,6 +275,7 @@ export default async function RequestDetailPage({ params }: Props) {
                   createdAt={request.createdAt}
                   assignedFinanceMember={request.assignedFinanceMember}
                   assignedExec={request.assignedExec}
+                  changesRequestedByStage={request.changesRequestedByStage}
                 />
               </CardContent>
             </Card>

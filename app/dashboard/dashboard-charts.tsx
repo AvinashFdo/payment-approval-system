@@ -8,14 +8,15 @@ import { STATUS_LABEL } from "@/lib/format";
 import type { StatusBreakdown, MonthlyVolume } from "@/lib/data/dashboard";
 
 const STATUS_COLOR: Record<string, string> = {
-  SUBMITTED:       "#475569",
-  LM_REVIEW:       "#d97706",
-  EXEC_REVIEW:     "#ea580c",
-  FD_REVIEW:       "#7c3aed",
-  PENDING_PAYMENT: "#2563eb",
-  COMPLETED:       "#16a34a",
-  REJECTED:        "#dc2626",
-  WITHDRAWN:       "#9ca3af",
+  SUBMITTED:         "#475569",
+  LM_REVIEW:         "#d97706",
+  EXEC_REVIEW:       "#ea580c",
+  FD_REVIEW:         "#7c3aed",
+  PENDING_PAYMENT:   "#2563eb",
+  COMPLETED:         "#16a34a",
+  REJECTED:          "#dc2626",
+  WITHDRAWN:         "#9ca3af",
+  CHANGES_REQUESTED: "#ca8a04",
 };
 
 interface Props {

@@ -102,6 +102,31 @@ export default async function ApprovalDetailPage({ params }: Props) {
                     {request.businessJustification}
                   </dd>
                 </div>
+
+                {/* Budget Source */}
+                {(request.budgetSource || request.budgetJustification) && (
+                  <div className="mt-5 pt-5 border-t border-gray-100 space-y-2">
+                    <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide">
+                      Budget Source
+                    </dt>
+                    <dd>
+                      {request.budgetSource ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+                          {request.budgetSource.name}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                          Not Budgeted
+                        </span>
+                      )}
+                    </dd>
+                    {!request.budgetSource && request.budgetJustification && (
+                      <dd className="text-gray-700 text-sm leading-relaxed whitespace-pre-wrap">
+                        {request.budgetJustification}
+                      </dd>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
 
@@ -189,6 +214,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
                   createdAt={request.createdAt}
                   assignedFinanceMember={request.assignedFinanceMember}
                   assignedExec={request.assignedExec}
+                  changesRequestedByStage={request.changesRequestedByStage}
                 />
               </CardContent>
             </Card>

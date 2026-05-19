@@ -39,6 +39,7 @@ enum RequestStatus {
   COMPLETED
   REJECTED
   WITHDRAWN
+  CHANGES_REQUESTED
 }
 
 enum ApprovalStage {
@@ -133,8 +134,11 @@ model PaymentRequest {
   assignedFinanceMember   User?         @relation("AssignedFinanceMember", fields: [assignedFinanceMemberId], references: [id])
   assignedExecId          String?
   assignedExec            User?         @relation("AssignedExec", fields: [assignedExecId], references: [id])
-  budgetStatus            String?       // 'BUDGETED' | 'NOT_BUDGETED'
-  budgetJustification     String?       // required when budgetStatus = 'NOT_BUDGETED'
+  budgetStatus              String?       // 'BUDGETED' | 'NOT_BUDGETED' (legacy FD field — no longer written)
+  budgetJustification       String?       // requester justification when budgetSourceId is null ("Other")
+  changesRequestedByStage   ApprovalStage?
+  budgetSourceId          String?
+  budgetSource            BudgetSource? @relation(fields: [budgetSourceId], references: [id])
   createdAt               DateTime      @default(now())
   updatedAt               DateTime      @updatedAt
 
@@ -204,4 +208,14 @@ model Notification {
   requestId String?
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
+}
+
+model BudgetSource {
+  id          String           @id @default(cuid())
+  name        String
+  description String?
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  requests    PaymentRequest[]
 }

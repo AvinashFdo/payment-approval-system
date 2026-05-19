@@ -37,25 +37,27 @@ export function formatDateTime(date: Date | string): string {
 // ── Request status ────────────────────────────────────────────────────────────
 
 export const STATUS_LABEL: Record<RequestStatus, string> = {
-  SUBMITTED:   "Submitted",
-  LM_REVIEW:   "Awaiting LM Approval",
-  EXEC_REVIEW: "Awaiting Executive Approval",
-  FD_REVIEW:   "Awaiting FD Approval",
-  PENDING_PAYMENT: "Pending Payment",
-  COMPLETED: "Completed",
-  REJECTED: "Rejected",
-  WITHDRAWN: "Withdrawn",
+  SUBMITTED:          "Submitted",
+  LM_REVIEW:          "Awaiting LM Approval",
+  EXEC_REVIEW:        "Awaiting Executive Approval",
+  FD_REVIEW:          "Awaiting FD Approval",
+  PENDING_PAYMENT:    "Pending Payment",
+  COMPLETED:          "Completed",
+  REJECTED:           "Rejected",
+  WITHDRAWN:          "Withdrawn",
+  CHANGES_REQUESTED:  "Changes Requested",
 };
 
 export const STATUS_COLOR: Record<RequestStatus, string> = {
-  SUBMITTED:       "bg-slate-100 text-slate-700",
-  LM_REVIEW:       "bg-amber-100 text-amber-700",
-  EXEC_REVIEW:     "bg-orange-100 text-orange-700",
-  FD_REVIEW:       "bg-purple-100 text-purple-700",
-  PENDING_PAYMENT: "bg-blue-100 text-blue-700",
-  COMPLETED:       "bg-green-100 text-green-700",
-  REJECTED:        "bg-red-100 text-red-700",
-  WITHDRAWN:       "bg-gray-100 text-gray-600",
+  SUBMITTED:          "bg-slate-100 text-slate-700",
+  LM_REVIEW:          "bg-amber-100 text-amber-700",
+  EXEC_REVIEW:        "bg-orange-100 text-orange-700",
+  FD_REVIEW:          "bg-purple-100 text-purple-700",
+  PENDING_PAYMENT:    "bg-blue-100 text-blue-700",
+  COMPLETED:          "bg-green-100 text-green-700",
+  REJECTED:           "bg-red-100 text-red-700",
+  WITHDRAWN:          "bg-gray-100 text-gray-600",
+  CHANGES_REQUESTED:  "bg-yellow-100 text-yellow-700",
 };
 
 // ── Role labels ───────────────────────────────────────────────────────────────

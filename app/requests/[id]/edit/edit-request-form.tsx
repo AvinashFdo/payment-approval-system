@@ -23,18 +23,31 @@ const CURRENCIES = [
 const BILLING_CYCLES = ["One-time", "Monthly", "Quarterly", "Annual"];
 
 const schema = z.object({
-  description: z.string().min(1, "Required"),
-  vendor: z.string().min(1, "Required"),
-  amount: z.string().min(1, "Required").refine(
+  description:           z.string().min(1, "Required"),
+  vendor:                z.string().min(1, "Required"),
+  amount:                z.string().min(1, "Required").refine(
     (v) => !isNaN(parseFloat(v)) && parseFloat(v) > 0,
     "Must be a positive number"
   ),
-  currency: z.string().min(1, "Required"),
-  billingCycle: z.string().min(1, "Required"),
+  currency:              z.string().min(1, "Required"),
+  billingCycle:          z.string().min(1, "Required"),
   businessJustification: z.string().min(10, "Minimum 10 characters"),
-  neededByDate: z.string().min(1, "Required"),
+  neededByDate:          z.string().min(1, "Required"),
+  budgetSourceId:        z.string().min(1, "Please select a budget source"),
+  budgetJustification:   z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (data.budgetSourceId === "NOT_BUDGETED" && !data.budgetJustification?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Please provide a justification for unbudgeted requests",
+      path: ["budgetJustification"],
+    });
+  }
 });
+
 type FormValues = z.infer<typeof schema>;
+
+interface BudgetSourceOption { id: string; name: string }
 
 interface FieldProps { label: string; error?: string; children: React.ReactNode }
 function Field({ label, error, children }: FieldProps) {
@@ -49,23 +62,29 @@ function Field({ label, error, children }: FieldProps) {
 
 interface Props {
   requestId: string;
+  isResubmit: boolean;
+  budgetSources: BudgetSourceOption[];
   defaultValues: FormValues;
 }
 
-export function EditRequestForm({ requestId, defaultValues }: Props) {
+export function EditRequestForm({ requestId, isResubmit, budgetSources, defaultValues }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const { register, handleSubmit, formState: { errors } } = useForm<FormValues>({
+  const { register, handleSubmit, watch, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues,
   });
 
+  const watchedBudgetSourceId = watch("budgetSourceId");
+
   function onSubmit(values: FormValues) {
     setServerError(null);
     const fd = new FormData();
-    Object.entries(values).forEach(([k, v]) => fd.append(k, v));
+    Object.entries(values).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) fd.append(k, String(v));
+    });
     startTransition(async () => {
       const result = await updateRequest(requestId, fd);
       if (result.ok) {
@@ -80,6 +99,7 @@ export function EditRequestForm({ requestId, defaultValues }: Props) {
     <form onSubmit={handleSubmit(onSubmit)}>
       <Card>
         <CardContent className="pt-6 space-y-5">
+
           <Field label="Payment Description / Purpose" error={errors.description?.message}>
             <Input placeholder="e.g. Annual software license" {...register("description")} />
           </Field>
@@ -118,6 +138,27 @@ export function EditRequestForm({ requestId, defaultValues }: Props) {
             <Input type="date" {...register("neededByDate")} className="max-w-[200px]" />
           </Field>
 
+          {/* Budget Source */}
+          <Field label="Budget Source" error={errors.budgetSourceId?.message}>
+            <Select {...register("budgetSourceId")}>
+              <option value="">— Select budget source —</option>
+              {budgetSources.map((bs) => (
+                <option key={bs.id} value={bs.id}>{bs.name}</option>
+              ))}
+              <option value="NOT_BUDGETED">Not Budgeted</option>
+            </Select>
+          </Field>
+
+          {watchedBudgetSourceId === "NOT_BUDGETED" && (
+            <Field label="Budget Justification" error={errors.budgetJustification?.message}>
+              <Textarea
+                rows={3}
+                placeholder="Please justify why this expense is not in an existing budget…"
+                {...register("budgetJustification")}
+              />
+            </Field>
+          )}
+
           {serverError && (
             <div className="rounded-lg bg-red-50 border border-red-100 p-3">
               <p className="text-sm text-red-700">{serverError}</p>
@@ -138,9 +179,12 @@ export function EditRequestForm({ requestId, defaultValues }: Props) {
               disabled={isPending}
               className="bg-indigo-600 hover:bg-indigo-700 text-white"
             >
-              {isPending ? "Saving…" : "Save Changes"}
+              {isPending
+                ? (isResubmit ? "Resubmitting…" : "Saving…")
+                : (isResubmit ? "Save & Resubmit" : "Save Changes")}
             </Button>
           </div>
+
         </CardContent>
       </Card>
     </form>

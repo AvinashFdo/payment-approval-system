@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   LogOut,
+  Landmark,
   type LucideIcon,
 } from "lucide-react";
 import { NotificationBell } from "@/components/notification-bell";
@@ -49,10 +50,11 @@ const NAV_LINKS: Record<Role, NavLink[]> = {
     { href: "/approvals",   label: "Approvals",    icon: CheckSquare },
   ],
   FINANCE_DIRECTOR: [
-    { href: "/dashboard",   label: "Dashboard",    icon: LayoutDashboard },
-    { href: "/requests/my", label: "My Requests",  icon: FileText },
-    { href: "/requests",    label: "All Requests", icon: Files },
-    { href: "/approvals",   label: "Approvals",    icon: CheckSquare },
+    { href: "/dashboard",              label: "Dashboard",      icon: LayoutDashboard },
+    { href: "/requests/my",            label: "My Requests",    icon: FileText },
+    { href: "/requests",               label: "All Requests",   icon: Files },
+    { href: "/approvals",              label: "Approvals",      icon: CheckSquare },
+    { href: "/finance/budget-sources", label: "Budget Sources", icon: Landmark },
   ],
   LINE_MANAGER: [
     { href: "/requests/my",   label: "My Requests",   icon: FileText },
@@ -60,8 +62,9 @@ const NAV_LINKS: Record<Role, NavLink[]> = {
     { href: "/approvals",     label: "Approvals",     icon: CheckSquare },
   ],
   FINANCE_TEAM: [
-    { href: "/requests/my", label: "My Requests", icon: FileText },
-    { href: "/payments",    label: "Payments",    icon: CreditCard },
+    { href: "/requests/my",            label: "My Requests",    icon: FileText },
+    { href: "/payments",               label: "Payments",       icon: CreditCard },
+    { href: "/finance/budget-sources", label: "Budget Sources", icon: Landmark },
   ],
   EMPLOYEE: [
     { href: "/requests/my",  label: "My Requests", icon: FileText },
@@ -130,6 +133,8 @@ function isActive(pathname: string, href: string): boolean {
       !pathname.startsWith("/requests/team")
     );
   }
+  // Exact match for leaf pages to avoid prefix collisions
+  if (href === "/finance/budget-sources") return pathname === href || pathname.startsWith(href + "/");
   return pathname === href || pathname.startsWith(href + "/");
 }
 

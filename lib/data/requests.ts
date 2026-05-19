@@ -23,6 +23,7 @@ export const REQUEST_INCLUDE = {
   },
   assignedFinanceMember: { select: { id: true, name: true } },
   assignedExec: { select: { id: true, name: true } },
+  budgetSource: { select: { id: true, name: true } },
   receipt: true,
   attachments: true,
   auditLogs: { orderBy: { createdAt: "asc" as const } },
@@ -190,7 +191,7 @@ export async function getTeamRequests(
 // ── All Requests (ADMIN + FD with company/status filters) ─────────────────────
 
 const VALID_STATUSES: RequestStatus[] = [
-  "SUBMITTED", "LM_REVIEW", "FD_REVIEW", "PENDING_PAYMENT", "COMPLETED", "REJECTED", "WITHDRAWN",
+  "SUBMITTED", "LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "PENDING_PAYMENT", "COMPLETED", "REJECTED", "WITHDRAWN", "CHANGES_REQUESTED",
 ];
 const VALID_COMPANIES = ["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS"] as const;
 

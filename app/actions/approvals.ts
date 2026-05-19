@@ -13,6 +13,7 @@ import {
   execApprovalRequired,
   execApprovedToFD,
   execRejectedToRequester,
+  changesRequestedToRequester,
 } from "@/lib/email-templates";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
 
@@ -27,8 +28,6 @@ export async function submitApproval(
   comment: string,
   assignedFinanceMemberId?: string,
   assignedExecId?: string,
-  budgetStatus?: string,
-  budgetJustification?: string
 ): Promise<ApprovalResult> {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };
@@ -49,6 +48,11 @@ export async function submitApproval(
   if (stage === ApprovalStage.FINANCE_DIRECTOR && user.role !== "FINANCE_DIRECTOR")
     return { ok: false, error: "Not authorised for this stage." };
 
+  // Comment is required when requesting changes
+  if (decision === ApprovalDecision.CHANGES_REQUESTED && !comment.trim()) {
+    return { ok: false, error: "Please provide a reason when requesting changes." };
+  }
+
   // LM must select an exec when approving
   if (stage === ApprovalStage.LINE_MANAGER && decision === ApprovalDecision.APPROVED && !assignedExecId) {
     return { ok: false, error: "Please select an executive approver." };
@@ -57,16 +61,6 @@ export async function submitApproval(
   // FD must assign a finance team member when approving
   if (stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED && !assignedFinanceMemberId) {
     return { ok: false, error: "Please assign a Finance Team member." };
-  }
-
-  // FD must complete budget assessment when approving
-  if (stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED) {
-    if (!budgetStatus || !["BUDGETED", "NOT_BUDGETED"].includes(budgetStatus)) {
-      return { ok: false, error: "Please complete the budget assessment." };
-    }
-    if (budgetStatus === "NOT_BUDGETED" && !budgetJustification?.trim()) {
-      return { ok: false, error: "Please provide a budget justification for unbudgeted expenses." };
-    }
   }
 
   await db.approval.create({
@@ -84,8 +78,7 @@ export async function submitApproval(
   if (decision === ApprovalDecision.REJECTED) {
     newStatus = RequestStatus.REJECTED;
   } else if (decision === ApprovalDecision.CHANGES_REQUESTED) {
-    const hadLMStage = request.requester.role !== "LINE_MANAGER";
-    newStatus = hadLMStage ? RequestStatus.LM_REVIEW : RequestStatus.SUBMITTED;
+    newStatus = RequestStatus.CHANGES_REQUESTED;
   } else if (stage === ApprovalStage.LINE_MANAGER) {
     newStatus = RequestStatus.EXEC_REVIEW;
   } else if (stage === ApprovalStage.EXEC) {
@@ -100,10 +93,7 @@ export async function submitApproval(
       status: newStatus,
       ...(assignedFinanceMemberId ? { assignedFinanceMemberId } : {}),
       ...(assignedExecId && stage === ApprovalStage.LINE_MANAGER ? { assignedExecId } : {}),
-      ...(stage === ApprovalStage.FINANCE_DIRECTOR && budgetStatus ? { budgetStatus } : {}),
-      ...(stage === ApprovalStage.FINANCE_DIRECTOR && budgetStatus === "NOT_BUDGETED" && budgetJustification
-        ? { budgetJustification: budgetJustification.trim() }
-        : {}),
+      ...(decision === ApprovalDecision.CHANGES_REQUESTED ? { changesRequestedByStage: stage } : {}),
     },
   });
 
@@ -281,6 +271,27 @@ export async function submitApproval(
           );
         }
       }
+    }
+    // Changes requested — notify the requester regardless of stage
+    if (decision === ApprovalDecision.CHANGES_REQUESTED) {
+      await sendEmail(
+        request.requester.email,
+        "Changes requested on your payment request",
+        changesRequestedToRequester(
+          request.description,
+          approverName,
+          user.role,
+          comment.trim(),
+          requestId,
+          requestUrl
+        )
+      );
+      await createNotification(
+        request.requester.id,
+        "Changes Requested",
+        `${approverName} has requested changes on your request for ${request.description}. Please review and resubmit.`,
+        requestId
+      );
     }
   } catch (emailError) {
     console.error("Email notification failed:", emailError);

@@ -317,6 +317,49 @@ export function accountActivated(
   `);
 }
 
+export function changesRequestedToRequester(
+  description: string,
+  approverName: string,
+  approverRole: string,
+  reason: string,
+  requestId: string,
+  requestUrl: string
+): string {
+  const roleLabel = approverRole.replace(/_/g, " ");
+  return layout(`
+    ${heading("Changes Requested on Your Payment Request")}
+    ${para(`<strong>${approverName}</strong> (${roleLabel}) has reviewed your payment request and is requesting changes before it can proceed.`)}
+    ${detailBox([
+      ["Request ID",    `#${requestId.slice(-8).toUpperCase()}`],
+      ["Description",   description],
+      ["Reviewed by",   `${approverName} — ${roleLabel}`],
+      ["Reason",        reason],
+    ])}
+    ${para("Please edit your request to address the feedback and resubmit.")}
+    ${ctaButton("Edit & Resubmit →", requestUrl)}
+  `);
+}
+
+export function requestResubmittedToApprover(
+  requesterName: string,
+  description: string,
+  amount: string,
+  requestId: string,
+  requestUrl: string
+): string {
+  return layout(`
+    ${heading("Payment Request Resubmitted — Your Review Required")}
+    ${para(`<strong>${requesterName}</strong> has updated and resubmitted their payment request following your change request. It is now ready for your review.`)}
+    ${detailBox([
+      ["Request ID",   `#${requestId.slice(-8).toUpperCase()}`],
+      ["Description",  description],
+      ["Amount",       amount],
+      ["Resubmitted by", requesterName],
+    ])}
+    ${ctaButton("Review Request →", requestUrl)}
+  `);
+}
+
 export function newUserPendingToAdmin(
   userName: string,
   userEmail: string,

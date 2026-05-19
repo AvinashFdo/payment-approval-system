@@ -10,7 +10,6 @@ import { Label } from "@/components/ui/label";
 
 type ApprovalStage = "LINE_MANAGER" | "EXEC" | "FINANCE_DIRECTOR";
 type ApprovalDecision = "APPROVED" | "REJECTED" | "CHANGES_REQUESTED";
-type BudgetStatus = "BUDGETED" | "NOT_BUDGETED";
 
 interface FinanceTeamMember { id: string; name: string }
 interface ExecUser { id: string; name: string }
@@ -33,8 +32,6 @@ export function ApprovalActions({
   const [comment, setComment] = useState("");
   const [assignedId, setAssignedId] = useState("");
   const [assignedExecId, setAssignedExecId] = useState("");
-  const [budgetStatus, setBudgetStatus] = useState<BudgetStatus | "">("");
-  const [budgetJustification, setBudgetJustification] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pendingDecision, setPendingDecision] = useState<ApprovalDecision | null>(null);
 
@@ -47,12 +44,8 @@ export function ApprovalActions({
       setError("Please select an executive approver before approving.");
       return;
     }
-    if (isFinanceDirector && decision === "APPROVED" && !budgetStatus) {
-      setError("Please complete the budget assessment before approving.");
-      return;
-    }
-    if (isFinanceDirector && decision === "APPROVED" && budgetStatus === "NOT_BUDGETED" && !budgetJustification.trim()) {
-      setError("Please provide a budget justification for unbudgeted expenses.");
+    if (decision === "CHANGES_REQUESTED" && !comment.trim()) {
+      setError("Please provide a reason before requesting changes.");
       return;
     }
     setError(null);
@@ -65,8 +58,6 @@ export function ApprovalActions({
         comment,
         decision === "APPROVED" && isFinanceDirector ? assignedId : undefined,
         decision === "APPROVED" && isLineManager ? assignedExecId : undefined,
-        isFinanceDirector ? (budgetStatus || undefined) : undefined,
-        isFinanceDirector && budgetStatus === "NOT_BUDGETED" ? budgetJustification.trim() : undefined,
       );
       setPendingDecision(null);
       if (result.ok) {
@@ -78,81 +69,24 @@ export function ApprovalActions({
   }
 
   const busy = isPending;
-
-  // FD approve button disabled until budget assessment is selected
-  const approveDisabled = busy || (isFinanceDirector && !budgetStatus);
+  const approveDisabled = busy;
 
   return (
     <div className="space-y-4">
 
-      {/* ── Budget Assessment (FD only) ─────────────────────────────────── */}
-      {isFinanceDirector && (
-        <div className="space-y-3 rounded-lg border border-indigo-100 bg-indigo-50/50 p-4">
-          <Label className="text-sm font-semibold text-gray-700">
-            Budget Assessment <span className="text-red-500">*</span>
-          </Label>
-
-          <div className="space-y-2">
-            <label className="flex items-start gap-3 cursor-pointer group">
-              <input
-                type="radio"
-                name="budgetStatus"
-                value="BUDGETED"
-                checked={budgetStatus === "BUDGETED"}
-                onChange={() => { setBudgetStatus("BUDGETED"); setBudgetJustification(""); }}
-                disabled={busy}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600"
-              />
-              <span className="text-sm">
-                <span className="font-medium text-gray-800">Budgeted</span>
-                <span className="text-gray-500"> — this expense is within approved budget</span>
-              </span>
-            </label>
-
-            <label className="flex items-start gap-3 cursor-pointer group">
-              <input
-                type="radio"
-                name="budgetStatus"
-                value="NOT_BUDGETED"
-                checked={budgetStatus === "NOT_BUDGETED"}
-                onChange={() => setBudgetStatus("NOT_BUDGETED")}
-                disabled={busy}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600"
-              />
-              <span className="text-sm">
-                <span className="font-medium text-gray-800">Not Budgeted</span>
-                <span className="text-gray-500"> — this expense is outside approved budget</span>
-              </span>
-            </label>
-          </div>
-
-          {budgetStatus === "NOT_BUDGETED" && (
-            <div className="space-y-1.5 pt-1">
-              <Label htmlFor="budget-justification" className="text-sm font-medium text-gray-700">
-                Budget Justification <span className="text-red-500">*</span>
-              </Label>
-              <Textarea
-                id="budget-justification"
-                value={budgetJustification}
-                onChange={(e) => setBudgetJustification(e.target.value)}
-                placeholder="Explain why this unbudgeted expense should be approved…"
-                rows={3}
-                disabled={busy}
-                className="bg-white"
-              />
-            </div>
-          )}
-        </div>
-      )}
-
       {/* ── Comment ─────────────────────────────────────────────────────── */}
       <div className="space-y-1.5">
-        <Label htmlFor="approval-comment">Comment (optional)</Label>
+        <Label htmlFor="approval-comment">
+          Comment
+          <span className="ml-1 text-xs font-normal text-gray-400">
+            — required when requesting changes
+          </span>
+        </Label>
         <Textarea
           id="approval-comment"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          placeholder="Add context for your decision…"
+          placeholder="Add context for your decision. Required if requesting changes…"
           rows={3}
           disabled={busy}
         />

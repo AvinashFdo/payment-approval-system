@@ -12,7 +12,7 @@ export default async function NewRequestPage() {
   const isLM = user.role === "LINE_MANAGER";
   const isFD = user.role === "FINANCE_DIRECTOR";
 
-  const [currentUser, lineManagers, financeTeamMembers, execUsers, departments] = await Promise.all([
+  const [currentUser, lineManagers, financeTeamMembers, execUsers, departments, budgetSources] = await Promise.all([
     db.user.findUnique({
       where: { id: user.id },
       select: {
@@ -24,6 +24,11 @@ export default async function NewRequestPage() {
     isFD ? getFinanceTeamMembers() : Promise.resolve([]),
     isLM ? getExecUsers(user.company) : Promise.resolve([]),
     getDepartments(),
+    db.budgetSource.findMany({
+      where: { isActive: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
   ]);
 
   return (
@@ -45,6 +50,7 @@ export default async function NewRequestPage() {
           financeTeamMembers={financeTeamMembers}
           execUsers={execUsers}
           departments={departments}
+          budgetSources={budgetSources}
           userName={user.name ?? user.email ?? ""}
         />
       </main>
