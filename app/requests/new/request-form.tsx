@@ -332,7 +332,7 @@ export function RequestForm({
               {/* Budget Source */}
               <Field label="Budget Source" error={errors.budgetSourceId?.message}>
                 <Select {...register("budgetSourceId")}>
-                  <option value="">— Select budget source (optional) —</option>
+                  <option value="">— Select budget source —</option>
                   {budgetSources.map((bs) => (
                     <option key={bs.id} value={bs.id}>{bs.name}</option>
                   ))}

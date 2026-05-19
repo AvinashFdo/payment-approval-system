@@ -78,9 +78,6 @@ export function ApprovalActions({
       <div className="space-y-1.5">
         <Label htmlFor="approval-comment">
           Comment
-          <span className="ml-1 text-xs font-normal text-gray-400">
-            — required when requesting changes
-          </span>
         </Label>
         <Textarea
           id="approval-comment"
