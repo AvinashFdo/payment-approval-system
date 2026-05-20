@@ -5,6 +5,8 @@ import { AppShell } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getPaymentForProcessing } from "@/lib/data/payments";
 import { PaymentForm } from "./payment-form";
+import { CreditCardDisplay } from "@/components/credit-card-display";
+import { getCardMonthBalance } from "@/lib/card-balance";
 import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
 
 interface Props { params: Promise<{ id: string }> }
@@ -20,6 +22,11 @@ export default async function PaymentDetailPage({ params }: Props) {
   const fdApproval = request.approvals
     .filter((a) => a.stage === "FINANCE_DIRECTOR")
     .at(-1);
+
+  const now = new Date();
+  const cardBalance = request.creditCard
+    ? await getCardMonthBalance(request.creditCard.id, now.getMonth() + 1, now.getFullYear())
+    : null;
 
   return (
     <AppShell user={user}>
@@ -75,6 +82,38 @@ export default async function PaymentDetailPage({ params }: Props) {
                 <dd className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
                   {request.businessJustification}
                 </dd>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Payment Card (assigned by FD) */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm uppercase tracking-wide text-gray-500 font-semibold">
+              Payment Card (selected by Finance Director)
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {request.creditCard ? (
+              <CreditCardDisplay
+                last4={request.creditCard.last4}
+                cardHolder={request.creditCard.cardHolder}
+                expiryMonth={request.creditCard.expiryMonth}
+                expiryYear={request.creditCard.expiryYear}
+                colorScheme={request.creditCard.colorScheme}
+                isActive={request.creditCard.isActive}
+                remainingBalance={cardBalance?.remainingBalance}
+                totalAvailable={cardBalance?.totalLimit}
+                totalSpent={cardBalance?.totalSpent}
+                compact
+              />
+            ) : (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+                <p className="text-sm font-medium text-amber-800">No card assigned</p>
+                <p className="text-xs text-amber-600 mt-0.5">
+                  Contact the Finance Director to assign a payment card before processing.
+                </p>
               </div>
             )}
           </CardContent>

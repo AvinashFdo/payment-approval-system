@@ -24,6 +24,7 @@ export async function getPaymentForProcessing(id: string, userId: string) {
         orderBy: { createdAt: "asc" },
       },
       assignedFinanceMember: { select: { id: true, name: true } },
+      creditCard: true,
       receipt: true,
     },
   });

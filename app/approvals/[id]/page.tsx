@@ -7,6 +7,8 @@ import { ApprovalTimeline } from "@/components/approval-timeline";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getRequestById } from "@/lib/data/requests";
 import { getFinanceTeamMembers, getExecUsers } from "@/lib/data/users";
+import { getCardMonthBalance } from "@/lib/card-balance";
+import { db } from "@/lib/db";
 import { ApprovalActions } from "./approval-actions";
 import {
   formatCurrency, formatDate, shortId, humanCompany,
@@ -40,10 +42,35 @@ export default async function ApprovalDetailPage({ params }: Props) {
     ? "EXEC"
     : "LINE_MANAGER";
 
-  const [financeTeamMembers, execUsers] = await Promise.all([
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+
+  const [financeTeamMembers, execUsers, rawActiveCards] = await Promise.all([
     isFinanceDirector ? getFinanceTeamMembers() : Promise.resolve([]),
     isLineManager ? getExecUsers(request.requester.company) : Promise.resolve([]),
+    isFinanceDirector
+      ? db.creditCard.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } })
+      : Promise.resolve([]),
   ]);
+
+  const activeCards = await Promise.all(
+    rawActiveCards.map(async (card) => {
+      const bal = await getCardMonthBalance(card.id, currentMonth, currentYear);
+      return {
+        id: card.id,
+        last4: card.last4,
+        cardHolder: card.cardHolder,
+        expiryMonth: card.expiryMonth,
+        expiryYear: card.expiryYear,
+        colorScheme: card.colorScheme,
+        isActive: card.isActive,
+        remainingBalance: bal.remainingBalance,
+        totalAvailable: bal.totalLimit,
+        totalSpent: bal.totalSpent,
+      };
+    })
+  );
 
   return (
     <AppShell user={user}>
@@ -236,6 +263,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
                       id: m.id,
                       name: m.name ?? m.email,
                     }))}
+                    activeCards={activeCards}
                   />
                 </CardContent>
               </Card>

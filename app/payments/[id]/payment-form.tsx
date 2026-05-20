@@ -5,11 +5,9 @@ import { useRouter } from "next/navigation";
 import { completePayment } from "@/app/actions/payments";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/config";
 
 interface Props {
   requestId: string;
@@ -31,8 +29,8 @@ function ChecklistStep({ index, label, description, state }: StepProps) {
     <div className="flex gap-3">
       <div className={cn(
         "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold",
-        state === "done"   && "border-green-500 bg-green-500 text-white",
-        state === "active" && "border-indigo-600 bg-white text-indigo-600",
+        state === "done"    && "border-green-500 bg-green-500 text-white",
+        state === "active"  && "border-indigo-600 bg-white text-indigo-600",
         state === "pending" && "border-gray-200 bg-white text-gray-400",
       )}>
         {state === "done" ? (
@@ -82,20 +80,18 @@ export function PaymentForm({ requestId }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PAYMENT_METHODS[0]);
   const [error, setError] = useState<string | null>(null);
   const [savedDraft, setSavedDraft] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   const hasFile = !!selectedFile;
-  const isCreditCard = paymentMethod === "Corporate Credit Card";
 
   const steps: { label: string; description: string; state: StepState }[] = [
     { label: "Verify Approval",  description: "Request approved by Finance Director", state: "done" },
-    { label: "Make Payment",     description: "Process payment using approved method",  state: hasFile ? "done" : "active" },
-    { label: "Upload Receipt",   description: "Attach proof of payment",                state: hasFile ? "done" : "pending" },
-    { label: "Mark Complete",    description: "Finalise and close the request",          state: hasFile ? "active" : "pending" },
+    { label: "Make Payment",     description: "Use the assigned credit card above",    state: hasFile ? "done" : "active" },
+    { label: "Upload Receipt",   description: "Attach proof of payment",               state: hasFile ? "done" : "pending" },
+    { label: "Mark Complete",    description: "Finalise and close the request",        state: hasFile ? "active" : "pending" },
   ];
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -130,31 +126,6 @@ export function PaymentForm({ requestId }: Props) {
       <form ref={formRef} onSubmit={handleSubmit} className="col-span-1 lg:col-span-2 space-y-5">
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5">
           <h2 className="text-sm font-semibold text-gray-700">Payment Details</h2>
-
-          <Field label="Payment Method" required>
-            <Select
-              name="paymentMethod"
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-              disabled={isPending}
-            >
-              {PAYMENT_METHODS.map((m) => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </Select>
-          </Field>
-
-          {isCreditCard && (
-            <Field label="Last 4 Digits" hint="Numbers only">
-              <Input
-                name="cardLast4"
-                maxLength={4}
-                pattern="\d{4}"
-                placeholder="1234"
-                disabled={isPending}
-              />
-            </Field>
-          )}
 
           <div className="grid grid-cols-2 gap-4">
             <Field label="Payment Date" required>

@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
-import { ApprovalDecision, ApprovalStage, RequestStatus } from "@prisma/client";
+import { ApprovalDecision, ApprovalStage, RequestStatus, Prisma } from "@prisma/client";
 import { sendEmail } from "@/lib/email";
 import {
   lmRejectedToRequester,
@@ -28,6 +28,7 @@ export async function submitApproval(
   comment: string,
   assignedFinanceMemberId?: string,
   assignedExecId?: string,
+  creditCardId?: string,
 ): Promise<ApprovalResult> {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };
@@ -63,6 +64,11 @@ export async function submitApproval(
     return { ok: false, error: "Please assign a Finance Team member." };
   }
 
+  // FD must select a payment card when approving
+  if (stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED && !creditCardId) {
+    return { ok: false, error: "Please select a payment card." };
+  }
+
   await db.approval.create({
     data: {
       requestId,
@@ -94,8 +100,32 @@ export async function submitApproval(
       ...(assignedFinanceMemberId ? { assignedFinanceMemberId } : {}),
       ...(assignedExecId && stage === ApprovalStage.LINE_MANAGER ? { assignedExecId } : {}),
       ...(decision === ApprovalDecision.CHANGES_REQUESTED ? { changesRequestedByStage: stage } : {}),
+      ...(creditCardId && stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED
+        ? { creditCardId }
+        : {}),
     },
   });
+
+  // Auto-create PAYMENT balance entry when FD approves (request moves to PENDING_PAYMENT)
+  if (
+    stage === ApprovalStage.FINANCE_DIRECTOR &&
+    decision === ApprovalDecision.APPROVED &&
+    creditCardId &&
+    newStatus === RequestStatus.PENDING_PAYMENT
+  ) {
+    const now = new Date();
+    await db.cardBalanceEntry.create({
+      data: {
+        cardId: creditCardId,
+        type: "PAYMENT",
+        amount: new Prisma.Decimal(Number(request.amount)),
+        month: now.getMonth() + 1,
+        year: now.getFullYear(),
+        note: requestId, // store requestId so statement page can enrich display
+        createdBy: user.id,
+      },
+    });
+  }
 
   await db.auditLog.create({
     data: {

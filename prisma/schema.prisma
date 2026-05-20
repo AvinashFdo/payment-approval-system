@@ -139,6 +139,8 @@ model PaymentRequest {
   changesRequestedByStage   ApprovalStage?
   budgetSourceId          String?
   budgetSource            BudgetSource? @relation(fields: [budgetSourceId], references: [id])
+  creditCardId            String?
+  creditCard              CreditCard?   @relation(fields: [creditCardId], references: [id])
   createdAt               DateTime      @default(now())
   updatedAt               DateTime      @updatedAt
 
@@ -218,4 +220,39 @@ model BudgetSource {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   requests    PaymentRequest[]
+}
+
+model CreditCard {
+  id            String             @id @default(cuid())
+  last4         String
+  cardHolder    String
+  expiryMonth   Int
+  expiryYear    Int
+  colorScheme   String
+  isActive      Boolean            @default(true)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  balanceEntries  CardBalanceEntry[]
+  paymentRequests PaymentRequest[]
+}
+
+model CardBalanceEntry {
+  id        String               @id @default(cuid())
+  cardId    String
+  card      CreditCard           @relation(fields: [cardId], references: [id])
+  type      CardBalanceEntryType
+  amount    Decimal              @db.Decimal(10, 2)
+  month     Int
+  year      Int
+  note      String?
+  createdBy String
+  createdAt DateTime             @default(now())
+}
+
+enum CardBalanceEntryType {
+  OPENING_BALANCE
+  LIMIT_INCREASE
+  BANK_REPAYMENT
+  PAYMENT
 }

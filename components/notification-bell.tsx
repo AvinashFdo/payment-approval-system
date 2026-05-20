@@ -55,19 +55,9 @@ export function NotificationBell({ collapsed }: Props) {
         )}
       </span>
       {!collapsed && (
-        <>
-          <span className="whitespace-nowrap overflow-hidden text-ellipsis flex-1 text-left">
-            Notifications
-          </span>
-          {unreadCount > 0 && (
-            <span
-              className="ml-auto shrink-0 flex items-center justify-center rounded-full bg-red-500 text-white font-bold leading-none"
-              style={{ fontSize: 9, minWidth: 18, height: 18, padding: "0 4px" }}
-            >
-              {badge}
-            </span>
-          )}
-        </>
+        <span className="whitespace-nowrap overflow-hidden text-ellipsis flex-1 text-left">
+          Notifications
+        </span>
       )}
     </button>
   );

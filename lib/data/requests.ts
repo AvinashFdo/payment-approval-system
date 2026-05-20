@@ -24,6 +24,7 @@ export const REQUEST_INCLUDE = {
   assignedFinanceMember: { select: { id: true, name: true } },
   assignedExec: { select: { id: true, name: true } },
   budgetSource: { select: { id: true, name: true } },
+  creditCard: { select: { id: true, last4: true, cardHolder: true, expiryMonth: true, expiryYear: true, colorScheme: true, isActive: true } },
   receipt: true,
   attachments: true,
   auditLogs: { orderBy: { createdAt: "asc" as const } },
