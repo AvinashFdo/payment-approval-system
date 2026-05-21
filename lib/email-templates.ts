@@ -13,11 +13,17 @@ function layout(body: string): string {
           <td style="background:${BRAND_COLOR};padding:24px 32px;">
             <table cellpadding="0" cellspacing="0">
               <tr>
-                <td style="width:36px;height:36px;background:rgba(255,255,255,0.2);border-radius:8px;text-align:center;vertical-align:middle;">
-                  <span style="color:#fff;font-size:18px;font-weight:bold;">₿</span>
-                </td>
-                <td style="padding-left:12px;">
-                  <span style="color:#ffffff;font-size:15px;font-weight:600;letter-spacing:0.3px;">PMS - Payment Management</span>
+                <td style="vertical-align:middle;">
+                  <table cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td style="background-color:#ffffff;padding:6px 10px;border-radius:6px;vertical-align:middle;">
+                        <span style="color:#4f46e5;font-weight:800;font-size:13px;font-family:Arial,sans-serif;letter-spacing:0.5px;">PMS</span>
+                      </td>
+                      <td style="padding-left:12px;vertical-align:middle;">
+                        <span style="color:#ffffff;font-size:15px;font-weight:600;letter-spacing:0.3px;">Payment Management System</span>
+                      </td>
+                    </tr>
+                  </table>
                 </td>
               </tr>
             </table>

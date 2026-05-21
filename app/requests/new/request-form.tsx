@@ -237,6 +237,7 @@ export function RequestForm({
     register,
     handleSubmit,
     watch,
+    setValue,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -451,7 +452,11 @@ export function RequestForm({
                     {...amountField}
                     onBlur={(e) => {
                       const val = parseFloat(e.target.value);
-                      if (!isNaN(val)) e.target.value = val.toFixed(2);
+                      if (!isNaN(val)) {
+                        const rounded = val.toFixed(2);
+                        e.target.value = rounded;
+                        setValue("amount", rounded, { shouldValidate: false });
+                      }
                       void amountField.onBlur(e);
                     }}
                   />
@@ -635,7 +640,7 @@ export function RequestForm({
                   {
                     label: "Amount",
                     value: watchedValues.amount && watchedValues.currency
-                      ? formatCurrency(watchedValues.amount, watchedValues.currency)
+                      ? formatCurrency(Number(watchedValues.amount).toFixed(2), watchedValues.currency)
                       : "—",
                   },
                   { label: "Frequency",  value: watchedValues.billingCycle || "—" },
