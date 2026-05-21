@@ -29,7 +29,7 @@ const LABEL_CLS = "block text-xs font-medium text-gray-500 mb-1";
 
 export function DashboardFilters({
   periodParam, dateFromParam, dateToParam,
-  companyParam, departmentParam, statusParam, departments, isFiltered,
+  companyParam, departmentParam, departments, isFiltered,
 }: Props) {
   const [period, setPeriod] = useState(periodParam || "this_month");
 

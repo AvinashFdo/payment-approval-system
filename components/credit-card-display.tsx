@@ -38,8 +38,6 @@ export function CreditCardDisplay({
 
   const cardW = compact ? 280 : 380;
   const cardH = compact ? 176 : 240;
-  const textScale = compact ? 0.78 : 1;
-
   const hasBalance = remainingBalance !== undefined && totalAvailable !== undefined;
   const spentPct =
     hasBalance && totalAvailable! > 0

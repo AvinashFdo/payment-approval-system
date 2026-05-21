@@ -246,7 +246,7 @@ function AdjustModal({ entryId, currentAmount, currency, onClose, onSaved }: Adj
 
 export function CardStatement({
   card, entries, month, year,
-  openingBalance, limitIncreases, totalLimit, bankRepayments, totalSpent, remainingBalance,
+  totalLimit, bankRepayments, totalSpent, remainingBalance,
   userRole,
 }: CardStatementProps) {
   const router = useRouter();
