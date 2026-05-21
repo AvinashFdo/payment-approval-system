@@ -23,6 +23,7 @@ interface Props {
     company?:    string;
     department?: string;
     status?:     string;
+    page?:       string;
   }>;
 }
 
@@ -72,18 +73,22 @@ function formatPeriodSubtitle(period: string, start: Date, end: Date): string {
 // ── KPI card ──────────────────────────────────────────────────────────────────
 
 interface KpiCardProps {
-  label:  string;
-  value:  string;
-  sub?:   string;
-  change: number | null;
-  accent: string;
+  label:     string;
+  value?:    string;
+  valueNode?: React.ReactNode;
+  sub?:      string;
+  change:    number | null;
+  accent:    string;
 }
 
-function KpiCard({ label, value, sub, change, accent }: KpiCardProps) {
+function KpiCard({ label, value, valueNode, sub, change, accent }: KpiCardProps) {
   return (
     <div className={`bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 ${accent}`}>
       <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
-      <p className="mt-2 text-3xl font-bold text-gray-900">{value}</p>
+      {valueNode
+        ? <div className="mt-2">{valueNode}</div>
+        : <p className="mt-2 text-3xl font-bold text-gray-900">{value}</p>
+      }
       {sub && <p className="mt-0.5 text-xs text-gray-400">{sub}</p>}
       {change !== null && (
         <p className={`mt-2 text-xs font-medium ${change >= 0 ? "text-green-600" : "text-red-600"}`}>
@@ -107,20 +112,26 @@ export default async function DashboardPage({ searchParams }: Props) {
     company:    companyParam    = "",
     department: departmentParam = "",
     status:     statusParam     = "",
+    page:       pageParam       = "1",
   } = await searchParams;
 
   const companyFilter    = parseCompany(companyParam);
   const departmentFilter = departmentParam || undefined;
   const statusFilter     = parseStatus(statusParam);
   const periodRange      = getPeriodRange(periodParam, dateFromParam, dateToParam);
+  const PAGE_SIZE        = 10;
+  const currentPage      = Math.max(1, parseInt(pageParam, 10) || 1);
 
-  const [kpis, statusBreakdown, volumeResult, recentRequests, allDepartments] = await Promise.all([
+  const [kpis, statusBreakdown, volumeResult, requestsResult, allDepartments] = await Promise.all([
     getDashboardKpis(companyFilter, departmentFilter, periodRange),
     getStatusBreakdown(companyFilter, departmentFilter, periodRange),
     getMonthlyVolume(companyFilter, departmentFilter, periodRange),
-    getRecentRequests(companyFilter, departmentFilter, periodRange, statusFilter),
+    getRecentRequests(companyFilter, departmentFilter, periodRange, statusFilter, currentPage, PAGE_SIZE),
     getDepartments(),
   ]);
+
+  const { requests: recentRequests, totalCount: requestsTotalCount } = requestsResult;
+  const totalPages = Math.ceil(requestsTotalCount / PAGE_SIZE);
 
   const { data: volumeData, granularity } = volumeResult;
   const totalRequests  = statusBreakdown.reduce((sum, s) => sum + s.count, 0);
@@ -166,7 +177,7 @@ export default async function DashboardPage({ searchParams }: Props) {
         </div>
 
         {/* KPI cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 items-start">
           <KpiCard
             label="Awaiting LM Approval"
             value={String(kpis.newRequests.value)}
@@ -197,7 +208,31 @@ export default async function DashboardPage({ searchParams }: Props) {
           />
           <KpiCard
             label={completedLabel}
-            value={formatCurrency(kpis.completedThisPeriod.value, "USD")}
+            valueNode={(() => {
+              const { byCurrency } = kpis.completedThisPeriod;
+              if (byCurrency.length === 0) {
+                return <p className="text-3xl font-bold text-gray-900">$0.00</p>;
+              }
+              const isMulti = byCurrency.length > 1;
+              return (
+                <div className="space-y-0.5">
+                  {byCurrency.map(({ currency, total }) => {
+                    const formatted = new Intl.NumberFormat("en-US", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    }).format(total);
+                    return (
+                      <p
+                        key={currency}
+                        className={`font-bold text-gray-900 ${isMulti ? "text-lg" : "text-3xl"}`}
+                      >
+                        {currency} {formatted}
+                      </p>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             sub={`${kpis.completedThisPeriod.count} request${kpis.completedThisPeriod.count !== 1 ? "s" : ""}`}
             change={kpis.completedThisPeriod.change}
             accent="border-t-green-500"
@@ -218,8 +253,7 @@ export default async function DashboardPage({ searchParams }: Props) {
             <div>
               <h2 className="text-sm font-semibold text-gray-700">Payment Requests</h2>
               <p className="text-xs text-gray-400 mt-0.5">
-                {recentRequests.length} request{recentRequests.length !== 1 ? "s" : ""} in period
-                {recentRequests.length === 50 ? " (showing first 50)" : ""}
+                {requestsTotalCount} request{requestsTotalCount !== 1 ? "s" : ""} in period
               </p>
             </div>
             <StatusFilter currentParams={currentSearchParams} statusParam={statusParam} />
@@ -284,6 +318,67 @@ export default async function DashboardPage({ searchParams }: Props) {
           </table>
           </div>
         </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (() => {
+          // Build a base URL that preserves all current filters but drops `page`
+          const base = new URLSearchParams();
+          if (periodParam && periodParam !== "this_month") base.set("period", periodParam);
+          if (dateFromParam)  base.set("dateFrom",   dateFromParam);
+          if (dateToParam)    base.set("dateTo",     dateToParam);
+          if (companyParam)   base.set("company",    companyParam);
+          if (departmentParam) base.set("department", departmentParam);
+          if (statusParam)    base.set("status",     statusParam);
+
+          function pageUrl(p: number) {
+            const q = new URLSearchParams(base);
+            if (p > 1) q.set("page", String(p));
+            const qs = q.toString();
+            return `/dashboard${qs ? `?${qs}` : ""}`;
+          }
+
+          // Compute page numbers to show (up to 5, centred on currentPage)
+          const delta   = 2;
+          const rangeStart = Math.max(1, currentPage - delta);
+          const rangeEnd   = Math.min(totalPages, currentPage + delta);
+          const pages: (number | "…")[] = [];
+          if (rangeStart > 1) { pages.push(1); if (rangeStart > 2) pages.push("…"); }
+          for (let p = rangeStart; p <= rangeEnd; p++) pages.push(p);
+          if (rangeEnd < totalPages) { if (rangeEnd < totalPages - 1) pages.push("…"); pages.push(totalPages); }
+
+          const from = (currentPage - 1) * PAGE_SIZE + 1;
+          const to   = Math.min(currentPage * PAGE_SIZE, requestsTotalCount);
+
+          const btnShared  = "inline-flex items-center justify-center rounded-md border px-3 py-1.5 text-xs font-medium transition-colors";
+          const btnNormal  = `${btnShared} border-gray-200 bg-white text-gray-600 hover:bg-gray-50`;
+          const btnCurrent = `${btnShared} border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700`;
+          const btnOff     = `${btnShared} border-gray-200 bg-white text-gray-400 opacity-40 cursor-default pointer-events-none`;
+
+          return (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
+              <span>
+                Showing {from}–{to} of {requestsTotalCount} request{requestsTotalCount !== 1 ? "s" : ""}
+              </span>
+              <div className="flex items-center gap-1">
+                {currentPage <= 1
+                  ? <span className={btnOff}>← Previous</span>
+                  : <Link href={pageUrl(currentPage - 1)} className={btnNormal}>← Previous</Link>
+                }
+                {pages.map((p, i) =>
+                  p === "…"
+                    ? <span key={`ellipsis-${i}`} className="px-1 text-gray-400">…</span>
+                    : p === currentPage
+                      ? <span key={p} className={btnCurrent}>{p}</span>
+                      : <Link key={p} href={pageUrl(p)} className={btnNormal}>{p}</Link>
+                )}
+                {currentPage >= totalPages
+                  ? <span className={btnOff}>Next →</span>
+                  : <Link href={pageUrl(currentPage + 1)} className={btnNormal}>Next →</Link>
+                }
+              </div>
+            </div>
+          );
+        })()}
       </main>
     </AppShell>
   );

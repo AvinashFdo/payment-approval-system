@@ -17,6 +17,7 @@ import {
   ChevronRight,
   LogOut,
   Landmark,
+  HelpCircle,
   type LucideIcon,
 } from "lucide-react";
 import { NotificationBell } from "@/components/notification-bell";
@@ -274,6 +275,24 @@ export function Sidebar({ user }: SidebarProps) {
           })}
 
           <NotificationBell collapsed={!showLabels} />
+
+          {/* Help link */}
+          <Link
+            href="/help"
+            title={!showLabels ? "Help" : undefined}
+            className={[
+              "flex items-center rounded-lg text-sm font-medium transition-colors",
+              showLabels ? "gap-3 px-2 py-2.5" : "w-10 h-10 justify-center mx-auto",
+              isActive(pathname, "/help")
+                ? "bg-indigo-600 text-white"
+                : "text-white/60 hover:text-white hover:bg-white/10",
+            ].join(" ")}
+          >
+            <HelpCircle className="h-5 w-5 shrink-0" />
+            {showLabels && (
+              <span className="whitespace-nowrap overflow-hidden text-ellipsis">Help</span>
+            )}
+          </Link>
         </nav>
 
         {/* User section */}

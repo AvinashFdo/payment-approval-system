@@ -73,8 +73,7 @@ export async function getDashboardKpis(
     execReviewCount,
     fdReviewCount,
     pendingPaymentCount,
-    periodCompleted,
-    prevPeriodCompleted,
+    completedGroups,
     periodCreated,
     prevPeriodCreated,
     prevPeriodExec,
@@ -83,18 +82,26 @@ export async function getDashboardKpis(
     db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW",     createdAt: dateFilter } }),
     db.paymentRequest.count({ where: { ...co, status: "FD_REVIEW",       createdAt: dateFilter } }),
     db.paymentRequest.count({ where: { ...co, status: "PENDING_PAYMENT", createdAt: dateFilter } }),
-    db.paymentRequest.aggregate({
+    db.paymentRequest.groupBy({
+      by: ["currency"],
       where: { ...co, status: "COMPLETED", updatedAt: dateFilter },
-      _sum: { amount: true }, _count: true,
-    }),
-    db.paymentRequest.aggregate({
-      where: { ...co, status: "COMPLETED", updatedAt: prevFilter },
       _sum: { amount: true },
+      _count: { _all: true },
     }),
     db.paymentRequest.count({ where: { ...co, createdAt: dateFilter } }),
     db.paymentRequest.count({ where: { ...co, createdAt: prevFilter } }),
     db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW", createdAt: prevFilter } }),
   ]);
+
+  const byCurrency = completedGroups
+    .map((g) => ({
+      currency: g.currency,
+      total:    Number(g._sum.amount ?? 0),
+      count:    g._count._all,
+    }))
+    .sort((a, b) => a.currency.localeCompare(b.currency));
+
+  const completedCount = byCurrency.reduce((sum, g) => sum + g.count, 0);
 
   return {
     newRequests: {
@@ -114,12 +121,10 @@ export async function getDashboardKpis(
       change: null as number | null,
     },
     completedThisPeriod: {
-      value:  Number(periodCompleted._sum.amount ?? 0),
-      count:  periodCompleted._count as number,
-      change: pctChange(
-        Number(periodCompleted._sum.amount ?? 0),
-        Number(prevPeriodCompleted._sum.amount ?? 0),
-      ),
+      byCurrency,
+      count:  completedCount,
+      // % change is omitted — summing mixed currencies gives a misleading total
+      change: null as number | null,
     },
   };
 }
@@ -210,6 +215,8 @@ export async function getRecentRequests(
   department?: string,
   periodRange?: PeriodRange,
   status?: RequestStatus,
+  page: number = 1,
+  pageSize: number = 10,
 ) {
   const co         = buildWhere(company, department);
   const dateFilter = periodRange
@@ -217,25 +224,32 @@ export async function getRecentRequests(
     : {};
   const statusFilter = status ? { status } : {};
   const where = { ...co, ...dateFilter, ...statusFilter };
+  const resolvedWhere = Object.keys(where).length > 0 ? where : {};
 
-  return db.paymentRequest.findMany({
-    where: Object.keys(where).length > 0 ? where : {},
-    select: {
-      id: true,
-      requestNumber: true,
-      description: true,
-      vendor: true,
-      amount: true,
-      currency: true,
-      status: true,
-      budgetStatus: true,
-      createdAt: true,
-      requester:            { select: { name: true, company: true } },
-      assignedFinanceMember: { select: { name: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-  });
+  const [requests, totalCount] = await Promise.all([
+    db.paymentRequest.findMany({
+      where: resolvedWhere,
+      select: {
+        id: true,
+        requestNumber: true,
+        description: true,
+        vendor: true,
+        amount: true,
+        currency: true,
+        status: true,
+        budgetStatus: true,
+        createdAt: true,
+        requester:             { select: { name: true, company: true } },
+        assignedFinanceMember: { select: { name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    db.paymentRequest.count({ where: resolvedWhere }),
+  ]);
+
+  return { requests, totalCount, page, pageSize };
 }
 
 // ── Exported types ────────────────────────────────────────────────────────────
