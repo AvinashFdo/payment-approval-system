@@ -163,21 +163,6 @@ function BudgetSourcesContent() {
   );
 }
 
-function MyRequestsContent() {
-  return (
-    <TabBody>
-      <SectionHeader>Viewing Your Requests</SectionHeader>
-      <p>Go to <strong>My Requests</strong> in the sidebar to see all requests you have submitted. Use the status filter and search bar to find specific requests.</p>
-
-      <SectionHeader>Understanding Status Badges</SectionHeader>
-      <StatusReferenceList />
-
-      <SectionHeader>Request Details</SectionHeader>
-      <p>Click on any request to view its full detail page, including the approval timeline, any comments from approvers, attachments, and payment receipt once completed.</p>
-    </TabBody>
-  );
-}
-
 // ── Employee tab content ──────────────────────────────────────────────────────
 
 function EmployeeGettingStarted() {
@@ -351,38 +336,6 @@ function LMTeamManagement() {
 }
 
 // ── Finance Director tab content ─────────────────────────────────────────────
-
-function FDDashboard() {
-  return (
-    <TabBody>
-      <SectionHeader>Overview of KPI Cards</SectionHeader>
-      <p>The top row of the Dashboard shows five KPI cards:</p>
-      <ul className="list-disc list-inside space-y-1.5 pl-1">
-        <li><strong>Awaiting LM Approval</strong> — Requests currently in LM Review within the selected period, with % change vs the previous equivalent period.</li>
-        <li><strong>Awaiting Exec Approval</strong> — Requests currently in Executive Review.</li>
-        <li><strong>Awaiting FD Approval</strong> — Requests in FD Review waiting for your decision.</li>
-        <li><strong>Pending Payment</strong> — Approved requests awaiting payment by Finance Team.</li>
-        <li><strong>Completed This Period</strong> — Total value and count of completed requests, grouped by currency.</li>
-      </ul>
-
-      <SectionHeader>Request Status Breakdown Chart</SectionHeader>
-      <p>The donut chart shows the distribution of all requests by their current status within the selected filters. Hover over a segment to see the count. The centre shows the total number of requests.</p>
-
-      <SectionHeader>Daily / Monthly Volume Chart</SectionHeader>
-      <p>The line chart shows total USD request volume over time. USD-only — non-USD requests are excluded to avoid misleading totals from mixed currencies. The granularity switches automatically: daily for periods under 60 days, monthly for longer periods.</p>
-
-      <SectionHeader>Using Filters</SectionHeader>
-      <p>Use the filter bar at the top of the Dashboard to narrow the data by:</p>
-      <ul className="list-disc list-inside space-y-1 pl-1">
-        <li><strong>Company</strong> — NEXT Education Group or NEXT Campus</li>
-        <li><strong>Department</strong> — filter to a specific department</li>
-        <li><strong>Period</strong> — This Month, Last Month, Last 3 Months, Last 6 Months, This Year, or Custom date range</li>
-        <li><strong>Status</strong> — filter the Payment Requests table by a specific status</li>
-      </ul>
-      <InfoBox>The Payment Requests table at the bottom of the dashboard is paginated — use the page controls below it to browse through all matching requests.</InfoBox>
-    </TabBody>
-  );
-}
 
 function FDApprovals() {
   return (
@@ -762,21 +715,17 @@ export function HelpContent({ user }: HelpContentProps) {
 
       {/* ── FINANCE DIRECTOR ─────────────────────────────────────────────── */}
       {isFD && (
-        <Tabs defaultValue="fd-dashboard">
+        <Tabs defaultValue="fd-approvals">
           <TabsList className="flex-wrap h-auto gap-1 mb-6">
-            <TabsTrigger value="fd-dashboard">Dashboard</TabsTrigger>
             <TabsTrigger value="fd-approvals">Approving Requests</TabsTrigger>
             <TabsTrigger value="fd-own">Your Own Requests</TabsTrigger>
             <TabsTrigger value="fd-budgets">Budget Sources</TabsTrigger>
             <TabsTrigger value="fd-cards">Credit Cards</TabsTrigger>
-            <TabsTrigger value="fd-requests">My Requests</TabsTrigger>
           </TabsList>
-          <TabsContent value="fd-dashboard"><FDDashboard /></TabsContent>
           <TabsContent value="fd-approvals"><FDApprovals /></TabsContent>
           <TabsContent value="fd-own"><FDOwnRequests /></TabsContent>
           <TabsContent value="fd-budgets"><BudgetSourcesContent /></TabsContent>
           <TabsContent value="fd-cards"><CreditCardsContent /></TabsContent>
-          <TabsContent value="fd-requests"><MyRequestsContent /></TabsContent>
         </Tabs>
       )}
 
@@ -821,12 +770,10 @@ export function HelpContent({ user }: HelpContentProps) {
             <TabsTrigger value="exec-overview">Getting Started</TabsTrigger>
             <TabsTrigger value="exec-review">Reviewing Requests</TabsTrigger>
             <TabsTrigger value="exec-own">Your Own Requests</TabsTrigger>
-            <TabsTrigger value="exec-requests">My Requests</TabsTrigger>
           </TabsList>
           <TabsContent value="exec-overview"><ExecOverview role={role} /></TabsContent>
           <TabsContent value="exec-review"><ExecReview /></TabsContent>
           <TabsContent value="exec-own"><ExecOwnRequests /></TabsContent>
-          <TabsContent value="exec-requests"><MyRequestsContent /></TabsContent>
         </Tabs>
       )}
     </div>
