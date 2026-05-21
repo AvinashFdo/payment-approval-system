@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { ApprovalDecision, ApprovalStage, RequestStatus, Prisma } from "@prisma/client";
+import { getExchangeRate } from "@/lib/exchange-rate";
 import { sendEmail } from "@/lib/email";
 import {
   lmRejectedToRequester,
@@ -106,27 +107,6 @@ export async function submitApproval(
     },
   });
 
-  // Auto-create PAYMENT balance entry when FD approves (request moves to PENDING_PAYMENT)
-  if (
-    stage === ApprovalStage.FINANCE_DIRECTOR &&
-    decision === ApprovalDecision.APPROVED &&
-    creditCardId &&
-    newStatus === RequestStatus.PENDING_PAYMENT
-  ) {
-    const now = new Date();
-    await db.cardBalanceEntry.create({
-      data: {
-        cardId: creditCardId,
-        type: "PAYMENT",
-        amount: new Prisma.Decimal(Number(request.amount)),
-        month: now.getMonth() + 1,
-        year: now.getFullYear(),
-        note: requestId, // store requestId so statement page can enrich display
-        createdBy: user.id,
-      },
-    });
-  }
-
   await db.auditLog.create({
     data: {
       requestId,
@@ -139,6 +119,62 @@ export async function submitApproval(
   revalidatePath(`/requests/${requestId}`);
   revalidatePath("/approvals");
   revalidatePath("/requests");
+
+  // Create PAYMENT balance entry when FD approves — non-blocking
+  if (
+    stage === ApprovalStage.FINANCE_DIRECTOR &&
+    decision === ApprovalDecision.APPROVED &&
+    creditCardId
+  ) {
+    try {
+      const card = await db.creditCard.findUnique({
+        where: { id: creditCardId },
+        select: { currency: true },
+      });
+      const cardCurrency = card?.currency ?? "USD";
+      const requestCurrency = request.currency;
+      const requestAmount = Number(request.amount);
+
+      let entryAmount: number;
+      let originalAmount: number | null = null;
+      let originalCurrency: string | null = null;
+      let exchangeRate: number | null = null;
+
+      if (requestCurrency === cardCurrency) {
+        entryAmount = requestAmount;
+      } else {
+        const rate = await getExchangeRate(requestCurrency, cardCurrency);
+        entryAmount = requestAmount * rate;
+        originalAmount = requestAmount;
+        originalCurrency = requestCurrency;
+        exchangeRate = rate;
+      }
+
+      const now = new Date();
+      await db.cardBalanceEntry.create({
+        data: {
+          cardId: creditCardId,
+          type: "PAYMENT",
+          amount: new Prisma.Decimal(entryAmount),
+          ...(originalAmount !== null && {
+            originalAmount: new Prisma.Decimal(originalAmount),
+            originalCurrency,
+            exchangeRate: new Prisma.Decimal(exchangeRate!),
+          }),
+          month: now.getMonth() + 1,
+          year: now.getFullYear(),
+          note: requestId, // stored so statement page can enrich with request details
+          createdBy: user.id,
+        },
+      });
+
+      revalidatePath(`/finance/cards/${creditCardId}`);
+      revalidatePath("/finance/cards");
+    } catch (balanceErr) {
+      console.error("Failed to create card balance entry on FD approval:", balanceErr);
+      // Non-fatal — approval is already recorded
+    }
+  }
 
   // Email + notifications — non-blocking
   try {
@@ -161,7 +197,7 @@ export async function submitApproval(
               request.requester.name,
               request.description,
               amountStr,
-              requestId,
+              request.requestNumber,
               requestUrl
             )
           );
@@ -180,7 +216,7 @@ export async function submitApproval(
             request.description,
             approverName,
             comment.trim() || null,
-            requestId,
+            request.requestNumber,
             requestUrl
           )
         );
@@ -206,7 +242,7 @@ export async function submitApproval(
               approverName,
               request.description,
               amountStr,
-              requestId,
+              request.requestNumber,
               requestUrl
             )
           );
@@ -225,7 +261,7 @@ export async function submitApproval(
             request.description,
             approverName,
             comment.trim() || null,
-            requestId,
+            request.requestNumber,
             requestUrl
           )
         );
@@ -259,7 +295,7 @@ export async function submitApproval(
               request.description,
               amountStr,
               assignee.name ?? assignee.email,
-              requestId,
+              request.requestNumber,
               requestUrl
             )
           );
@@ -288,7 +324,7 @@ export async function submitApproval(
             request.description,
             approverName,
             comment.trim() || null,
-            requestId,
+            request.requestNumber,
             requestUrl
           )
         );
@@ -312,7 +348,7 @@ export async function submitApproval(
           approverName,
           user.role,
           comment.trim(),
-          requestId,
+          request.requestNumber,
           requestUrl
         )
       );

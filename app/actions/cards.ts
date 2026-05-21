@@ -26,6 +26,7 @@ const addCardSchema = z.object({
   cardHolder: z.string().min(1, "Required"),
   expiryMonth: z.coerce.number().int().min(1).max(12),
   expiryYear: z.coerce.number().int().min(new Date().getFullYear() % 100),
+  currency: z.enum(["USD", "LKR", "AED"]).default("USD"),
 });
 
 export type CardResult = { ok: true } | { ok: false; error: string };
@@ -38,6 +39,7 @@ export async function addCard(formData: FormData): Promise<CardResult> {
       cardHolder: formData.get("cardHolder"),
       expiryMonth: formData.get("expiryMonth"),
       expiryYear: formData.get("expiryYear"),
+      currency: formData.get("currency") || "USD",
     });
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
@@ -50,6 +52,7 @@ export async function addCard(formData: FormData): Promise<CardResult> {
         cardHolder: parsed.data.cardHolder,
         expiryMonth: parsed.data.expiryMonth,
         expiryYear: parsed.data.expiryYear,
+        currency: parsed.data.currency,
         colorScheme,
       },
     });
@@ -91,7 +94,7 @@ function revalidateCard(cardId: string) {
   revalidatePath(`/finance/cards/${cardId}`);
 }
 
-// ── Set Opening Balance ───────────────────────────────────────────────────────
+// ── Set / Edit Opening Balance (upsert) ──────────────────────────────────────
 
 export async function setOpeningBalance(
   cardId: string,
@@ -107,25 +110,33 @@ export async function setOpeningBalance(
     });
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-    // Only one opening balance per card per month
     const existing = await db.cardBalanceEntry.findFirst({
       where: { cardId, month, year, type: "OPENING_BALANCE" },
     });
-    if (existing) {
-      return { ok: false, error: "Opening balance already set for this month. Use Limit Increase instead." };
-    }
 
-    await db.cardBalanceEntry.create({
-      data: {
-        cardId,
-        type: "OPENING_BALANCE",
-        amount: new Prisma.Decimal(parsed.data.amount),
-        month,
-        year,
-        note: parsed.data.note?.trim() || null,
-        createdBy: user.id,
-      },
-    });
+    if (existing) {
+      // Edit: update the existing opening balance entry
+      await db.cardBalanceEntry.update({
+        where: { id: existing.id },
+        data: {
+          amount: new Prisma.Decimal(parsed.data.amount),
+          note: parsed.data.note?.trim() || null,
+        },
+      });
+    } else {
+      // Create a new opening balance entry
+      await db.cardBalanceEntry.create({
+        data: {
+          cardId,
+          type: "OPENING_BALANCE",
+          amount: new Prisma.Decimal(parsed.data.amount),
+          month,
+          year,
+          note: parsed.data.note?.trim() || null,
+          createdBy: user.id,
+        },
+      });
+    }
 
     revalidateCard(cardId);
     return { ok: true };
@@ -133,6 +144,7 @@ export async function setOpeningBalance(
     return { ok: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
 }
+
 
 // ── Add Limit Increase ────────────────────────────────────────────────────────
 
@@ -198,6 +210,44 @@ export async function addBankRepayment(
     });
 
     revalidateCard(cardId);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Unknown error" };
+  }
+}
+
+// ── Adjust Payment Entry (true value from bank statement) ─────────────────────
+
+export async function adjustPaymentEntry(
+  entryId: string,
+  trueAmountStr: string,
+): Promise<CardResult> {
+  try {
+    const user = await requireFinanceRole();
+
+    const trueAmount = parseFloat(trueAmountStr);
+    if (isNaN(trueAmount) || trueAmount <= 0) {
+      return { ok: false, error: "True amount must be a positive number" };
+    }
+
+    const entry = await db.cardBalanceEntry.findUnique({
+      where: { id: entryId },
+      select: { cardId: true, type: true },
+    });
+    if (!entry) return { ok: false, error: "Entry not found" };
+    if (entry.type !== "PAYMENT") return { ok: false, error: "Can only adjust PAYMENT entries" };
+
+    await db.cardBalanceEntry.update({
+      where: { id: entryId },
+      data: {
+        adjustedAmount: new Prisma.Decimal(trueAmount),
+        adjustedBy: user.name ?? user.email ?? "Unknown",
+        adjustedAt: new Date(),
+        exchangeRate: null, // replaced by verified true value — no longer relevant
+      },
+    });
+
+    revalidateCard(entry.cardId);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Unknown error" };

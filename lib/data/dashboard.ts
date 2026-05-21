@@ -170,7 +170,7 @@ export async function getMonthlyVolume(
     const data = await Promise.all(
       buckets.map(async ({ label, start, end }) => {
         const agg = await db.paymentRequest.aggregate({
-          where: { ...co, createdAt: { gte: start, lte: end } },
+          where: { ...co, currency: "USD", createdAt: { gte: start, lte: end } },
           _sum: { amount: true },
         });
         return { month: label, amount: Number(agg._sum.amount ?? 0) };
@@ -194,7 +194,7 @@ export async function getMonthlyVolume(
   const data = await Promise.all(
     buckets.map(async ({ label, start, end }) => {
       const agg = await db.paymentRequest.aggregate({
-        where: { ...co, createdAt: { gte: start, lte: end } },
+        where: { ...co, currency: "USD", createdAt: { gte: start, lte: end } },
         _sum: { amount: true },
       });
       return { month: label, amount: Number(agg._sum.amount ?? 0) };
@@ -209,12 +209,14 @@ export async function getRecentRequests(
   company?: Company,
   department?: string,
   periodRange?: PeriodRange,
+  status?: RequestStatus,
 ) {
   const co         = buildWhere(company, department);
   const dateFilter = periodRange
     ? { createdAt: { gte: periodRange.start, lte: periodRange.end } }
     : {};
-  const where = { ...co, ...dateFilter };
+  const statusFilter = status ? { status } : {};
+  const where = { ...co, ...dateFilter, ...statusFilter };
 
   return db.paymentRequest.findMany({
     where: Object.keys(where).length > 0 ? where : {},

@@ -59,6 +59,12 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
       id: e.id,
       type: e.type as "OPENING_BALANCE" | "LIMIT_INCREASE" | "BANK_REPAYMENT" | "PAYMENT",
       amount: Number(e.amount),
+      originalAmount: e.originalAmount != null ? Number(e.originalAmount) : null,
+      originalCurrency: e.originalCurrency ?? null,
+      exchangeRate: e.exchangeRate != null ? Number(e.exchangeRate) : null,
+      adjustedAmount: e.adjustedAmount != null ? Number(e.adjustedAmount) : null,
+      adjustedBy: e.adjustedBy ?? null,
+      adjustedAt: e.adjustedAt ?? null,
       note: e.note,
       createdAt: e.createdAt,
       requestNumber: pr?.requestNumber ?? null,
@@ -90,6 +96,7 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
             expiryMonth: card.expiryMonth,
             expiryYear: card.expiryYear,
             colorScheme: card.colorScheme,
+            currency: card.currency,
             isActive: card.isActive,
           }}
           entries={entries}
@@ -101,6 +108,7 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
           bankRepayments={balance.bankRepayments}
           totalSpent={balance.totalSpent}
           remainingBalance={balance.remainingBalance}
+          userRole={user.role}
         />
       </main>
     </AppShell>

@@ -74,14 +74,14 @@ export function requestSubmittedToLM(
   requesterName: string,
   description: string,
   amount: string,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("New Payment Request — Your Approval Required")}
     ${para(`<strong>${requesterName}</strong> has submitted a payment request that requires your approval.`)}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
     ])}
@@ -93,14 +93,14 @@ export function requestSubmittedToFD(
   requesterName: string,
   description: string,
   amount: string,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("New Payment Request — Finance Director Approval Required")}
     ${para(`<strong>${requesterName}</strong> has submitted a payment request (Line Manager stage bypassed — requester is a Line Manager).`)}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
     ])}
@@ -108,39 +108,18 @@ export function requestSubmittedToFD(
   `);
 }
 
-export function lmApprovedToFD(
-  requesterName: string,
-  lmName: string,
-  description: string,
-  amount: string,
-  requestId: string,
-  requestUrl: string
-): string {
-  return layout(`
-    ${heading("Payment Request Approved by Line Manager")}
-    ${para(`A payment request from <strong>${requesterName}</strong> has been approved by <strong>${lmName}</strong> and is now awaiting your review.`)}
-    ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
-      ["Description", description],
-      ["Amount", amount],
-      ["Approved by", lmName],
-    ])}
-    ${ctaButton("Review & Approve →", requestUrl)}
-  `);
-}
-
 export function lmRejectedToRequester(
   description: string,
   lmName: string,
   comment: string | null,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("Your Payment Request Was Rejected")}
     ${para(`Your payment request has been rejected by your Line Manager, <strong>${lmName}</strong>.`)}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Rejected by", lmName],
       ["Comment", comment ?? "No comment provided"],
@@ -154,14 +133,14 @@ export function fdApprovedToFinanceTeam(
   description: string,
   amount: string,
   assigneeName: string,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("Payment Request Assigned to You")}
     ${para(`A payment request from <strong>${requesterName}</strong> has been approved by the Finance Director and assigned to you for processing.`)}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
       ["Assigned to", assigneeName],
@@ -174,14 +153,14 @@ export function fdRejectedToRequester(
   description: string,
   fdName: string,
   comment: string | null,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("Your Payment Request Was Rejected")}
     ${para(`Your payment request has been rejected by the Finance Director, <strong>${fdName}</strong>.`)}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Rejected by", fdName],
       ["Comment", comment ?? "No comment provided"],
@@ -194,7 +173,7 @@ export function paymentCompletedToRequester(
   description: string,
   amount: string,
   receiptUrl: string,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   const fullReceiptUrl = receiptUrl.startsWith("http")
@@ -205,7 +184,7 @@ export function paymentCompletedToRequester(
     ${heading("Your Payment Has Been Processed")}
     ${para("Great news — your payment request has been processed and marked as complete.")}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
     ])}
@@ -221,14 +200,14 @@ export function paymentCompletedToFD(
   description: string,
   amount: string,
   financeTeamName: string,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("Payment Completed")}
     ${para(`A payment request from <strong>${requesterName}</strong> has been completed by <strong>${financeTeamName}</strong>.`)}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
       ["Processed by", financeTeamName],
@@ -241,14 +220,14 @@ export function execApprovalRequired(
   requesterName: string,
   description: string,
   amount: string,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("Payment Request — Your Executive Approval Required")}
     ${para(`A payment request from <strong>${requesterName}</strong> has been approved by the Line Manager and is now awaiting your executive sign-off.`)}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
     ])}
@@ -261,14 +240,14 @@ export function execApprovedToFD(
   execName: string,
   description: string,
   amount: string,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("Payment Request Approved by Executive — Your Review Required")}
     ${para(`A payment request from <strong>${requesterName}</strong> has been approved by <strong>${execName}</strong> and is now awaiting your review.`)}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
       ["Approved by", execName],
@@ -281,14 +260,14 @@ export function execRejectedToRequester(
   description: string,
   execName: string,
   comment: string | null,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("Your Payment Request Was Rejected")}
     ${para(`Your payment request has been rejected by <strong>${execName}</strong>.`)}
     ${detailBox([
-      ["Request ID", `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID", requestNumber],
       ["Description", description],
       ["Rejected by", execName],
       ["Comment", comment ?? "No comment provided"],
@@ -322,7 +301,7 @@ export function changesRequestedToRequester(
   approverName: string,
   approverRole: string,
   reason: string,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   const roleLabel = approverRole.replace(/_/g, " ");
@@ -330,7 +309,7 @@ export function changesRequestedToRequester(
     ${heading("Changes Requested on Your Payment Request")}
     ${para(`<strong>${approverName}</strong> (${roleLabel}) has reviewed your payment request and is requesting changes before it can proceed.`)}
     ${detailBox([
-      ["Request ID",    `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID",    requestNumber],
       ["Description",   description],
       ["Reviewed by",   `${approverName} — ${roleLabel}`],
       ["Reason",        reason],
@@ -344,14 +323,14 @@ export function requestResubmittedToApprover(
   requesterName: string,
   description: string,
   amount: string,
-  requestId: string,
+  requestNumber: string,
   requestUrl: string
 ): string {
   return layout(`
     ${heading("Payment Request Resubmitted — Your Review Required")}
     ${para(`<strong>${requesterName}</strong> has updated and resubmitted their payment request following your change request. It is now ready for your review.`)}
     ${detailBox([
-      ["Request ID",   `#${requestId.slice(-8).toUpperCase()}`],
+      ["Request ID",   requestNumber],
       ["Description",  description],
       ["Amount",       amount],
       ["Resubmitted by", requesterName],

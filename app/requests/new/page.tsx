@@ -2,7 +2,7 @@ import { requireActiveUser } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 import { db } from "@/lib/db";
 import { getLineManagers, getFinanceTeamMembers, getExecUsers } from "@/lib/data/users";
-import { getDepartments } from "@/lib/data/departments";
+import { getCardMonthBalance } from "@/lib/card-balance";
 import { RequestForm } from "./request-form";
 
 export default async function NewRequestPage() {
@@ -12,7 +12,11 @@ export default async function NewRequestPage() {
   const isLM = user.role === "LINE_MANAGER";
   const isFD = user.role === "FINANCE_DIRECTOR";
 
-  const [currentUser, lineManagers, financeTeamMembers, execUsers, departments, budgetSources] = await Promise.all([
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+
+  const [currentUser, lineManagers, financeTeamMembers, execUsers, budgetSources, rawActiveCards] = await Promise.all([
     db.user.findUnique({
       where: { id: user.id },
       select: {
@@ -23,13 +27,34 @@ export default async function NewRequestPage() {
     getLineManagers(),
     isFD ? getFinanceTeamMembers() : Promise.resolve([]),
     isLM ? getExecUsers(user.company) : Promise.resolve([]),
-    getDepartments(),
     db.budgetSource.findMany({
       where: { isActive: true },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),
+    isFD
+      ? db.creditCard.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } })
+      : Promise.resolve([]),
   ]);
+
+  const activeCards = await Promise.all(
+    rawActiveCards.map(async (card) => {
+      const bal = await getCardMonthBalance(card.id, currentMonth, currentYear);
+      return {
+        id: card.id,
+        last4: card.last4,
+        cardHolder: card.cardHolder,
+        expiryMonth: card.expiryMonth,
+        expiryYear: card.expiryYear,
+        colorScheme: card.colorScheme,
+        currency: card.currency,
+        isActive: card.isActive,
+        remainingBalance: bal.remainingBalance,
+        totalAvailable: bal.totalLimit,
+        totalSpent: bal.totalSpent,
+      };
+    })
+  );
 
   return (
     <AppShell user={user}>
@@ -49,8 +74,8 @@ export default async function NewRequestPage() {
           lineManagers={lineManagers}
           financeTeamMembers={financeTeamMembers}
           execUsers={execUsers}
-          departments={departments}
           budgetSources={budgetSources}
+          activeCards={activeCards}
           userName={user.name ?? user.email ?? ""}
         />
       </main>

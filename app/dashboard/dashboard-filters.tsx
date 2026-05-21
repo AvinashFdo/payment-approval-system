@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState } from "react";
 
 const PERIOD_OPTIONS = [
   { value: "this_month",    label: "This Month" },
@@ -17,6 +17,7 @@ interface Props {
   dateToParam:     string;
   companyParam:    string;
   departmentParam: string;
+  statusParam:     string;
   departments:     string[];
   isFiltered:      boolean;
 }
@@ -28,26 +29,12 @@ const LABEL_CLS = "block text-xs font-medium text-gray-500 mb-1";
 
 export function DashboardFilters({
   periodParam, dateFromParam, dateToParam,
-  companyParam, departmentParam, departments, isFiltered,
+  companyParam, departmentParam, statusParam, departments, isFiltered,
 }: Props) {
   const [period, setPeriod] = useState(periodParam || "this_month");
-  const formRef = useRef<HTMLFormElement>(null);
-
-  function buildExportUrl() {
-    const form = formRef.current;
-    if (!form) return "/api/dashboard/export";
-    const data = new FormData(form);
-    const params = new URLSearchParams();
-    data.forEach((v, k) => {
-      if (v) params.set(k, String(v));
-    });
-    // period is controlled state
-    params.set("period", period);
-    return `/api/dashboard/export?${params.toString()}`;
-  }
 
   return (
-    <form method="GET" ref={formRef}>
+    <form method="GET">
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3">
         {/* Period */}
         <div className="w-full sm:w-40 flex-shrink-0">
@@ -113,7 +100,7 @@ export function DashboardFilters({
         {/* Department */}
         <div className="w-full sm:w-52 flex-shrink-0">
           <label className={LABEL_CLS}>Department</label>
-          <select name="department" defaultValue={departmentParam} className={SELECT_CLS}>
+          <select name="department" defaultValue={departmentParam} autoComplete="off" className={SELECT_CLS}>
             <option value="">All Departments</option>
             {departments.map((d) => (
               <option key={d} value={d}>{d}</option>
@@ -137,22 +124,50 @@ export function DashboardFilters({
               Clear
             </a>
           )}
-          <a
-            href={buildExportUrl()}
-            onClick={(e) => {
-              (e.currentTarget as HTMLAnchorElement).href = buildExportUrl();
-            }}
-            className="h-9 flex items-center justify-center gap-1.5 flex-1 sm:flex-none rounded-md border border-gray-200 bg-white px-3 text-sm text-gray-600 hover:bg-gray-50"
-            download
-          >
-            <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                d="M12 10v6m0 0l-3-3m3 3l3-3M3 17V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
-            </svg>
-            Export CSV
-          </a>
         </div>
       </div>
     </form>
+  );
+}
+
+// ── Status filter — rendered inline in the Requests table header ───────────────
+
+const STATUS_TABLE_OPTIONS = [
+  { value: "",                label: "All Statuses" },
+  { value: "LM_REVIEW",      label: "Awaiting LM Approval" },
+  { value: "EXEC_REVIEW",    label: "Awaiting Exec Approval" },
+  { value: "FD_REVIEW",      label: "Awaiting FD Approval" },
+  { value: "PENDING_PAYMENT",label: "Pending Payment" },
+  { value: "COMPLETED",      label: "Completed" },
+  { value: "REJECTED",       label: "Rejected" },
+  { value: "WITHDRAWN",      label: "Withdrawn" },
+  { value: "CHANGES_REQUESTED", label: "Changes Requested" },
+];
+
+interface StatusFilterProps {
+  currentParams: Record<string, string>;
+  statusParam:   string;
+}
+
+export function StatusFilter({ currentParams, statusParam }: StatusFilterProps) {
+  // Build a new URL preserving all current search params but replacing "status"
+  function buildUrl(status: string) {
+    const params = new URLSearchParams(currentParams);
+    if (status) params.set("status", status);
+    else params.delete("status");
+    const qs = params.toString();
+    return `/dashboard${qs ? `?${qs}` : ""}`;
+  }
+
+  return (
+    <select
+      value={statusParam}
+      onChange={(e) => { window.location.href = buildUrl(e.target.value); }}
+      className="h-8 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+    >
+      {STATUS_TABLE_OPTIONS.map((o) => (
+        <option key={o.value} value={o.value}>{o.label}</option>
+      ))}
+    </select>
   );
 }

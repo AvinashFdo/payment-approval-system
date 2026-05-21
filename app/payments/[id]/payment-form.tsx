@@ -127,23 +127,15 @@ export function PaymentForm({ requestId }: Props) {
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5">
           <h2 className="text-sm font-semibold text-gray-700">Payment Details</h2>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Payment Date" required>
-              <Input
-                type="date"
-                name="paymentDate"
-                defaultValue={new Date().toISOString().split("T")[0]}
-                disabled={isPending}
-              />
-            </Field>
-            <Field label="Reference Number">
-              <Input
-                name="referenceNumber"
-                placeholder="e.g. TXN-2025-0042"
-                disabled={isPending}
-              />
-            </Field>
-          </div>
+          <Field label="Payment Date" required>
+            <Input
+              type="date"
+              name="paymentDate"
+              defaultValue={new Date().toISOString().split("T")[0]}
+              disabled={isPending}
+              className="max-w-xs"
+            />
+          </Field>
 
           <Field label="Notes">
             <Textarea
@@ -240,7 +232,7 @@ export function PaymentForm({ requestId }: Props) {
       </form>
 
       {/* ── Right: checklist ────────────────────────────────────────────── */}
-      <div className="space-y-4 sticky top-6">
+      <div className="space-y-4">
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-4">
             Payment Checklist

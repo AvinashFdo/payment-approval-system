@@ -7,7 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { addCard, toggleCard, setOpeningBalance, addLimitIncrease, addBankRepayment } from "@/app/actions/cards";
+import {
+  addCard,
+  toggleCard,
+  setOpeningBalance,
+  addLimitIncrease,
+  addBankRepayment,
+} from "@/app/actions/cards";
 import Link from "next/link";
 
 interface CardData {
@@ -17,6 +23,7 @@ interface CardData {
   expiryMonth: number;
   expiryYear: number;
   colorScheme: string;
+  currency: string;
   isActive: boolean;
   remainingBalance: number;
   totalAvailable: number;
@@ -50,17 +57,19 @@ function Field({ label, error, children }: { label: string; error?: string; chil
   );
 }
 
-// ── Opening Balance Modal ─────────────────────────────────────────────────────
+// ── Credit Limit Modal (set or edit opening balance) ──────────────────────────
 
-function OpeningBalanceModal({
+function CreditLimitModal({
   card,
   month,
   year,
+  isEdit,
   onClose,
 }: {
   card: CardData;
   month: number;
   year: number;
+  isEdit: boolean;
   onClose: () => void;
 }) {
   const [isPending, startTransition] = useTransition();
@@ -81,14 +90,26 @@ function OpeningBalanceModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-sm p-6 space-y-4">
         <div>
-          <h2 className="text-lg font-semibold text-gray-900">Set Opening Balance</h2>
+          <h2 className="text-lg font-semibold text-gray-900">
+            {isEdit ? "Edit Credit Limit" : "Set Credit Limit"}
+          </h2>
           <p className="text-sm text-gray-500 mt-0.5">
-            Set the opening credit limit for this card for the current month.
+            {isEdit
+              ? "Update the opening credit limit for this card for the current month."
+              : "Set the opening credit limit for this card for the current month."}
           </p>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Field label="Amount (USD)">
-            <Input name="amount" type="number" step="0.01" min="0.01" placeholder="0.00" disabled={isPending} autoFocus />
+          <Field label={`Amount (${card.currency})`}>
+            <Input
+              name="amount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              placeholder="0.00"
+              disabled={isPending}
+              autoFocus
+            />
           </Field>
           <Field label="Note (optional)">
             <Textarea name="note" rows={2} placeholder="e.g. Monthly credit limit" disabled={isPending} />
@@ -99,7 +120,7 @@ function OpeningBalanceModal({
               Cancel
             </Button>
             <Button type="submit" disabled={isPending} className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white">
-              {isPending ? "Saving…" : "Set Balance"}
+              {isPending ? "Saving…" : isEdit ? "Update Limit" : "Set Limit"}
             </Button>
           </div>
         </form>
@@ -145,7 +166,7 @@ function LimitIncreaseModal({
           </p>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Field label="Amount (USD)">
+          <Field label={`Amount (${card.currency})`}>
             <Input name="amount" type="number" step="0.01" min="0.01" placeholder="0.00" disabled={isPending} autoFocus />
           </Field>
           <Field label="Note (optional)">
@@ -203,7 +224,7 @@ function BankRepaymentModal({
           </p>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Field label="Amount (USD)">
+          <Field label={`Amount (${card.currency})`}>
             <Input name="amount" type="number" step="0.01" min="0.01" placeholder="0.00" disabled={isPending} autoFocus />
           </Field>
           <Field label="Note (optional)">
@@ -271,6 +292,13 @@ function AddCardModal({ onClose }: { onClose: () => void }) {
               </Select>
             </Field>
           </div>
+          <Field label="Card Currency">
+            <Select name="currency" defaultValue="USD" disabled={isPending}>
+              <option value="USD">USD – US Dollar</option>
+              <option value="LKR">LKR – Sri Lankan Rupee</option>
+              <option value="AED">AED – UAE Dirham</option>
+            </Select>
+          </Field>
           {error && <p className="text-sm text-red-600">{error}</p>}
           <div className="flex gap-3 pt-1">
             <Button type="button" variant="outline" onClick={onClose} disabled={isPending} className="flex-1">
@@ -289,9 +317,9 @@ function AddCardModal({ onClose }: { onClose: () => void }) {
 // ── Modal type ────────────────────────────────────────────────────────────────
 
 type ActiveModal =
-  | { type: "opening"; cardId: string }
-  | { type: "limit"; cardId: string }
-  | { type: "repayment"; cardId: string }
+  | { type: "credit-limit"; cardId: string; isEdit: boolean }
+  | { type: "limit-increase"; cardId: string }
+  | { type: "bank-repayment"; cardId: string }
   | null;
 
 // ── Main Manager ──────────────────────────────────────────────────────────────
@@ -301,9 +329,8 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [isPending, startTransition] = useTransition();
 
-  const modalCard = activeModal
-    ? (cards.find((c) => c.id === activeModal.cardId) ?? null)
-    : null;
+  const modalCardId = activeModal?.cardId ?? null;
+  const modalCard = modalCardId ? (cards.find((c) => c.id === modalCardId) ?? null) : null;
 
   function handleToggle(cardId: string) {
     startTransition(async () => {
@@ -335,13 +362,13 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
           <p className="text-gray-500 text-sm">No credit cards yet. Add your first card to get started.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {cards.map((card) => (
             <div
               key={card.id}
-              className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-4"
+              className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-4 min-w-0"
             >
-              {/* Virtual card */}
+              {/* Virtual card — links to statement */}
               <Link href={`/finance/cards/${card.id}`} className="block hover:opacity-90 transition-opacity">
                 <CreditCardDisplay
                   last4={card.last4}
@@ -349,6 +376,7 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
                   expiryMonth={card.expiryMonth}
                   expiryYear={card.expiryYear}
                   colorScheme={card.colorScheme}
+                  currency={card.currency}
                   isActive={card.isActive}
                   remainingBalance={card.remainingBalance}
                   totalAvailable={card.totalAvailable}
@@ -360,28 +388,36 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
               <div className="flex flex-col gap-2 pt-1 border-t border-gray-100">
                 {/* Balance management row */}
                 <div className="flex items-center gap-2 flex-wrap">
-                  {!card.hasOpeningBalance && (
+                  {!card.hasOpeningBalance ? (
                     <Button
                       variant="outline"
                       className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
-                      onClick={() => setActiveModal({ type: "opening", cardId: card.id })}
+                      onClick={() => setActiveModal({ type: "credit-limit", cardId: card.id, isEdit: false })}
                     >
-                      Set Balance
+                      Set Credit Limit
                     </Button>
-                  )}
-                  {card.hasOpeningBalance && (
-                    <Button
-                      variant="outline"
-                      className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
-                      onClick={() => setActiveModal({ type: "limit", cardId: card.id })}
-                    >
-                      + Limit Increase
-                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        variant="outline"
+                        className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                        onClick={() => setActiveModal({ type: "credit-limit", cardId: card.id, isEdit: true })}
+                      >
+                        Edit Credit Limit
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                        onClick={() => setActiveModal({ type: "limit-increase", cardId: card.id })}
+                      >
+                        + Limit Increase
+                      </Button>
+                    </>
                   )}
                   <Button
                     variant="outline"
                     className="text-sm border-teal-200 text-teal-700 hover:bg-teal-50"
-                    onClick={() => setActiveModal({ type: "repayment", cardId: card.id })}
+                    onClick={() => setActiveModal({ type: "bank-repayment", cardId: card.id })}
                   >
                     + Bank Repayment
                   </Button>
@@ -414,15 +450,16 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
 
       {/* Modals */}
       {showAddModal && <AddCardModal onClose={() => setShowAddModal(false)} />}
-      {activeModal?.type === "opening" && modalCard && (
-        <OpeningBalanceModal
+      {activeModal?.type === "credit-limit" && modalCard && (
+        <CreditLimitModal
           card={modalCard}
           month={currentMonth}
           year={currentYear}
+          isEdit={activeModal.isEdit}
           onClose={() => setActiveModal(null)}
         />
       )}
-      {activeModal?.type === "limit" && modalCard && (
+      {activeModal?.type === "limit-increase" && modalCard && (
         <LimitIncreaseModal
           card={modalCard}
           month={currentMonth}
@@ -430,7 +467,7 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
           onClose={() => setActiveModal(null)}
         />
       )}
-      {activeModal?.type === "repayment" && modalCard && (
+      {activeModal?.type === "bank-repayment" && modalCard && (
         <BankRepaymentModal
           card={modalCard}
           month={currentMonth}

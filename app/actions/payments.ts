@@ -57,9 +57,8 @@ export async function completePayment(
         actorId: session.user.id,
         action: "PAYMENT_COMPLETED",
         metadata: {
-          paymentMethod: String(formData.get("paymentMethod") ?? ""),
-          referenceNumber: String(formData.get("referenceNumber") ?? ""),
           paymentDate: String(formData.get("paymentDate") ?? ""),
+          notes: String(formData.get("notes") ?? ""),
           receiptFileName: fileName,
         },
       },
@@ -85,7 +84,7 @@ export async function completePayment(
         request.description,
         amountStr,
         receiptUrl,
-        requestId,
+        request.requestNumber,
         requestUrl
       )
     );
@@ -110,7 +109,7 @@ export async function completePayment(
           request.description,
           amountStr,
           financeTeamName,
-          requestId,
+          request.requestNumber,
           requestUrl
         )
       );

@@ -32,12 +32,7 @@ export const authOptions: NextAuthOptions = {
     },
   },
   callbacks: {
-    async signIn({ user, account }) {
-      console.log("[AUTH] signIn callback fired", {
-        email: user.email,
-        provider: account?.provider,
-      });
-
+    async signIn({ user, account: _account }) {
       if (!user.email) {
         console.error("[AUTH] signIn rejected: no email on user object");
         return false;
@@ -48,8 +43,6 @@ export const authOptions: NextAuthOptions = {
           where: { email: user.email },
         });
 
-        console.log("[AUTH] DB lookup result:", existing ? "user exists" : "new user");
-
         if (!existing) {
           const newUser = await db.user.create({
             data: {
@@ -58,8 +51,6 @@ export const authOptions: NextAuthOptions = {
               status: UserStatus.PENDING,
             },
           });
-
-          console.log("[AUTH] New user created:", newUser.id);
 
           // Notify admin of pending activation — non-blocking
           try {
@@ -90,7 +81,6 @@ export const authOptions: NextAuthOptions = {
           }
         }
 
-        console.log("[AUTH] signIn returning true for", user.email);
         return true;
       } catch (err) {
         console.error("[AUTH] signIn callback threw an error:", err);

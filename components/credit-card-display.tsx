@@ -9,6 +9,8 @@ interface CreditCardDisplayProps {
   expiryYear: number;
   colorScheme: string;
   isActive: boolean;
+  /** Currency code for the card (e.g. "USD", "LKR", "AED"). Defaults to "USD". */
+  currency?: string;
   /** Optional balance info shown below the card */
   remainingBalance?: number;
   totalAvailable?: number;
@@ -24,6 +26,7 @@ export function CreditCardDisplay({
   expiryYear,
   colorScheme,
   isActive,
+  currency = "USD",
   remainingBalance,
   totalAvailable,
   totalSpent,
@@ -184,7 +187,7 @@ export function CreditCardDisplay({
                     : "#16a34a",
               }}
             >
-              {remainingBalance! < 0 ? "-" : ""}$
+              {remainingBalance! < 0 ? "-" : ""}{currency}{" "}
               {Math.abs(remainingBalance!).toLocaleString("en-US", {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
@@ -213,14 +216,14 @@ export function CreditCardDisplay({
               </div>
               <div className="flex justify-between text-xs text-gray-400">
                 <span>
-                  Spent: $
+                  Spent: {currency}{" "}
                   {(totalSpent ?? 0).toLocaleString("en-US", {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,
                   })}
                 </span>
                 <span>
-                  Available: $
+                  Available: {currency}{" "}
                   {totalAvailable!.toLocaleString("en-US", {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,

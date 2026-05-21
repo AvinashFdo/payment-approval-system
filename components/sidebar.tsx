@@ -183,6 +183,19 @@ export function Sidebar({ user }: SidebarProps) {
   // Width: mobile overlay always 256px; desktop respects collapsed state.
   const sidebarWidth = mobileOpen ? 256 : collapsed ? 64 : 240;
 
+  // Keep the --sidebar-w CSS variable in sync so the content area can use
+  // margin-left: var(--sidebar-w) instead of relying on flex layout.
+  useEffect(() => {
+    const update = () => {
+      const isDesktop = window.innerWidth >= 1024; // Tailwind lg breakpoint
+      const w = isDesktop ? (collapsed ? 64 : 240) : 0;
+      document.documentElement.style.setProperty("--sidebar-w", `${w}px`);
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [collapsed]);
+
   return (
     <>
       {/* ── Mobile hamburger button (fixed, top-left, hidden on desktop) ─── */}
@@ -210,8 +223,8 @@ export function Sidebar({ user }: SidebarProps) {
         className={[
           "flex flex-col shrink-0 h-screen overflow-hidden",
           "transition-all duration-300 ease-in-out",
-          // Mobile: fixed overlay, slides in from left
-          "fixed lg:relative inset-y-0 left-0 z-50",
+          // Always fixed — content area uses margin-left via CSS variable
+          "fixed inset-y-0 left-0 z-50",
           mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
         ].join(" ")}
         style={{ width: sidebarWidth, background: "#1e1e2e" }}

@@ -229,6 +229,7 @@ model CreditCard {
   expiryMonth   Int
   expiryYear    Int
   colorScheme   String
+  currency      String             @default("USD") // e.g. "USD", "LKR", "AED"
   isActive      Boolean            @default(true)
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
@@ -238,16 +239,22 @@ model CreditCard {
 }
 
 model CardBalanceEntry {
-  id        String               @id @default(cuid())
-  cardId    String
-  card      CreditCard           @relation(fields: [cardId], references: [id])
-  type      CardBalanceEntryType
-  amount    Decimal              @db.Decimal(10, 2)
-  month     Int
-  year      Int
-  note      String?
-  createdBy String
-  createdAt DateTime             @default(now())
+  id               String               @id @default(cuid())
+  cardId           String
+  card             CreditCard           @relation(fields: [cardId], references: [id])
+  type             CardBalanceEntryType
+  amount           Decimal              @db.Decimal(10, 2)
+  originalAmount   Decimal?             @db.Decimal(10, 2) // original request amount before conversion
+  originalCurrency String?                                 // original currency code
+  exchangeRate     Decimal?             @db.Decimal(10, 6) // rate used at time of conversion
+  adjustedAmount   Decimal?             @db.Decimal(10, 2) // true value from bank statement
+  adjustedBy       String?                                 // user name who made the adjustment
+  adjustedAt       DateTime?                               // when the adjustment was made
+  month            Int
+  year             Int
+  note             String?
+  createdBy        String
+  createdAt        DateTime             @default(now())
 }
 
 enum CardBalanceEntryType {

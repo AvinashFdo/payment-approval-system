@@ -5,7 +5,6 @@ import { AppShell } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getUserForEdit } from "@/lib/data/admin";
 import { getSeniorUsers } from "@/lib/data/users";
-import { getDepartments } from "@/lib/data/departments";
 import { EditUserForm } from "./edit-user-form";
 import { humanRole } from "@/lib/format";
 
@@ -21,10 +20,7 @@ export default async function AdminUserEditPage({ params }: Props) {
   const target = await getUserForEdit(id);
   if (!target) notFound();
 
-  const [seniorUsers, departments] = await Promise.all([
-    getSeniorUsers(),
-    getDepartments(),
-  ]);
+  const seniorUsers = await getSeniorUsers();
   const lmChoices = seniorUsers
     .filter((u) => u.id !== id)
     .map((u) => ({ id: u.id, name: u.name }));
@@ -62,7 +58,6 @@ export default async function AdminUserEditPage({ params }: Props) {
                   lineManagerId={target.lineManagerId}
                   status={target.status}
                   lineManagers={lmChoices}
-                  departments={departments}
                 />
               </CardContent>
             </Card>

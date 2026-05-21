@@ -32,7 +32,10 @@ export async function getCardMonthBalance(
     } else if (entry.type === "BANK_REPAYMENT") {
       bankRepayments += amount;
     } else if (entry.type === "PAYMENT") {
-      totalSpent += amount; // stored as positive; represents money spent
+      // Use the verified true value if available, otherwise fall back to the converted amount
+      const effectiveAmount =
+        entry.adjustedAmount != null ? Number(entry.adjustedAmount) : amount;
+      totalSpent += effectiveAmount;
     }
   }
 

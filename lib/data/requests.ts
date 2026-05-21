@@ -45,7 +45,7 @@ function roleFilter(userId: string, role: Role): Prisma.PaymentRequestWhereInput
     case "FINANCE_TEAM":
       return { OR: [{ requesterId: userId }, { assignedFinanceMemberId: userId }] };
     default:
-      return {}; // FINANCE_DIRECTOR, ADMIN, SUPER_ADMIN see all
+      return {}; // FINANCE_DIRECTOR, ADMIN, CHAIRMAN, CEO, COO see all
   }
 }
 

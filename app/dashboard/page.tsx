@@ -3,7 +3,7 @@ import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 import { StatusBadge } from "@/components/status-badge";
 import { DashboardCharts } from "./dashboard-charts";
-import { DashboardFilters } from "./dashboard-filters";
+import { DashboardFilters, StatusFilter } from "./dashboard-filters";
 import {
   getDashboardKpis,
   getStatusBreakdown,
@@ -13,7 +13,7 @@ import {
 } from "@/lib/data/dashboard";
 import { getDepartments } from "@/lib/data/departments";
 import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
-import type { Company } from "@prisma/client";
+import type { Company, RequestStatus } from "@prisma/client";
 
 interface Props {
   searchParams: Promise<{
@@ -22,7 +22,17 @@ interface Props {
     dateTo?:     string;
     company?:    string;
     department?: string;
+    status?:     string;
   }>;
+}
+
+const VALID_STATUSES: RequestStatus[] = [
+  "LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "PENDING_PAYMENT",
+  "COMPLETED", "REJECTED", "WITHDRAWN", "CHANGES_REQUESTED", "SUBMITTED",
+];
+function parseStatus(v: string | undefined): RequestStatus | undefined {
+  if (v && VALID_STATUSES.includes(v as RequestStatus)) return v as RequestStatus;
+  return undefined;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -96,17 +106,19 @@ export default async function DashboardPage({ searchParams }: Props) {
     dateTo:     dateToParam     = "",
     company:    companyParam    = "",
     department: departmentParam = "",
+    status:     statusParam     = "",
   } = await searchParams;
 
   const companyFilter    = parseCompany(companyParam);
   const departmentFilter = departmentParam || undefined;
+  const statusFilter     = parseStatus(statusParam);
   const periodRange      = getPeriodRange(periodParam, dateFromParam, dateToParam);
 
   const [kpis, statusBreakdown, volumeResult, recentRequests, allDepartments] = await Promise.all([
     getDashboardKpis(companyFilter, departmentFilter, periodRange),
     getStatusBreakdown(companyFilter, departmentFilter, periodRange),
     getMonthlyVolume(companyFilter, departmentFilter, periodRange),
-    getRecentRequests(companyFilter, departmentFilter, periodRange),
+    getRecentRequests(companyFilter, departmentFilter, periodRange, statusFilter),
     getDepartments(companyFilter),
   ]);
 
@@ -116,10 +128,18 @@ export default async function DashboardPage({ searchParams }: Props) {
   const periodSubtitle = formatPeriodSubtitle(periodParam, periodRange.start, periodRange.end);
 
   const isFiltered = !!(
-    companyFilter || departmentFilter ||
+    companyFilter || departmentFilter || statusFilter ||
     (periodParam && periodParam !== "this_month") ||
     dateFromParam || dateToParam
   );
+
+  // Build current search params object for the status filter URL builder
+  const currentSearchParams: Record<string, string> = {};
+  if (periodParam && periodParam !== "this_month") currentSearchParams.period = periodParam;
+  if (dateFromParam) currentSearchParams.dateFrom = dateFromParam;
+  if (dateToParam)   currentSearchParams.dateTo   = dateToParam;
+  if (companyParam)  currentSearchParams.company  = companyParam;
+  if (departmentParam) currentSearchParams.department = departmentParam;
 
   return (
     <AppShell user={user}>
@@ -139,6 +159,7 @@ export default async function DashboardPage({ searchParams }: Props) {
             dateToParam={dateToParam}
             companyParam={companyParam}
             departmentParam={departmentParam}
+            statusParam={statusParam}
             departments={allDepartments}
             isFiltered={isFiltered}
           />
@@ -201,6 +222,7 @@ export default async function DashboardPage({ searchParams }: Props) {
                 {recentRequests.length === 50 ? " (showing first 50)" : ""}
               </p>
             </div>
+            <StatusFilter currentParams={currentSearchParams} statusParam={statusParam} />
           </div>
 
           <div className="overflow-x-auto">

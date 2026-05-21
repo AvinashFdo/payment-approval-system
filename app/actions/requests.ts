@@ -14,7 +14,9 @@ import {
   requestSubmittedToFD,
   execApprovalRequired,
   requestResubmittedToApprover,
+  fdApprovedToFinanceTeam,
 } from "@/lib/email-templates";
+import { getExchangeRate } from "@/lib/exchange-rate";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
 
 const EXEC_ROLES: Role[] = ["CEO", "COO", "CHAIRMAN"];
@@ -34,6 +36,7 @@ const schema = z.object({
   lineManagerId: z.string().optional(),
   financeTeamMemberId: z.string().optional(),
   execId: z.string().optional(),
+  creditCardId: z.string().optional(),
   budgetSourceId: z.string().min(1, "Please select a budget source"),
   budgetJustification: z.string().optional(),
 }).superRefine((data, ctx) => {
@@ -81,6 +84,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     lineManagerId: formData.get("lineManagerId") || undefined,
     financeTeamMemberId: formData.get("financeTeamMemberId") || undefined,
     execId: formData.get("execId") || undefined,
+    creditCardId: formData.get("creditCardId") || undefined,
     budgetSourceId: (formData.get("budgetSourceId") as string) ?? "",
     budgetJustification: formData.get("budgetJustification") || undefined,
   });
@@ -112,6 +116,10 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
 
   if (isFD && !data.financeTeamMemberId) {
     return { ok: false, error: "Please assign a Finance Team member to process this payment." };
+  }
+
+  if (isFD && !data.creditCardId) {
+    return { ok: false, error: "Please select a payment card for this request." };
   }
 
   // LINE_MANAGER must select an executive
@@ -165,6 +173,9 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
       ...(isFD && data.financeTeamMemberId
         ? { assignedFinanceMemberId: data.financeTeamMemberId }
         : {}),
+      ...(isFD && data.creditCardId
+        ? { creditCardId: data.creditCardId }
+        : {}),
       ...(isLM && data.execId ? { assignedExecId: data.execId } : {}),
       // Budget source: "NOT_BUDGETED" sentinel means no linked record, store justification text instead
       ...(data.budgetSourceId && data.budgetSourceId !== "NOT_BUDGETED"
@@ -196,6 +207,96 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
 
   revalidatePath("/requests");
 
+  // FD self-request path: create card balance entry + notify Finance Team — non-blocking
+  if (isFD && status === RequestStatus.PENDING_PAYMENT) {
+    // 1. Card balance deduction
+    if (data.creditCardId) {
+      try {
+        const card = await db.creditCard.findUnique({
+          where: { id: data.creditCardId },
+          select: { currency: true },
+        });
+        const cardCurrency = card?.currency ?? "USD";
+        const requestCurrency = data.currency;
+        const requestAmount = Number(data.amount);
+
+        let entryAmount: number;
+        let originalAmount: number | null = null;
+        let originalCurrency: string | null = null;
+        let exchangeRate: number | null = null;
+
+        if (requestCurrency === cardCurrency) {
+          entryAmount = requestAmount;
+        } else {
+          const rate = await getExchangeRate(requestCurrency, cardCurrency);
+          entryAmount = requestAmount * rate;
+          originalAmount = requestAmount;
+          originalCurrency = requestCurrency;
+          exchangeRate = rate;
+        }
+
+        const now = new Date();
+        await db.cardBalanceEntry.create({
+          data: {
+            cardId: data.creditCardId,
+            type: "PAYMENT",
+            amount: new Prisma.Decimal(entryAmount),
+            ...(originalAmount !== null && {
+              originalAmount: new Prisma.Decimal(originalAmount),
+              originalCurrency,
+              exchangeRate: new Prisma.Decimal(exchangeRate!),
+            }),
+            month: now.getMonth() + 1,
+            year: now.getFullYear(),
+            note: request.id,
+            createdBy: user.id,
+          },
+        });
+
+        revalidatePath(`/finance/cards/${data.creditCardId}`);
+        revalidatePath("/finance/cards");
+      } catch (balanceErr) {
+        console.error("Failed to create card balance entry for FD self-request:", balanceErr);
+      }
+    }
+
+    // 2. Finance Team assignment email + in-app notification
+    if (data.financeTeamMemberId) {
+      try {
+        const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+        const requestUrl = `${appUrl}/requests/${request.id}`;
+        const amountStr = `${data.currency} ${Number(data.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+
+        const assignee = await db.user.findUnique({
+          where: { id: data.financeTeamMemberId },
+          select: { email: true, name: true },
+        });
+        if (assignee?.email) {
+          await sendEmail(
+            assignee.email,
+            "Payment request assigned to you for processing",
+            fdApprovedToFinanceTeam(
+              dbUser.name,
+              data.description,
+              amountStr,
+              assignee.name ?? assignee.email,
+              request.requestNumber,
+              requestUrl
+            )
+          );
+        }
+        await createNotification(
+          data.financeTeamMemberId,
+          "Payment Request Assigned",
+          `You have been assigned to process payment for ${data.description} — ${amountStr}`,
+          request.id
+        );
+      } catch (notifError) {
+        console.error("Finance Team notification failed for FD self-request:", notifError);
+      }
+    }
+  }
+
   // Email + notification — non-blocking
   try {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
@@ -211,7 +312,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         await sendEmail(
           lm.email,
           "New payment request awaiting your review",
-          requestSubmittedToLM(dbUser.name, data.description, amountStr, request.id, requestUrl)
+          requestSubmittedToLM(dbUser.name, data.description, amountStr, request.requestNumber, requestUrl)
         );
       }
       await createNotification(
@@ -229,7 +330,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         await sendEmail(
           exec.email,
           "New payment request requires your executive approval",
-          execApprovalRequired(dbUser.name, data.description, amountStr, request.id, requestUrl)
+          execApprovalRequired(dbUser.name, data.description, amountStr, request.requestNumber, requestUrl)
         );
       }
       await createNotification(
@@ -248,7 +349,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         await sendEmail(
           fdEmails,
           "New payment request awaiting your review",
-          requestSubmittedToFD(dbUser.name, data.description, amountStr, request.id, requestUrl)
+          requestSubmittedToFD(dbUser.name, data.description, amountStr, request.requestNumber, requestUrl)
         );
       }
       await createNotificationForMany(
@@ -410,7 +511,7 @@ export async function updateRequest(
           });
           if (lm?.email) {
             await sendEmail(lm.email, "Payment request resubmitted — your review required",
-              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, requestId, requestUrl));
+              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl));
           }
           if (lm?.id) {
             await createNotification(lm.id, "Request Resubmitted",
@@ -423,7 +524,7 @@ export async function updateRequest(
           });
           if (exec?.email) {
             await sendEmail(exec.email, "Payment request resubmitted — your review required",
-              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, requestId, requestUrl));
+              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl));
           }
           if (exec?.id) {
             await createNotification(exec.id, "Request Resubmitted",
@@ -436,7 +537,7 @@ export async function updateRequest(
           });
           if (fds.length > 0) {
             await sendEmail(fds.map((u) => u.email), "Payment request resubmitted — your review required",
-              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, requestId, requestUrl));
+              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl));
           }
           await createNotificationForMany(fds.map((u) => u.id), "Request Resubmitted",
             `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId);

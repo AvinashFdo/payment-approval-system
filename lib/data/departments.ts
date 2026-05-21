@@ -1,12 +1,6 @@
-import { db } from "@/lib/db";
-import type { Company } from "@prisma/client";
+import { DEPARTMENTS } from "@/lib/constants/departments";
 
-/** Returns department names, optionally filtered by company, alphabetically. */
-export async function getDepartments(company?: Company): Promise<string[]> {
-  const rows = await db.department.findMany({
-    where: company ? { company } : {},
-    select: { name: true },
-    orderBy: { name: "asc" },
-  });
-  return rows.map((r) => r.name);
+/** Returns department names. The company parameter is accepted for API compatibility but ignored — departments are defined in lib/constants/departments.ts. */
+export async function getDepartments(_company?: unknown): Promise<string[]> {
+  return [...DEPARTMENTS];
 }

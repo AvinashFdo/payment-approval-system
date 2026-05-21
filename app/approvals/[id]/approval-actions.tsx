@@ -22,6 +22,7 @@ interface CardOption {
   expiryMonth: number;
   expiryYear: number;
   colorScheme: string;
+  currency: string;
   isActive: boolean;
   remainingBalance: number;
   totalAvailable: number;
@@ -101,6 +102,7 @@ function CardPickerModal({
                     expiryMonth={card.expiryMonth}
                     expiryYear={card.expiryYear}
                     colorScheme={card.colorScheme}
+                    currency={card.currency}
                     isActive={card.isActive}
                     remainingBalance={card.remainingBalance}
                     totalAvailable={card.totalAvailable}
@@ -238,6 +240,7 @@ export function ApprovalActions({
                   expiryMonth={selectedCard.expiryMonth}
                   expiryYear={selectedCard.expiryYear}
                   colorScheme={selectedCard.colorScheme}
+                  currency={selectedCard.currency}
                   isActive={selectedCard.isActive}
                   remainingBalance={selectedCard.remainingBalance}
                   totalAvailable={selectedCard.totalAvailable}

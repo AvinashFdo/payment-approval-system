@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Sidebar width CSS variable — keeps content margin in sync with sidebar.
+   Updated by Sidebar component via JS; media query gives the correct
+   initial value before JS hydrates so there's no layout flash. */
+:root { --sidebar-w: 0px; }
+@media (min-width: 1024px) { :root { --sidebar-w: 64px; } }
+
 @layer base {
   :root {
     --background: 0 0% 100%;

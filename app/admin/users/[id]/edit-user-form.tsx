@@ -4,8 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateUser } from "@/app/actions/admin";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { DEPARTMENTS } from "@/lib/constants/departments";
 import { Button } from "@/components/ui/button";
 import { humanRole } from "@/lib/format";
 
@@ -34,7 +34,6 @@ interface Props {
   lineManagerId: string | null;
   status: UserStatus;
   lineManagers: LineManager[];
-  departments: string[];
 }
 
 interface FieldProps { label: string; children: React.ReactNode }
@@ -65,7 +64,7 @@ const STATUS_STYLE: Record<UserStatus, string> = {
 export function EditUserForm({
   userId, name, email, role: initialRole, company: initialCompany,
   department: initialDepartment, lineManagerId: initialLineManagerId,
-  status: initialStatus, lineManagers, departments,
+  status: initialStatus, lineManagers,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -143,15 +142,12 @@ export function EditUserForm({
       )}
 
       <Field label="Department">
-        <Input
-          name="department"
-          list="dept-list"
-          defaultValue={initialDepartment ?? ""}
-          placeholder="e.g. NGES Development"
-        />
-        <datalist id="dept-list">
-          {departments.map((d) => <option key={d} value={d} />)}
-        </datalist>
+        <Select name="department" defaultValue={initialDepartment ?? ""}>
+          <option value="">— Not assigned —</option>
+          {DEPARTMENTS.map((d) => (
+            <option key={d} value={d}>{d}</option>
+          ))}
+        </Select>
       </Field>
 
       <Field label="Line Manager">

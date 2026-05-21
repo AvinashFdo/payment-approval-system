@@ -13,10 +13,23 @@ interface AppShellProps {
 
 export function AppShell({ user, children }: AppShellProps) {
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div style={{ background: "#f8fafc" }}>
+      {/* Sidebar is always position:fixed — see sidebar.tsx */}
       <Sidebar user={user} />
-      {/* On mobile, sidebar is fixed/overlay so the main area takes full width */}
-      <div className="flex-1 overflow-y-auto pt-14 lg:pt-0 p-4 lg:p-8" style={{ background: "#f8fafc" }}>
+      {/*
+        Content shifts right by --sidebar-w (set by Sidebar via JS, seeded by
+        CSS media query in globals.css). Body scroll is used instead of an
+        overflow-y-auto container so there is no phantom scroll height.
+        pt-14 clears the fixed mobile hamburger button; lg:pt-0 removes it
+        on desktop where the button is hidden.
+      */}
+      <div
+        className="pt-14 lg:pt-0 px-4 lg:px-8 min-h-screen"
+        style={{
+          marginLeft: "var(--sidebar-w, 0px)",
+          transition: "margin-left 300ms cubic-bezier(0.4,0,0.2,1)",
+        }}
+      >
         {children}
       </div>
     </div>

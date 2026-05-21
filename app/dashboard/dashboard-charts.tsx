@@ -101,7 +101,7 @@ export function DashboardCharts({ statusData, volumeData, total, granularity }: 
           {granularity === "daily" ? "Daily Request Volume" : "Monthly Request Volume"}
         </h2>
         <p className="text-xs text-gray-400 mb-4">
-          Total requested amount per {granularity === "daily" ? "day" : "month"} (all currencies)
+          USD requests only · non-USD requests excluded
         </p>
 
         <div className="h-[240px]">

@@ -5,7 +5,6 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { Company } from "@prisma/client";
 import { sendEmail } from "@/lib/email";
 import { accountActivated } from "@/lib/email-templates";
 import { createNotification } from "@/lib/notifications";
@@ -76,15 +75,6 @@ export async function updateUser(
     },
     select: { id: true, name: true, email: true, role: true },
   });
-
-  // Upsert department record (only if we have a company to associate it with)
-  if (department && effectiveCompany) {
-    await db.department.upsert({
-      where: { name: department },
-      update: {},
-      create: { name: department, company: effectiveCompany as Company },
-    });
-  }
 
   revalidatePath("/admin/users");
   revalidatePath(`/admin/users/${userId}`);
