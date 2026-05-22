@@ -17,13 +17,14 @@ import type { Company, RequestStatus } from "@prisma/client";
 
 interface Props {
   searchParams: Promise<{
-    period?:     string;
-    dateFrom?:   string;
-    dateTo?:     string;
-    company?:    string;
-    department?: string;
-    status?:     string;
-    page?:       string;
+    period?:          string;
+    dateFrom?:        string;
+    dateTo?:          string;
+    company?:         string;
+    department?:      string;
+    status?:          string;
+    page?:            string;
+    volumeCurrency?:  string;
   }>;
 }
 
@@ -106,13 +107,14 @@ export default async function DashboardPage({ searchParams }: Props) {
   const { user } = session;
 
   const {
-    period:     periodParam     = "this_month",
-    dateFrom:   dateFromParam   = "",
-    dateTo:     dateToParam     = "",
-    company:    companyParam    = "",
-    department: departmentParam = "",
-    status:     statusParam     = "",
-    page:       pageParam       = "1",
+    period:          periodParam          = "this_month",
+    dateFrom:        dateFromParam        = "",
+    dateTo:          dateToParam          = "",
+    company:         companyParam         = "",
+    department:      departmentParam      = "",
+    status:          statusParam          = "",
+    page:            pageParam            = "1",
+    volumeCurrency:  volumeCurrencyParam  = "USD",
   } = await searchParams;
 
   const companyFilter    = parseCompany(companyParam);
@@ -125,7 +127,7 @@ export default async function DashboardPage({ searchParams }: Props) {
   const [kpis, statusBreakdown, volumeResult, requestsResult, allDepartments] = await Promise.all([
     getDashboardKpis(companyFilter, departmentFilter, periodRange),
     getStatusBreakdown(companyFilter, departmentFilter, periodRange),
-    getMonthlyVolume(companyFilter, departmentFilter, periodRange),
+    getMonthlyVolume(companyFilter, departmentFilter, periodRange, volumeCurrencyParam),
     getRecentRequests(companyFilter, departmentFilter, periodRange, statusFilter, currentPage, PAGE_SIZE),
     getDepartments(),
   ]);
@@ -245,6 +247,7 @@ export default async function DashboardPage({ searchParams }: Props) {
           volumeData={volumeData}
           total={totalRequests}
           granularity={granularity}
+          volumeCurrency={volumeCurrencyParam}
         />
 
         {/* Requests table */}

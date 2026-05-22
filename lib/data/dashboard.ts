@@ -161,6 +161,7 @@ export async function getMonthlyVolume(
   company?: Company,
   department?: string,
   periodRange?: PeriodRange,
+  currency: string = "USD",
 ): Promise<{ data: MonthlyVolume; granularity: "daily" | "monthly" }> {
   const range       = periodRange ?? getPeriodRange();
   const co          = buildWhere(company, department);
@@ -175,7 +176,7 @@ export async function getMonthlyVolume(
     const data = await Promise.all(
       buckets.map(async ({ label, start, end }) => {
         const agg = await db.paymentRequest.aggregate({
-          where: { ...co, currency: "USD", createdAt: { gte: start, lte: end } },
+          where: { ...co, currency, createdAt: { gte: start, lte: end } },
           _sum: { amount: true },
         });
         return { month: label, amount: Number(agg._sum.amount ?? 0) };
@@ -199,7 +200,7 @@ export async function getMonthlyVolume(
   const data = await Promise.all(
     buckets.map(async ({ label, start, end }) => {
       const agg = await db.paymentRequest.aggregate({
-        where: { ...co, currency: "USD", createdAt: { gte: start, lte: end } },
+        where: { ...co, currency, createdAt: { gte: start, lte: end } },
         _sum: { amount: true },
       });
       return { month: label, amount: Number(agg._sum.amount ?? 0) };

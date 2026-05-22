@@ -4,6 +4,7 @@ import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
   LineChart, Line, XAxis, YAxis, CartesianGrid,
 } from "recharts";
+import { useRouter, useSearchParams } from "next/navigation";
 import { STATUS_LABEL } from "@/lib/format";
 import type { StatusBreakdown, MonthlyVolume } from "@/lib/data/dashboard";
 
@@ -19,23 +20,49 @@ const STATUS_COLOR: Record<string, string> = {
   CHANGES_REQUESTED: "#ca8a04",
 };
 
+const CURRENCIES = ["USD", "LKR", "AED"] as const;
+type SupportedCurrency = (typeof CURRENCIES)[number];
+
+const CURRENCY_SYMBOL: Record<SupportedCurrency, string> = {
+  USD: "$",
+  LKR: "LKR ",
+  AED: "AED ",
+};
+
 interface Props {
-  statusData:   StatusBreakdown;
-  volumeData:   MonthlyVolume;
-  total:        number;
-  granularity:  "daily" | "monthly";
+  statusData:      StatusBreakdown;
+  volumeData:      MonthlyVolume;
+  total:           number;
+  granularity:     "daily" | "monthly";
+  volumeCurrency:  string;
 }
 
-function yAxisTick(v: unknown): string {
-  const n = Number(v);
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(0)}K`;
-  return `$${n}`;
-}
+export function DashboardCharts({ statusData, volumeData, total, granularity, volumeCurrency }: Props) {
+  const router       = useRouter();
+  const searchParams = useSearchParams();
 
-export function DashboardCharts({ statusData, volumeData, total, granularity }: Props) {
+  const activeCurrency: SupportedCurrency =
+    CURRENCIES.includes(volumeCurrency as SupportedCurrency)
+      ? (volumeCurrency as SupportedCurrency)
+      : "USD";
+
+  const symbol = CURRENCY_SYMBOL[activeCurrency];
+
+  function yAxisTick(v: unknown): string {
+    const n = Number(v);
+    if (n >= 1_000_000) return `${symbol}${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000)     return `${symbol}${(n / 1_000).toFixed(0)}K`;
+    return `${symbol}${n}`;
+  }
+
+  function handleCurrencyChange(cur: SupportedCurrency) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("volumeCurrency", cur);
+    router.push(`?${params.toString()}`);
+  }
+
   const pieData = statusData.map((s) => ({
-    name: STATUS_LABEL[s.status] ?? s.status,
+    name:  STATUS_LABEL[s.status] ?? s.status,
     value: s.count,
     color: STATUS_COLOR[s.status] ?? "#9ca3af",
   }));
@@ -97,11 +124,31 @@ export function DashboardCharts({ statusData, volumeData, total, granularity }: 
 
       {/* ── Line: volume chart ──────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
-        <h2 className="text-sm font-semibold text-gray-700 mb-1">
-          {granularity === "daily" ? "Daily Request Volume" : "Monthly Request Volume"}
-        </h2>
+        {/* Title row with currency pill toggle */}
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="text-sm font-semibold text-gray-700">
+            {granularity === "daily" ? "Daily Request Volume" : "Monthly Request Volume"}
+          </h2>
+          {/* Currency pill toggle */}
+          <div className="flex items-center rounded-lg border border-gray-200 overflow-hidden shrink-0">
+            {CURRENCIES.map((cur) => (
+              <button
+                key={cur}
+                onClick={() => handleCurrencyChange(cur)}
+                className={[
+                  "px-2.5 py-1 text-xs font-semibold transition-colors",
+                  cur === activeCurrency
+                    ? "bg-indigo-600 text-white"
+                    : "bg-white text-gray-500 hover:bg-gray-50",
+                ].join(" ")}
+              >
+                {cur}
+              </button>
+            ))}
+          </div>
+        </div>
         <p className="text-xs text-gray-400 mb-4">
-          USD requests only · non-USD requests excluded
+          {activeCurrency} requests only
         </p>
 
         <div className="h-[240px]">
@@ -126,7 +173,7 @@ export function DashboardCharts({ statusData, volumeData, total, granularity }: 
               />
               <Tooltip
                 formatter={(value: unknown) => [
-                  `$${Number(value).toLocaleString()}`,
+                  `${symbol}${Number(value).toLocaleString()}`,
                   "Total Amount",
                 ]}
                 contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }}
