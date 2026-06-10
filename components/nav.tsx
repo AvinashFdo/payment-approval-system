@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SignOutButton } from "@/components/sign-out-button";
+import { humanRole } from "@/lib/format";
 import type { Role } from "@prisma/client";
 
 const NAV_LINKS: Record<Role, { href: string; label: string }[]> = {
@@ -76,7 +77,7 @@ export function Nav({ user, currentPath }: NavProps) {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
               </svg>
             </div>
-            <span className="font-semibold text-gray-900 text-sm">PMS</span>
+            <span className="font-semibold text-gray-900 text-sm">Payment Approvals</span>
           </div>
 
           {/* Links */}
@@ -101,7 +102,7 @@ export function Nav({ user, currentPath }: NavProps) {
             <div className="text-right hidden sm:block">
               <p className="text-sm font-medium text-gray-900">{user.name}</p>
               <p className="text-xs text-gray-500">
-                {user.role.replace(/_/g, " ")} · {user.company.replace(/_/g, " ")}
+                {humanRole(user.role)} · {user.company.replace(/_/g, " ")}
               </p>
             </div>
             <SignOutButton variant="ghost" className="text-sm text-gray-500 hover:text-gray-900 p-0 h-auto">

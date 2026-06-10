@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { adjustPaymentEntry } from "@/app/actions/cards";
+import { kpiFontClass } from "@/lib/format";
 
 interface BalanceEntry {
   id: string;
@@ -423,7 +424,7 @@ export function CardStatement({
           ].map(({ label, value, color }) => (
             <div key={label} className={`rounded-xl px-4 py-3 ${color}`}>
               <p className="text-xs font-medium opacity-70 uppercase tracking-wide">{label}</p>
-              <p className="text-xl font-bold mt-1">{value}</p>
+              <p className={`mt-1 ${kpiFontClass(value)}`}>{value}</p>
             </div>
           ))}
         </div>

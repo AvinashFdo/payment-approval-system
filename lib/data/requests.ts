@@ -28,6 +28,7 @@ export const REQUEST_INCLUDE = {
   receipt: true,
   attachments: true,
   auditLogs: { orderBy: { createdAt: "asc" as const } },
+  recurringCycles: { orderBy: { cycleNumber: "asc" as const } },
 } satisfies Prisma.PaymentRequestInclude;
 
 export type RequestWithDetails = Prisma.PaymentRequestGetPayload<{

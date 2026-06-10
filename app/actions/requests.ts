@@ -22,30 +22,51 @@ import { createNotification, createNotificationForMany } from "@/lib/notificatio
 const EXEC_ROLES: Role[] = ["CEO", "COO", "CHAIRMAN"];
 
 const schema = z.object({
+  requestType: z.enum(["PAYMENT", "REIMBURSEMENT"]).default("PAYMENT"),
   department: z.string().min(1, "Department is required"),
-  description: z.string().min(1, "Payment description is required"),
-  vendor: z.string().min(1, "Vendor is required"),
+  description: z.string().min(1, "Description is required"),
+  vendor: z.string().optional(),
   amount: z.string().min(1, "Amount is required").refine(
     (v) => !isNaN(Number(v)) && Number(v) > 0,
     "Must be a positive number"
   ),
   currency: z.string().min(1, "Currency is required"),
-  billingCycle: z.string().min(1, "Billing cycle is required"),
-  businessJustification: z.string().min(10, "Minimum 10 characters"),
-  neededByDate: z.string().min(1, "Date is required"),
+  billingCycle: z.string().optional(),
+  businessJustification: z.string().optional(),
+  neededByDate: z.string().optional(),
+  expenseDate: z.string().optional(),
   lineManagerId: z.string().optional(),
   financeTeamMemberId: z.string().optional(),
   execId: z.string().optional(),
+  duration: z.string().optional(),
   creditCardId: z.string().optional(),
-  budgetSourceId: z.string().min(1, "Please select a budget source"),
+  budgetSourceId: z.string().optional(),
   budgetJustification: z.string().optional(),
 }).superRefine((data, ctx) => {
-  if (data.budgetSourceId === "NOT_BUDGETED" && !data.budgetJustification?.trim()) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: "Please provide a justification for unbudgeted requests",
-      path: ["budgetJustification"],
-    });
+  if (data.requestType === "PAYMENT") {
+    if (!data.vendor?.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Vendor is required", path: ["vendor"] });
+    }
+    if (!data.billingCycle?.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Billing cycle is required", path: ["billingCycle"] });
+    }
+    if (!data.businessJustification || data.businessJustification.trim().length < 10) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Minimum 10 characters", path: ["businessJustification"] });
+    }
+    if (!data.neededByDate?.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Date is required", path: ["neededByDate"] });
+    }
+    if (!data.budgetSourceId?.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Please select a budget source", path: ["budgetSourceId"] });
+    }
+    if (data.budgetSourceId === "NOT_BUDGETED" && !data.budgetJustification?.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Please provide a justification for unbudgeted requests", path: ["budgetJustification"] });
+    }
+  } else {
+    // REIMBURSEMENT
+    if (!data.expenseDate?.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Expense date is required", path: ["expenseDate"] });
+    }
   }
 });
 
@@ -73,19 +94,22 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
   if (!session?.user) return { ok: false, error: "Not authenticated" };
 
   const parsed = schema.safeParse({
+    requestType: (formData.get("requestType") as string) || "PAYMENT",
     department: formData.get("department"),
     description: formData.get("description"),
-    vendor: formData.get("vendor"),
+    vendor: formData.get("vendor") || undefined,
     amount: formData.get("amount"),
     currency: formData.get("currency"),
-    billingCycle: formData.get("billingCycle"),
-    businessJustification: formData.get("businessJustification"),
-    neededByDate: formData.get("neededByDate"),
+    billingCycle: formData.get("billingCycle") || undefined,
+    businessJustification: formData.get("businessJustification") || undefined,
+    neededByDate: formData.get("neededByDate") || undefined,
+    expenseDate: formData.get("expenseDate") || undefined,
     lineManagerId: formData.get("lineManagerId") || undefined,
     financeTeamMemberId: formData.get("financeTeamMemberId") || undefined,
     execId: formData.get("execId") || undefined,
+    duration: formData.get("duration") || undefined,
     creditCardId: formData.get("creditCardId") || undefined,
-    budgetSourceId: (formData.get("budgetSourceId") as string) ?? "",
+    budgetSourceId: (formData.get("budgetSourceId") as string) || undefined,
     budgetJustification: formData.get("budgetJustification") || undefined,
   });
 
@@ -99,6 +123,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
 
   const { user } = session;
   const data = parsed.data;
+  const isReimbursement = data.requestType === "REIMBURSEMENT";
 
   const dbUser = await db.user.findUnique({ where: { id: user.id } });
   if (!dbUser) return { ok: false, error: "User record not found." };
@@ -115,10 +140,10 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
   const isLM = user.role === "LINE_MANAGER";
 
   if (isFD && !data.financeTeamMemberId) {
-    return { ok: false, error: "Please assign a Finance Team member to process this payment." };
+    return { ok: false, error: "Please assign a Finance Team member to process this request." };
   }
 
-  if (isFD && !data.creditCardId) {
+  if (!isReimbursement && isFD && !data.creditCardId) {
     return { ok: false, error: "Please select a payment card for this request." };
   }
 
@@ -156,32 +181,50 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
   });
   const requestNumber = `REQ-${currentYear}-${String(countThisYear + 1).padStart(4, "0")}`;
 
+  // Derive reimbursement defaults
+  const resolvedVendor = isReimbursement ? null : (data.vendor ?? null);
+  const resolvedBillingCycle = isReimbursement ? "One-time" : data.billingCycle!;
+  const resolvedBusinessJustification = isReimbursement ? "Expense reimbursement" : data.businessJustification!;
+  const resolvedNeededByDate = isReimbursement ? new Date(data.expenseDate!) : new Date(data.neededByDate!);
+
   const request = await db.paymentRequest.create({
     data: {
       requestNumber,
       requesterId: user.id,
       company: dbUser.company,
       department: data.department,
+      requestType: data.requestType,
       description: data.description,
-      vendor: data.vendor,
+      vendor: resolvedVendor,
       amount: new Prisma.Decimal(data.amount),
       currency: data.currency,
-      billingCycle: data.billingCycle,
-      businessJustification: data.businessJustification,
-      neededByDate: new Date(data.neededByDate),
+      billingCycle: resolvedBillingCycle,
+      businessJustification: resolvedBusinessJustification,
+      neededByDate: resolvedNeededByDate,
       status,
+      ...(isReimbursement && data.expenseDate
+        ? { expenseDate: new Date(data.expenseDate) }
+        : {}),
       ...(isFD && data.financeTeamMemberId
         ? { assignedFinanceMemberId: data.financeTeamMemberId }
         : {}),
-      ...(isFD && data.creditCardId
+      ...(!isReimbursement && isFD && data.creditCardId
         ? { creditCardId: data.creditCardId }
         : {}),
       ...(isLM && data.execId ? { assignedExecId: data.execId } : {}),
+      // Recurring: save duration + totalCycles when frequency is not one-time
+      ...(!isReimbursement && resolvedBillingCycle !== "One-time" && data.duration && parseInt(data.duration, 10) >= 2
+        ? {
+            duration: parseInt(data.duration, 10),
+            totalCycles: parseInt(data.duration, 10),
+            currentCycle: 1,
+          }
+        : {}),
       // Budget source: "NOT_BUDGETED" sentinel means no linked record, store justification text instead
-      ...(data.budgetSourceId && data.budgetSourceId !== "NOT_BUDGETED"
+      ...(!isReimbursement && data.budgetSourceId && data.budgetSourceId !== "NOT_BUDGETED"
         ? { budgetSourceId: data.budgetSourceId }
         : {}),
-      ...(data.budgetSourceId === "NOT_BUDGETED" && data.budgetJustification
+      ...(!isReimbursement && data.budgetSourceId === "NOT_BUDGETED" && data.budgetJustification
         ? { budgetJustification: data.budgetJustification.trim() }
         : {}),
     },
@@ -196,7 +239,19 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     },
   });
 
-  // Optional quotation / invoice attachment
+  // Expense receipt upload (reimbursements — submitted by requester)
+  if (isReimbursement) {
+    const expenseReceiptFile = formData.get("expenseReceipt");
+    if (expenseReceiptFile instanceof File && expenseReceiptFile.size > 0) {
+      const { url } = await uploadAttachment(expenseReceiptFile, request.id);
+      await db.paymentRequest.update({
+        where: { id: request.id },
+        data: { reimbursementReceipt: url },
+      });
+    }
+  }
+
+  // Optional quotation / invoice attachment (payment requests)
   const attachmentFile = formData.get("attachment");
   if (attachmentFile instanceof File && attachmentFile.size > 0) {
     const { url, fileName, fileSize } = await uploadAttachment(attachmentFile, request.id);
@@ -209,8 +264,8 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
 
   // FD self-request path: create card balance entry + notify Finance Team — non-blocking
   if (isFD && status === RequestStatus.PENDING_PAYMENT) {
-    // 1. Card balance deduction
-    if (data.creditCardId) {
+    // 1. Card balance deduction (payments only — skip for reimbursements)
+    if (!isReimbursement && data.creditCardId) {
       try {
         const card = await db.creditCard.findUnique({
           where: { id: data.creditCardId },
@@ -274,21 +329,22 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         if (assignee?.email) {
           await sendEmail(
             assignee.email,
-            "Payment request assigned to you for processing",
+            `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} assigned to you for processing`,
             fdApprovedToFinanceTeam(
               dbUser.name,
               data.description,
               amountStr,
               assignee.name ?? assignee.email,
               request.requestNumber,
-              requestUrl
+              requestUrl,
+              isReimbursement
             )
           );
         }
         await createNotification(
           data.financeTeamMemberId,
-          "Payment Request Assigned",
-          `You have been assigned to process payment for ${data.description} — ${amountStr}`,
+          isReimbursement ? "Reimbursement Request Assigned" : "Payment Request Assigned",
+          `You have been assigned to process ${isReimbursement ? 'reimbursement' : 'payment'} for ${data.description} — ${amountStr}`,
           request.id
         );
       } catch (notifError) {
@@ -303,6 +359,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     const requestUrl = `${appUrl}/requests/${request.id}`;
     const amountStr = `${data.currency} ${Number(data.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
 
+    const requestTypeLabel = isReimbursement ? "expense reimbursement" : "payment request";
     if (status === RequestStatus.LM_REVIEW && data.lineManagerId) {
       const lm = await db.user.findUnique({
         where: { id: data.lineManagerId },
@@ -311,14 +368,14 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
       if (lm?.email) {
         await sendEmail(
           lm.email,
-          "New payment request awaiting your review",
-          requestSubmittedToLM(dbUser.name, data.description, amountStr, request.requestNumber, requestUrl)
+          `New ${requestTypeLabel} awaiting your review`,
+          requestSubmittedToLM(dbUser.name, data.description, amountStr, request.requestNumber, requestUrl, isReimbursement)
         );
       }
       await createNotification(
         data.lineManagerId,
         "New Request Awaiting Approval",
-        `${dbUser.name} submitted a payment request for ${data.description} — ${amountStr}`,
+        `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} — ${amountStr}`,
         request.id
       );
     } else if (status === RequestStatus.EXEC_REVIEW && data.execId) {
@@ -329,14 +386,14 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
       if (exec?.email) {
         await sendEmail(
           exec.email,
-          "New payment request requires your executive approval",
-          execApprovalRequired(dbUser.name, data.description, amountStr, request.requestNumber, requestUrl)
+          `New ${requestTypeLabel} requires your executive approval`,
+          execApprovalRequired(dbUser.name, data.description, amountStr, request.requestNumber, requestUrl, isReimbursement)
         );
       }
       await createNotification(
         data.execId,
         "Executive Approval Required",
-        `${dbUser.name} submitted a payment request for ${data.description} — ${amountStr}`,
+        `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} — ${amountStr}`,
         request.id
       );
     } else if (status === RequestStatus.FD_REVIEW) {
@@ -348,14 +405,14 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
       if (fdEmails.length > 0) {
         await sendEmail(
           fdEmails,
-          "New payment request awaiting your review",
-          requestSubmittedToFD(dbUser.name, data.description, amountStr, request.requestNumber, requestUrl)
+          `New ${requestTypeLabel} awaiting your review`,
+          requestSubmittedToFD(dbUser.name, data.description, amountStr, request.requestNumber, requestUrl, isReimbursement)
         );
       }
       await createNotificationForMany(
         fds.map((u) => u.id),
-        "Finance Director Approval Required",
-        `${dbUser.name} submitted a payment request for ${data.description} — ${amountStr}`,
+        isReimbursement ? "Expense Reimbursement — Approval Required" : "Finance Director Approval Required",
+        `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} — ${amountStr}`,
         request.id
       );
     }
@@ -391,6 +448,16 @@ const updateSchema = z.object({
   }
 });
 
+const reimbursementUpdateSchema = z.object({
+  description: z.string().min(1, "Description is required"),
+  amount: z.string().min(1, "Amount is required").refine(
+    (v) => !isNaN(Number(v)) && Number(v) > 0,
+    "Must be a positive number"
+  ),
+  currency: z.string().min(1, "Currency is required"),
+  expenseDate: z.string().min(1, "Expense date is required"),
+});
+
 export type UpdateRequestResult =
   | { ok: true }
   | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
@@ -406,6 +473,7 @@ export async function updateRequest(
     where: { id: requestId },
     select: {
       requesterId: true,
+      requestType: true,
       status: true,
       changesRequestedByStage: true,
       requester: { select: { name: true } },
@@ -417,27 +485,7 @@ export async function updateRequest(
   if (request.status !== "LM_REVIEW" && request.status !== "CHANGES_REQUESTED")
     return { ok: false, error: "This request cannot be edited at its current stage." };
 
-  const parsed = updateSchema.safeParse({
-    description: formData.get("description"),
-    vendor: formData.get("vendor"),
-    amount: formData.get("amount"),
-    currency: formData.get("currency"),
-    billingCycle: formData.get("billingCycle"),
-    businessJustification: formData.get("businessJustification"),
-    neededByDate: formData.get("neededByDate"),
-    budgetSourceId: (formData.get("budgetSourceId") as string) ?? "",
-    budgetJustification: formData.get("budgetJustification") || undefined,
-  });
-
-  if (!parsed.success) {
-    return {
-      ok: false,
-      error: "Please fix the errors below.",
-      fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]>,
-    };
-  }
-
-  const data = parsed.data;
+  const isReimbursement = request.requestType === "REIMBURSEMENT";
   const isResubmit = request.status === "CHANGES_REQUESTED";
 
   // Determine new status for resubmit
@@ -450,36 +498,105 @@ export async function updateRequest(
     }
   }
 
-  await db.$transaction([
-    db.paymentRequest.update({
-      where: { id: requestId },
-      data: {
-        description: data.description,
-        vendor: data.vendor,
-        amount: new Prisma.Decimal(data.amount),
-        currency: data.currency,
-        billingCycle: data.billingCycle,
-        businessJustification: data.businessJustification,
-        neededByDate: new Date(data.neededByDate),
-        budgetSourceId: data.budgetSourceId !== "NOT_BUDGETED" ? data.budgetSourceId : null,
-        budgetJustification: data.budgetSourceId === "NOT_BUDGETED"
-          ? (data.budgetJustification?.trim() ?? null)
-          : null,
-        ...(isResubmit ? {
-          status: newStatus,
-          changesRequestedByStage: null,
-        } : {}),
-      },
-    }),
-    db.auditLog.create({
-      data: {
-        requestId,
-        actorId: session.user.id,
-        action: isResubmit ? "REQUEST_RESUBMITTED" : "REQUEST_UPDATED",
-        metadata: isResubmit ? { returnedToStage: newStatus } : {},
-      },
-    }),
-  ]);
+  if (isReimbursement) {
+    // ── Reimbursement edit path ───────────────────────────────────────────────
+    const parsed = reimbursementUpdateSchema.safeParse({
+      description: formData.get("description"),
+      amount: formData.get("amount"),
+      currency: formData.get("currency"),
+      expenseDate: formData.get("expenseDate"),
+    });
+
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: "Please fix the errors below.",
+        fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]>,
+      };
+    }
+
+    const data = parsed.data;
+    const expenseDateObj = new Date(data.expenseDate);
+
+    await db.$transaction([
+      db.paymentRequest.update({
+        where: { id: requestId },
+        data: {
+          description: data.description,
+          amount: new Prisma.Decimal(data.amount),
+          currency: data.currency,
+          expenseDate: expenseDateObj,
+          neededByDate: expenseDateObj, // keep in sync
+          ...(isResubmit ? {
+            status: newStatus,
+            changesRequestedByStage: null,
+          } : {}),
+        },
+      }),
+      db.auditLog.create({
+        data: {
+          requestId,
+          actorId: session.user.id,
+          action: isResubmit ? "REQUEST_RESUBMITTED" : "REQUEST_UPDATED",
+          metadata: isResubmit ? { returnedToStage: newStatus } : {},
+        },
+      }),
+    ]);
+  } else {
+    // ── Payment edit path ─────────────────────────────────────────────────────
+    const parsed = updateSchema.safeParse({
+      description: formData.get("description"),
+      vendor: formData.get("vendor"),
+      amount: formData.get("amount"),
+      currency: formData.get("currency"),
+      billingCycle: formData.get("billingCycle"),
+      businessJustification: formData.get("businessJustification"),
+      neededByDate: formData.get("neededByDate"),
+      budgetSourceId: (formData.get("budgetSourceId") as string) ?? "",
+      budgetJustification: formData.get("budgetJustification") || undefined,
+    });
+
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: "Please fix the errors below.",
+        fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]>,
+      };
+    }
+
+    const data = parsed.data;
+
+    await db.$transaction([
+      db.paymentRequest.update({
+        where: { id: requestId },
+        data: {
+          description: data.description,
+          vendor: data.vendor,
+          amount: new Prisma.Decimal(data.amount),
+          currency: data.currency,
+          billingCycle: data.billingCycle,
+          businessJustification: data.businessJustification,
+          neededByDate: new Date(data.neededByDate),
+          budgetSourceId: data.budgetSourceId !== "NOT_BUDGETED" ? data.budgetSourceId : null,
+          budgetJustification: data.budgetSourceId === "NOT_BUDGETED"
+            ? (data.budgetJustification?.trim() ?? null)
+            : null,
+          ...(isResubmit ? {
+            status: newStatus,
+            changesRequestedByStage: null,
+          } : {}),
+        },
+      }),
+      db.auditLog.create({
+        data: {
+          requestId,
+          actorId: session.user.id,
+          action: isResubmit ? "REQUEST_RESUBMITTED" : "REQUEST_UPDATED",
+          metadata: isResubmit ? { returnedToStage: newStatus } : {},
+        },
+      }),
+    ]);
+  }
 
   revalidatePath(`/requests/${requestId}`);
   revalidatePath("/requests");
@@ -504,14 +621,15 @@ export async function updateRequest(
       if (dbRequest) {
         const amountStr = `${dbRequest.currency} ${Number(dbRequest.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
 
+        const resubmitSubject = `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} resubmitted — your review required`;
         if (newStatus === RequestStatus.LM_REVIEW && dbRequest.requester.lineManagerId) {
           const lm = await db.user.findUnique({
             where: { id: dbRequest.requester.lineManagerId },
             select: { id: true, email: true },
           });
           if (lm?.email) {
-            await sendEmail(lm.email, "Payment request resubmitted — your review required",
-              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl));
+            await sendEmail(lm.email, resubmitSubject,
+              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl, isReimbursement));
           }
           if (lm?.id) {
             await createNotification(lm.id, "Request Resubmitted",
@@ -523,8 +641,8 @@ export async function updateRequest(
             select: { id: true, email: true },
           });
           if (exec?.email) {
-            await sendEmail(exec.email, "Payment request resubmitted — your review required",
-              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl));
+            await sendEmail(exec.email, resubmitSubject,
+              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl, isReimbursement));
           }
           if (exec?.id) {
             await createNotification(exec.id, "Request Resubmitted",
@@ -536,8 +654,8 @@ export async function updateRequest(
             select: { id: true, email: true },
           });
           if (fds.length > 0) {
-            await sendEmail(fds.map((u) => u.email), "Payment request resubmitted — your review required",
-              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl));
+            await sendEmail(fds.map((u) => u.email), resubmitSubject,
+              requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl, isReimbursement));
           }
           await createNotificationForMany(fds.map((u) => u.id), "Request Resubmitted",
             `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId);

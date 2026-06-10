@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { db } from "@/lib/db";
+import { revalidatePath } from "next/cache";
 
 export async function PATCH(
   _req: Request,
@@ -20,6 +21,8 @@ export async function PATCH(
   }
 
   await db.notification.update({ where: { id }, data: { read: true } });
+
+  revalidatePath("/notifications");
 
   return NextResponse.json({ ok: true });
 }

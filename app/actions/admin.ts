@@ -85,7 +85,7 @@ export async function updateUser(
       const loginUrl = `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/login`;
       await sendEmail(
         updatedUser.email,
-        "Your Payment Management System account has been activated",
+        "Your Payment Approvals account has been activated",
         accountActivated(
           updatedUser.name,
           updatedUser.email,

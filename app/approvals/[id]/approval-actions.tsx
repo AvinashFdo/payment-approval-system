@@ -37,6 +37,7 @@ interface Props {
   financeTeamMembers: FinanceTeamMember[];
   execUsers: ExecUser[];
   activeCards?: CardOption[];
+  isReimbursement?: boolean;
 }
 
 // ── Card Picker Modal ─────────────────────────────────────────────────────────
@@ -124,6 +125,7 @@ function CardPickerModal({
 export function ApprovalActions({
   requestId, stage, isFinanceDirector, isLineManager,
   financeTeamMembers, execUsers, activeCards = [],
+  isReimbursement = false,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -142,7 +144,7 @@ export function ApprovalActions({
       setError("Please assign a Finance Team member before approving.");
       return;
     }
-    if (isFinanceDirector && decision === "APPROVED" && !selectedCardId) {
+    if (isFinanceDirector && decision === "APPROVED" && !selectedCardId && !isReimbursement) {
       setError("Please select a payment card before approving.");
       return;
     }
@@ -224,51 +226,62 @@ export function ApprovalActions({
       {/* ── FD-only: payment card + finance team assignment ──────────────── */}
       {isFinanceDirector && (
         <>
-          {/* Payment Card */}
-          <div className="space-y-1.5">
-            <Label>
-              Payment Card <span className="text-red-500">*</span>
-            </Label>
-            {selectedCard ? (
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
-                <CreditCardDisplay
-                  last4={selectedCard.last4}
-                  cardHolder={selectedCard.cardHolder}
-                  expiryMonth={selectedCard.expiryMonth}
-                  expiryYear={selectedCard.expiryYear}
-                  colorScheme={selectedCard.colorScheme}
-                  currency={selectedCard.currency}
-                  isActive={selectedCard.isActive}
-                  remainingBalance={selectedCard.remainingBalance}
-                  totalAvailable={selectedCard.totalAvailable}
-                  totalSpent={selectedCard.totalSpent}
-                  compact
-                />
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setShowCardPicker(true)}
-                    className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
-                  >
-                    Change card →
-                  </button>
+          {/* Payment Card — hidden for reimbursements */}
+          {!isReimbursement && (
+            <div className="space-y-1.5">
+              <Label>
+                Payment Card <span className="text-red-500">*</span>
+              </Label>
+              {selectedCard ? (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+                  <CreditCardDisplay
+                    last4={selectedCard.last4}
+                    cardHolder={selectedCard.cardHolder}
+                    expiryMonth={selectedCard.expiryMonth}
+                    expiryYear={selectedCard.expiryYear}
+                    colorScheme={selectedCard.colorScheme}
+                    currency={selectedCard.currency}
+                    isActive={selectedCard.isActive}
+                    remainingBalance={selectedCard.remainingBalance}
+                    totalAvailable={selectedCard.totalAvailable}
+                    totalSpent={selectedCard.totalSpent}
+                    compact
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setShowCardPicker(true)}
+                      className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
+                    >
+                      Change card →
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowCardPicker(true)}
-                disabled={busy}
-                className="w-full flex items-center justify-between rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors disabled:opacity-50"
-              >
-                <span>Select Card →</span>
-                <svg className="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                    d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                </svg>
-              </button>
-            )}
-          </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowCardPicker(true)}
+                  disabled={busy}
+                  className="w-full flex items-center justify-between rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors disabled:opacity-50"
+                >
+                  <span>Select Card →</span>
+                  <svg className="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                      d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Reimbursement info note */}
+          {isFinanceDirector && isReimbursement && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
+              <p className="text-xs text-amber-700 font-medium">
+                Expense Reimbursement — no credit card required. Assign a Finance Team member to process the bank transfer.
+              </p>
+            </div>
+          )}
 
           {/* Finance Team Assignment */}
           <div className="space-y-1.5">

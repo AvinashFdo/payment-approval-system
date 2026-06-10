@@ -82,7 +82,7 @@ const ROLE_LABEL: Record<Role, string> = {
   FINANCE_DIRECTOR: "Finance Director",
   FINANCE_TEAM:     "Finance Team",
   ADMIN:            "Admin",
-  CHAIRMAN:         "Chairman",
+  CHAIRMAN:         "Managing Director",
   CEO:              "CEO",
   COO:              "COO",
 };
@@ -242,7 +242,7 @@ export function Sidebar({ user }: SidebarProps) {
             </svg>
           </div>
           {showLabels && (
-            <span className="ml-3 font-bold text-white text-sm tracking-wide whitespace-nowrap">PMS</span>
+            <span className="ml-3 font-bold text-white text-sm tracking-wide whitespace-nowrap">Payment Approvals</span>
           )}
         </div>
 

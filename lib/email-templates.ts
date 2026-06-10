@@ -1,3 +1,5 @@
+import { humanRole } from "@/lib/format";
+
 const BRAND_COLOR = "#4f46e5";
 
 function layout(body: string): string {
@@ -17,10 +19,10 @@ function layout(body: string): string {
                   <table cellpadding="0" cellspacing="0">
                     <tr>
                       <td style="background-color:#ffffff;padding:6px 10px;border-radius:6px;vertical-align:middle;">
-                        <span style="color:#4f46e5;font-weight:800;font-size:13px;font-family:Arial,sans-serif;letter-spacing:0.5px;">PMS</span>
+                        <span style="color:#4f46e5;font-weight:800;font-size:13px;font-family:Arial,sans-serif;letter-spacing:0.5px;">PA</span>
                       </td>
                       <td style="padding-left:12px;vertical-align:middle;">
-                        <span style="color:#ffffff;font-size:15px;font-weight:600;letter-spacing:0.3px;">Payment Management System</span>
+                        <span style="color:#ffffff;font-size:15px;font-weight:600;letter-spacing:0.3px;">Payment Approvals</span>
                       </td>
                     </tr>
                   </table>
@@ -35,7 +37,7 @@ function layout(body: string): string {
         <tr>
           <td style="background:#f8fafc;padding:16px 32px;border-top:1px solid #e2e8f0;">
             <p style="margin:0;font-size:12px;color:#94a3b8;text-align:center;">
-              This is an automated notification from Payment Management System.<br>
+              This is an automated notification from Payment Approvals.<br>
               NEXT Education Group &amp; NEXT Campus
             </p>
           </td>
@@ -81,11 +83,13 @@ export function requestSubmittedToLM(
   description: string,
   amount: string,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
+  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
   return layout(`
-    ${heading("New Payment Request — Your Approval Required")}
-    ${para(`<strong>${requesterName}</strong> has submitted a payment request that requires your approval.`)}
+    ${heading(`New ${label} — Your Approval Required`)}
+    ${para(`<strong>${requesterName}</strong> has submitted an expense ${isReimbursement ? "reimbursement" : "payment request"} that requires your approval.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -100,11 +104,13 @@ export function requestSubmittedToFD(
   description: string,
   amount: string,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
+  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
   return layout(`
-    ${heading("New Payment Request — Finance Director Approval Required")}
-    ${para(`<strong>${requesterName}</strong> has submitted a payment request (Line Manager stage bypassed — requester is a Line Manager).`)}
+    ${heading(`New ${label} — Finance Director Approval Required`)}
+    ${para(`<strong>${requesterName}</strong> has submitted an expense ${isReimbursement ? "reimbursement" : "payment request"} (Line Manager stage bypassed — requester is a Line Manager).`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -119,11 +125,13 @@ export function lmRejectedToRequester(
   lmName: string,
   comment: string | null,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
+  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
   return layout(`
-    ${heading("Your Payment Request Was Rejected")}
-    ${para(`Your payment request has been rejected by your Line Manager, <strong>${lmName}</strong>.`)}
+    ${heading(`Your ${label} Was Rejected`)}
+    ${para(`Your ${isReimbursement ? "expense reimbursement" : "payment request"} has been rejected by your Line Manager, <strong>${lmName}</strong>.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -140,18 +148,21 @@ export function fdApprovedToFinanceTeam(
   amount: string,
   assigneeName: string,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
+  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
+  const ctaLabel = isReimbursement ? "Process Reimbursement →" : "Process Payment →";
   return layout(`
-    ${heading("Payment Request Assigned to You")}
-    ${para(`A payment request from <strong>${requesterName}</strong> has been approved by the Finance Director and assigned to you for processing.`)}
+    ${heading(`${label} Assigned to You`)}
+    ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been approved by the Finance Director and assigned to you for processing.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
       ["Assigned to", assigneeName],
     ])}
-    ${ctaButton("Process Payment →", requestUrl)}
+    ${ctaButton(ctaLabel, requestUrl)}
   `);
 }
 
@@ -160,11 +171,13 @@ export function fdRejectedToRequester(
   fdName: string,
   comment: string | null,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
+  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
   return layout(`
-    ${heading("Your Payment Request Was Rejected")}
-    ${para(`Your payment request has been rejected by the Finance Director, <strong>${fdName}</strong>.`)}
+    ${heading(`Your ${label} Was Rejected`)}
+    ${para(`Your ${isReimbursement ? "expense reimbursement" : "payment request"} has been rejected by the Finance Director, <strong>${fdName}</strong>.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -180,23 +193,31 @@ export function paymentCompletedToRequester(
   amount: string,
   receiptUrl: string,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
-  const fullReceiptUrl = receiptUrl.startsWith("http")
+  const fullReceiptUrl = receiptUrl && (receiptUrl.startsWith("http")
     ? receiptUrl
-    : `${process.env.NEXT_PUBLIC_APP_URL ?? ""}${receiptUrl}`;
+    : `${process.env.NEXT_PUBLIC_APP_URL ?? ""}${receiptUrl}`);
+
+  const receiptLink = fullReceiptUrl
+    ? `<p style="margin:0 0 16px;font-size:14px;color:#475569;">
+        <a href="${fullReceiptUrl}" style="color:${BRAND_COLOR};font-weight:500;">Download Receipt →</a>
+      </p>`
+    : "";
 
   return layout(`
-    ${heading("Your Payment Has Been Processed")}
-    ${para("Great news — your payment request has been processed and marked as complete.")}
+    ${heading(isReimbursement ? "Your Expense Has Been Reimbursed" : "Your Payment Has Been Processed")}
+    ${para(isReimbursement
+      ? "Great news — your expense reimbursement has been processed and the funds have been transferred."
+      : "Great news — your payment request has been processed and marked as complete."
+    )}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
     ])}
-    <p style="margin:0 0 16px;font-size:14px;color:#475569;">
-      <a href="${fullReceiptUrl}" style="color:${BRAND_COLOR};font-weight:500;">Download Receipt →</a>
-    </p>
+    ${receiptLink}
     ${ctaButton("View Request →", requestUrl)}
   `);
 }
@@ -207,11 +228,12 @@ export function paymentCompletedToFD(
   amount: string,
   financeTeamName: string,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
   return layout(`
-    ${heading("Payment Completed")}
-    ${para(`A payment request from <strong>${requesterName}</strong> has been completed by <strong>${financeTeamName}</strong>.`)}
+    ${heading(isReimbursement ? "Reimbursement Processed" : "Payment Completed")}
+    ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been ${isReimbursement ? "processed" : "completed"} by <strong>${financeTeamName}</strong>.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -227,11 +249,13 @@ export function execApprovalRequired(
   description: string,
   amount: string,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
+  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
   return layout(`
-    ${heading("Payment Request — Your Executive Approval Required")}
-    ${para(`A payment request from <strong>${requesterName}</strong> has been approved by the Line Manager and is now awaiting your executive sign-off.`)}
+    ${heading(`${label} — Your Executive Approval Required`)}
+    ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been approved by the Line Manager and is now awaiting your executive sign-off.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -247,11 +271,13 @@ export function execApprovedToFD(
   description: string,
   amount: string,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
+  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
   return layout(`
-    ${heading("Payment Request Approved by Executive — Your Review Required")}
-    ${para(`A payment request from <strong>${requesterName}</strong> has been approved by <strong>${execName}</strong> and is now awaiting your review.`)}
+    ${heading(`${label} Approved by Executive — Your Review Required`)}
+    ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been approved by <strong>${execName}</strong> and is now awaiting your review.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -267,11 +293,13 @@ export function execRejectedToRequester(
   execName: string,
   comment: string | null,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
+  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
   return layout(`
-    ${heading("Your Payment Request Was Rejected")}
-    ${para(`Your payment request has been rejected by <strong>${execName}</strong>.`)}
+    ${heading(`Your ${label} Was Rejected`)}
+    ${para(`Your ${isReimbursement ? "expense reimbursement" : "payment request"} has been rejected by <strong>${execName}</strong>.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -288,10 +316,10 @@ export function accountActivated(
   loginUrl: string,
   role: string
 ): string {
-  const roleLabel = role.replace(/_/g, " ");
+  const roleLabel = humanRole(role);
   return layout(`
     ${heading("Your Account Has Been Activated")}
-    ${para("Your Payment Management System account has been activated. You can now sign in and start using the system.")}
+    ${para("Your Payment Approvals account has been activated. You can now sign in and start using the system.")}
     ${detailBox([
       ["Name",  userName],
       ["Email", userEmail],
@@ -308,12 +336,14 @@ export function changesRequestedToRequester(
   approverRole: string,
   reason: string,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
-  const roleLabel = approverRole.replace(/_/g, " ");
+  const roleLabel = humanRole(approverRole);
+  const label = isReimbursement ? "expense reimbursement" : "payment request";
   return layout(`
-    ${heading("Changes Requested on Your Payment Request")}
-    ${para(`<strong>${approverName}</strong> (${roleLabel}) has reviewed your payment request and is requesting changes before it can proceed.`)}
+    ${heading(`Changes Requested on Your ${isReimbursement ? "Expense Reimbursement" : "Payment Request"}`)}
+    ${para(`<strong>${approverName}</strong> (${roleLabel}) has reviewed your ${label} and is requesting changes before it can proceed.`)}
     ${detailBox([
       ["Request ID",    requestNumber],
       ["Description",   description],
@@ -330,11 +360,13 @@ export function requestResubmittedToApprover(
   description: string,
   amount: string,
   requestNumber: string,
-  requestUrl: string
+  requestUrl: string,
+  isReimbursement?: boolean
 ): string {
+  const label = isReimbursement ? "expense reimbursement" : "payment request";
   return layout(`
-    ${heading("Payment Request Resubmitted — Your Review Required")}
-    ${para(`<strong>${requesterName}</strong> has updated and resubmitted their payment request following your change request. It is now ready for your review.`)}
+    ${heading(`${isReimbursement ? "Expense Reimbursement" : "Payment Request"} Resubmitted — Your Review Required`)}
+    ${para(`<strong>${requesterName}</strong> has updated and resubmitted their ${label} following your change request. It is now ready for your review.`)}
     ${detailBox([
       ["Request ID",   requestNumber],
       ["Description",  description],
@@ -359,5 +391,32 @@ export function newUserPendingToAdmin(
     ])}
     ${para("Please review and activate this account in the User Management panel.")}
     ${ctaButton("Activate User →", activationUrl)}
+  `);
+}
+
+export function recurringCycleReminderEmail(
+  financeTeamName: string,
+  requesterName: string,
+  description: string,
+  amountStr: string,
+  cycleNumber: number,
+  totalCycles: number,
+  billingCycle: string,
+  requestNumber: string,
+  requestUrl: string
+): string {
+  return layout(`
+    ${heading(`Recurring Payment Due — Cycle ${cycleNumber} of ${totalCycles}`)}
+    ${para(`This is a reminder that cycle ${cycleNumber} of ${totalCycles} is due for the recurring payment below.`)}
+    ${detailBox([
+      ["Request", requestNumber],
+      ["Requester", requesterName],
+      ["Description", description],
+      ["Amount per cycle", amountStr],
+      ["Frequency", billingCycle],
+      ["Current cycle", `${cycleNumber} of ${totalCycles}`],
+    ])}
+    ${para(`Please process this payment and upload the receipt to advance to cycle ${cycleNumber + 1}.`)}
+    ${ctaButton("Process Payment →", requestUrl)}
   `);
 }

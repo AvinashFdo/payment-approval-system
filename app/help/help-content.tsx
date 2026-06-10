@@ -14,7 +14,7 @@ const ROLE_LABEL: Record<Role, string> = {
   FINANCE_DIRECTOR: "Finance Director",
   FINANCE_TEAM:     "Finance Team",
   ADMIN:            "Admin",
-  CHAIRMAN:         "Chairman",
+  CHAIRMAN:         "Managing Director",
   CEO:              "CEO",
   COO:              "COO",
 };
@@ -54,7 +54,7 @@ function ApprovalFlow() {
   const stages = [
     { label: "You",            sub: "Requester",     color: "bg-slate-100 border-slate-300 text-slate-700" },
     { label: "Line Manager",   sub: "Reviews & approves", color: "bg-amber-50 border-amber-300 text-amber-800" },
-    { label: "Executive",      sub: "CEO / COO / Chairman", color: "bg-orange-50 border-orange-300 text-orange-800" },
+    { label: "Executive",      sub: "CEO / COO / Managing Director", color: "bg-orange-50 border-orange-300 text-orange-800" },
     { label: "Finance Director", sub: "Final approval", color: "bg-purple-50 border-purple-300 text-purple-800" },
     { label: "Finance Team",   sub: "Processes payment", color: "bg-blue-50 border-blue-300 text-blue-800" },
     { label: "Completed",      sub: "Payment done",   color: "bg-green-50 border-green-300 text-green-800" },
@@ -88,7 +88,7 @@ function StatusReferenceList() {
   ];
   const descriptions: Record<string, string> = {
     LM_REVIEW:         "Your Line Manager needs to review and approve your request.",
-    EXEC_REVIEW:       "An Executive (CEO, COO, or Chairman) is reviewing your request.",
+    EXEC_REVIEW:       "An Executive (CEO, COO, or Managing Director) is reviewing your request.",
     FD_REVIEW:         "The Finance Director is reviewing your request.",
     PENDING_PAYMENT:   "Approved -the Finance Team is processing your payment.",
     COMPLETED:         "Payment has been made. No further action needed.",
@@ -168,8 +168,8 @@ function BudgetSourcesContent() {
 function EmployeeGettingStarted() {
   return (
     <TabBody>
-      <SectionHeader>What is the Payment Management System?</SectionHeader>
-      <p>The Payment Management System (PMS) is an internal tool for submitting and tracking organisational payment requests. All credit card payments made on behalf of the organisation are processed through this system to ensure proper authorisation and an audit trail.</p>
+      <SectionHeader>What is Payment Approvals?</SectionHeader>
+      <p>Payment Approvals is an internal tool for submitting and tracking organisational payment requests. All credit card payments made on behalf of the organisation are processed through this system to ensure proper authorisation and an audit trail.</p>
 
       <SectionHeader>Your Account and Profile</SectionHeader>
       <p>You log in with your Microsoft 365 account. Your profile (name, department, company, and Line Manager) is set by the Admin team. If any of your profile details are incorrect, contact the IT Executive.</p>
@@ -213,6 +213,44 @@ function EmployeeSubmitRequest() {
 
       <SectionHeader>What Happens After You Submit</SectionHeader>
       <p>Your request moves to <StatusPill status="LM_REVIEW" /> and your Line Manager is notified by email. You will receive email and in-app notifications at each stage of the approval process.</p>
+    </TabBody>
+  );
+}
+
+function RequestTypesContent() {
+  return (
+    <TabBody>
+      <SectionHeader>Two Types of Request</SectionHeader>
+      <p>When creating a new request, you first select which type applies to your situation:</p>
+      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+          <p className="font-semibold text-indigo-800 text-sm mb-1">💳 Payment Request</p>
+          <p className="text-xs text-indigo-700 leading-relaxed">For future payments the organisation needs to make -software subscriptions, vendor invoices, supplier payments, etc. The Finance Team pays the vendor directly using the credit card.</p>
+        </div>
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <p className="font-semibold text-amber-800 text-sm mb-1">🧾 Expense Reimbursement</p>
+          <p className="text-xs text-amber-700 leading-relaxed">For expenses you have already paid out of your own pocket and need to be reimbursed. You upload your receipt at submission time so approvers can verify the amount.</p>
+        </div>
+      </div>
+
+      <SectionHeader>When to Use Each Type</SectionHeader>
+      <ul className="space-y-2 pl-1">
+        <li><strong>Payment Request</strong> — Use this when you want the Finance Team to make a payment to a vendor on behalf of the organisation. The payment has not yet been made.</li>
+        <li><strong>Expense Reimbursement</strong> — Use this when you have already paid for something yourself (e.g. a taxi, office supplies, a business lunch) and need to be paid back. You must upload the receipt at the time of submission.</li>
+      </ul>
+
+      <SectionHeader>Fields for Expense Reimbursements</SectionHeader>
+      <p>Reimbursement requests have a simplified form compared to payment requests:</p>
+      <ul className="space-y-1.5 pl-1">
+        <li><strong>Expense Description</strong> — What you paid for (e.g. &quot;Taxi to client meeting&quot;).</li>
+        <li><strong>Expense Date</strong> — The date you incurred the expense (when you paid).</li>
+        <li><strong>Amount &amp; Currency</strong> — The exact amount you paid.</li>
+        <li><strong>Receipt</strong> — Upload the receipt or bank statement showing the payment. This is required and will be visible to all approvers.</li>
+      </ul>
+      <InfoBox>Reimbursement requests do not require a Vendor, Business Justification, or Budget Source. The credit card is not charged — Finance processes the reimbursement as a bank transfer to you.</InfoBox>
+
+      <SectionHeader>Approval Process</SectionHeader>
+      <p>Both request types go through the same approval chain (LM → Executive → Finance Director → Finance Team). The difference is at the final step: instead of uploading a vendor receipt, Finance confirms that the bank transfer to you has been made.</p>
     </TabBody>
   );
 }
@@ -301,8 +339,8 @@ function LMReviewRequests() {
       <SectionHeader>How to Approve -Selecting the Executive</SectionHeader>
       <p>When approving, you <strong>must</strong> select exactly one Executive to forward the request to:</p>
       <ul className="list-disc list-inside space-y-1 pl-1">
-        <li><strong>NEXT Education Group</strong> requests → choose <em>CEO</em> or <em>Chairman</em></li>
-        <li><strong>NEXT Campus</strong> requests → choose <em>COO</em> or <em>Chairman</em></li>
+        <li><strong>NEXT Education Group</strong> requests → choose <em>CEO</em> or <em>Managing Director</em></li>
+        <li><strong>NEXT Campus</strong> requests → choose <em>COO</em> or <em>Managing Director</em></li>
       </ul>
       <p className="mt-2">After selecting the executive, click <strong>Approve</strong>. The request moves to <StatusPill status="EXEC_REVIEW" /> and the chosen Executive is notified.</p>
 
@@ -472,7 +510,7 @@ function AdminUserManagement() {
         <li><strong>Set Company</strong> -NEXT Education Group or NEXT Campus. This must be set manually -it is never auto-detected from the email domain.</li>
         <li><strong>Set Role</strong> -Choose the appropriate role (see Understanding Roles tab). Default is Employee.</li>
         <li><strong>Set Department</strong> -Select from the department list.</li>
-        <li><strong>Set Line Manager</strong> -Required for Employees and Line Managers. Global roles (FD, Chairman) do not need a Line Manager.</li>
+        <li><strong>Set Line Manager</strong> -Required for Employees and Line Managers. Global roles (FD, Managing Director) do not need a Line Manager.</li>
         <li><strong>Set Status to Active</strong> -The user can now log in and use the system.</li>
       </ol>
       <InfoBox>Do not set a user Active before completing all fields. An Employee without a Line Manager will not be able to have their requests approved.</InfoBox>
@@ -494,7 +532,7 @@ function AdminRoles() {
     { role: "Finance Team",     access: "Process payments, upload receipts, manage credit cards and budget sources" },
     { role: "CEO",              access: "Approve/reject at the Executive stage for NEXT Education Group requests" },
     { role: "COO",              access: "Approve/reject at the Executive stage for NEXT Campus requests" },
-    { role: "Chairman",         access: "Approve/reject at the Executive stage for both companies" },
+    { role: "Managing Director", access: "Approve/reject at the Executive stage for both companies" },
     { role: "Admin",            access: "User management and system administration -goes through normal LM approval for their own requests" },
   ];
   return (
@@ -535,7 +573,7 @@ function AdminCompany() {
         <li><strong>NEXT Campus (Colombo)</strong> -Sri Lanka based. Staff typically have <code>@next.lk</code> emails but not always.</li>
       </ul>
       <SectionHeader>Global Roles -No Company Needed</SectionHeader>
-      <p>Chairman and Finance Director have global access across both companies. You do not need to set a company for these roles.</p>
+      <p>Managing Director and Finance Director have global access across both companies. You do not need to set a company for these roles.</p>
     </TabBody>
   );
 }
@@ -661,6 +699,7 @@ export function HelpContent({ user }: HelpContentProps) {
   const employeeTabs = (
     <>
       <TabsContent value="getting-started"><EmployeeGettingStarted /></TabsContent>
+      <TabsContent value="request-types"><RequestTypesContent /></TabsContent>
       <TabsContent value="submit"><EmployeeSubmitRequest /></TabsContent>
       <TabsContent value="track"><EmployeeTrackRequests /></TabsContent>
       <TabsContent value="changes"><EmployeeChangesRequested /></TabsContent>
@@ -671,6 +710,7 @@ export function HelpContent({ user }: HelpContentProps) {
   const employeeTriggers = (
     <>
       <TabsTrigger value="getting-started">Getting Started</TabsTrigger>
+      <TabsTrigger value="request-types">Request Types</TabsTrigger>
       <TabsTrigger value="submit">Submitting a Request</TabsTrigger>
       <TabsTrigger value="track">Tracking Requests</TabsTrigger>
       <TabsTrigger value="changes">Changes Requested</TabsTrigger>

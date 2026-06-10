@@ -26,6 +26,9 @@ export async function getPaymentForProcessing(id: string, userId: string) {
       assignedFinanceMember: { select: { id: true, name: true } },
       creditCard: true,
       receipt: true,
+      recurringCycles: {
+        orderBy: { cycleNumber: "asc" },
+      },
     },
   });
 

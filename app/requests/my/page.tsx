@@ -74,6 +74,7 @@ export default async function MyRequestsPage({ searchParams }: Props) {
               <tr className="border-b border-gray-100 bg-gray-50">
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">ID</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Description</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Cycle</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Vendor</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide">Amount</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</th>
@@ -84,7 +85,7 @@ export default async function MyRequestsPage({ searchParams }: Props) {
             <tbody className="divide-y divide-gray-100">
               {requests.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-16 text-center">
+                  <td colSpan={8} className="px-4 py-16 text-center">
                     <div className="flex flex-col items-center gap-3">
                       <p className="text-gray-400 text-sm">
                         {search ? `No requests matching "${search}".` : "You haven't made any requests yet."}
@@ -100,13 +101,33 @@ export default async function MyRequestsPage({ searchParams }: Props) {
               ) : (
                 requests.map((req) => (
                   <tr key={req.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
-                    <td className="px-4 py-3 font-medium text-gray-900 max-w-[180px] truncate">{req.description}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</p>
+                      {req.requestType === "REIMBURSEMENT" && (
+                        <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 mt-0.5">
+                          Reimbursement
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 max-w-[200px]">
+                      <p className="font-medium text-gray-900 truncate">{req.description}</p>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {req.totalCycles && req.totalCycles > 1 ? (
+                        <span className="inline-flex items-center rounded-full bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-600">
+                          {req.billingCycle} · {req.currentCycle ?? 1}/{req.totalCycles}
+                        </span>
+                      ) : (
+                        <span className="text-gray-300">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-gray-600 max-w-[130px] truncate">{req.vendor}</td>
                     <td className="px-4 py-3 text-right font-medium text-gray-900 tabular-nums">
                       {formatCurrency(Number(req.amount), req.currency)}
                     </td>
-                    <td className="px-4 py-3"><StatusBadge status={req.status} /></td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={req.status} totalCycles={req.totalCycles} currentCycle={req.currentCycle} />
+                    </td>
                     <td className="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{formatDate(req.createdAt)}</td>
                     <td className="px-4 py-3 text-right">
                       <Link href={`/requests/${req.id}`} className="text-indigo-600 hover:text-indigo-800 text-xs font-medium">

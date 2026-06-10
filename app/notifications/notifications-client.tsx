@@ -138,6 +138,7 @@ export function NotificationsClient({
         prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
       );
       setUnreadCount((c) => Math.max(0, c - 1));
+      router.refresh();
     }
     if (n.requestId) router.push(`/requests/${n.requestId}`);
   }

@@ -62,8 +62,19 @@ export const STATUS_COLOR: Record<RequestStatus, string> = {
 
 // ── Role labels ───────────────────────────────────────────────────────────────
 
+const ROLE_DISPLAY: Record<string, string> = {
+  EMPLOYEE:         "Employee",
+  LINE_MANAGER:     "Line Manager",
+  FINANCE_DIRECTOR: "Finance Director",
+  FINANCE_TEAM:     "Finance Team",
+  ADMIN:            "Admin",
+  CHAIRMAN:         "Managing Director",
+  CEO:              "CEO",
+  COO:              "COO",
+};
+
 export function humanRole(role: string): string {
-  return role.replace(/_/g, " ");
+  return ROLE_DISPLAY[role] ?? role.replace(/_/g, " ");
 }
 
 // ── Company labels ────────────────────────────────────────────────────────────
@@ -82,4 +93,61 @@ export function humanCompany(company: string | null | undefined): string {
 
 export function shortId(id: string): string {
   return id.slice(-8).toUpperCase();
+}
+
+// ── Recurring in-progress badge ──────────────────────────────────────────────
+// Returns override badge props when a recurring request is mid-way through its
+// cycles (PENDING_PAYMENT with currentCycle > 1).  Returns null for everything
+// else so callers can fall back to the normal StatusBadge.
+
+export function getRecurringProgressBadge(
+  status: RequestStatus,
+  totalCycles: number | null | undefined,
+  currentCycle: number | null | undefined
+): { label: string; colorClass: string } | null {
+  if (
+    status === "PENDING_PAYMENT" &&
+    totalCycles != null && totalCycles > 1 &&
+    currentCycle != null && currentCycle > 1
+  ) {
+    return {
+      label: `Cycle ${currentCycle - 1} Complete`,
+      colorClass: "bg-green-100 text-green-700",
+    };
+  }
+  return null;
+}
+
+// ── KPI card font sizing ───────────────────────────────────────────────────────
+// Returns a Tailwind text + font-weight class pair that shrinks for long values
+// so they don't overflow their KPI card container.
+
+export function kpiFontClass(value: string): string {
+  if (value.length <= 8)  return "text-2xl font-bold";
+  if (value.length <= 13) return "text-xl font-bold";
+  return "text-lg font-bold";
+}
+
+// ── Recurring cycle due date ──────────────────────────────────────────────────
+// Calculates the due date for a specific cycle number based on the original
+// neededByDate and the billing frequency.
+
+export function getCycleDueDate(
+  originalDate: Date | string,
+  frequency: string,
+  cycleNumber: number
+): Date {
+  const date = new Date(originalDate);
+  switch (frequency.toLowerCase()) {
+    case "monthly":
+      date.setMonth(date.getMonth() + (cycleNumber - 1));
+      break;
+    case "quarterly":
+      date.setMonth(date.getMonth() + (cycleNumber - 1) * 3);
+      break;
+    case "annual":
+      date.setFullYear(date.getFullYear() + (cycleNumber - 1));
+      break;
+  }
+  return date;
 }

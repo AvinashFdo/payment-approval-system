@@ -46,10 +46,12 @@ export default async function ApprovalDetailPage({ params }: Props) {
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
 
+  const isReimbursement = request.requestType === "REIMBURSEMENT";
+
   const [financeTeamMembers, execUsers, rawActiveCards] = await Promise.all([
     isFinanceDirector ? getFinanceTeamMembers() : Promise.resolve([]),
     isLineManager ? getExecUsers(request.requester.company) : Promise.resolve([]),
-    isFinanceDirector
+    isFinanceDirector && request.requestType !== "REIMBURSEMENT"
       ? db.creditCard.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } })
       : Promise.resolve([]),
   ]);
@@ -73,6 +75,25 @@ export default async function ApprovalDetailPage({ params }: Props) {
     })
   );
 
+  const requestInfoFields = isReimbursement
+    ? [
+        { label: "Expense Description", value: request.description },
+        { label: "Amount",              value: formatCurrency(Number(request.amount), request.currency) },
+        { label: "Currency",            value: request.currency },
+        { label: "Department",          value: request.department },
+        { label: "Company",             value: humanCompany(request.company) },
+      ]
+    : [
+        { label: "Payment Description", value: request.description },
+        { label: "Payee / Vendor",       value: request.vendor },
+        { label: "Amount",               value: formatCurrency(Number(request.amount), request.currency) },
+        { label: "Payment Frequency",    value: request.billingCycle },
+        { label: "Currency",             value: request.currency },
+        { label: "Department",           value: request.department },
+        { label: "Company",              value: humanCompany(request.company) },
+        { label: "Needed By",            value: formatDate(request.neededByDate) },
+      ];
+
   return (
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -89,6 +110,11 @@ export default async function ApprovalDetailPage({ params }: Props) {
                   Review Request {request.requestNumber || `#${shortId(request.id)}`}
                 </h1>
                 <StatusBadge status={request.status} />
+                {request.requestType === "REIMBURSEMENT" && (
+                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                    Expense Reimbursement
+                  </span>
+                )}
               </div>
               <p className="text-sm text-gray-500 mt-0.5">
                 Submitted by <span className="font-medium">{request.requester.name}</span>{" "}
@@ -106,22 +132,22 @@ export default async function ApprovalDetailPage({ params }: Props) {
               <CardHeader><CardTitle>Request Information</CardTitle></CardHeader>
               <CardContent>
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
-                  {[
-                    { label: "Payment Description",     value: request.description },
-                    { label: "Payee / Vendor",          value: request.vendor },
-                    { label: "Amount",                  value: formatCurrency(Number(request.amount), request.currency) },
-                    { label: "Payment Frequency",        value: request.billingCycle },
-                    { label: "Currency",                 value: request.currency },
-                    { label: "Department",               value: request.department },
-                    { label: "Company",                  value: humanCompany(request.company) },
-                    { label: "Needed By",                value: formatDate(request.neededByDate) },
-                  ].map(({ label, value }) => (
+                  {requestInfoFields.map(({ label, value }) => (
                     <div key={label}>
                       <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">{label}</dt>
                       <dd className="text-gray-900 font-medium">{value}</dd>
                     </div>
                   ))}
                 </dl>
+
+                {/* Expense Date (reimbursements only) */}
+                {request.requestType === "REIMBURSEMENT" && request.expenseDate && (
+                  <div className="mt-4 pt-4 border-t border-gray-100">
+                    <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Expense Date</dt>
+                    <dd className="text-gray-900 font-medium text-sm">{formatDate(request.expenseDate)}</dd>
+                  </div>
+                )}
+
                 <div className="mt-5 pt-5 border-t border-gray-100">
                   <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">
                     Business Justification
@@ -131,8 +157,8 @@ export default async function ApprovalDetailPage({ params }: Props) {
                   </dd>
                 </div>
 
-                {/* Budget Source */}
-                {(request.budgetSource || request.budgetJustification) && (
+                {/* Budget Source — hidden for reimbursements */}
+                {request.requestType !== "REIMBURSEMENT" && (request.budgetSource || request.budgetJustification) && (
                   <div className="mt-5 pt-5 border-t border-gray-100 space-y-2">
                     <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide">
                       Budget Source
@@ -157,6 +183,29 @@ export default async function ApprovalDetailPage({ params }: Props) {
                 )}
               </CardContent>
             </Card>
+
+            {/* Expense Receipt (submitted by requester) */}
+            {request.reimbursementReceipt && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-amber-700">
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Expense Receipt (submitted by requester)
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <a href={request.reimbursementReceipt} target="_blank" rel="noopener noreferrer"
+                    className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 hover:bg-amber-100 transition-colors">
+                    <svg className="h-5 w-5 shrink-0 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                    </svg>
+                    <span className="font-medium">View Expense Receipt</span>
+                  </a>
+                </CardContent>
+              </Card>
+            )}
 
             {/* Attachments */}
             {(request.attachments?.length ?? 0) > 0 && (
@@ -265,6 +314,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
                       name: m.name ?? m.email,
                     }))}
                     activeCards={activeCards}
+                    isReimbursement={isReimbursement}
                   />
                 </CardContent>
               </Card>

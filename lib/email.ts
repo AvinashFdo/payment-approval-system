@@ -29,7 +29,7 @@ export async function sendEmail(
       subject,
       body: { contentType: "HTML", content: html },
       from: {
-        emailAddress: { address: from, name: "PMS - Payment Management" },
+        emailAddress: { address: from, name: "Payment Approvals" },
       },
       toRecipients: recipients.map((address) => ({
         emailAddress: { address },

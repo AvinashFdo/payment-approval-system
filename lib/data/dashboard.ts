@@ -73,7 +73,8 @@ export async function getDashboardKpis(
     execReviewCount,
     fdReviewCount,
     pendingPaymentCount,
-    completedGroups,
+    oneTimeCompletedGroups,
+    completedCycles,
     periodCreated,
     prevPeriodCreated,
     prevPeriodExec,
@@ -82,23 +83,53 @@ export async function getDashboardKpis(
     db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW",     createdAt: dateFilter } }),
     db.paymentRequest.count({ where: { ...co, status: "FD_REVIEW",       createdAt: dateFilter } }),
     db.paymentRequest.count({ where: { ...co, status: "PENDING_PAYMENT", createdAt: dateFilter } }),
+    // One-time (non-recurring) completed requests only
     db.paymentRequest.groupBy({
       by: ["currency"],
-      where: { ...co, status: "COMPLETED", updatedAt: dateFilter },
+      where: {
+        ...co,
+        status: "COMPLETED",
+        updatedAt: dateFilter,
+        OR: [{ totalCycles: null }, { totalCycles: { lte: 1 } }],
+      },
       _sum: { amount: true },
       _count: { _all: true },
+    }),
+    // Each completed recurring cycle counts as one payment
+    db.recurringCycle.findMany({
+      where: {
+        status: "COMPLETED",
+        completedAt: dateFilter,
+        request: { ...co },
+      },
+      select: {
+        request: { select: { amount: true, currency: true } },
+      },
     }),
     db.paymentRequest.count({ where: { ...co, createdAt: dateFilter } }),
     db.paymentRequest.count({ where: { ...co, createdAt: prevFilter } }),
     db.paymentRequest.count({ where: { ...co, status: "EXEC_REVIEW", createdAt: prevFilter } }),
   ]);
 
-  const byCurrency = completedGroups
-    .map((g) => ({
-      currency: g.currency,
-      total:    Number(g._sum.amount ?? 0),
-      count:    g._count._all,
-    }))
+  // Merge one-time completions + recurring cycle completions by currency
+  const currencyMap = new Map<string, { total: number; count: number }>();
+  for (const g of oneTimeCompletedGroups) {
+    currencyMap.set(g.currency, {
+      total: Number(g._sum.amount ?? 0),
+      count: g._count._all,
+    });
+  }
+  for (const cycle of completedCycles) {
+    const { currency, amount } = cycle.request;
+    const prev = currencyMap.get(currency) ?? { total: 0, count: 0 };
+    currencyMap.set(currency, {
+      total: prev.total + Number(amount),
+      count: prev.count + 1,
+    });
+  }
+
+  const byCurrency = Array.from(currencyMap.entries())
+    .map(([currency, { total, count }]) => ({ currency, total, count }))
     .sort((a, b) => a.currency.localeCompare(b.currency));
 
   const completedCount = byCurrency.reduce((sum, g) => sum + g.count, 0);
@@ -233,12 +264,15 @@ export async function getRecentRequests(
       select: {
         id: true,
         requestNumber: true,
+        requestType: true,
         description: true,
         vendor: true,
         amount: true,
         currency: true,
         status: true,
         budgetStatus: true,
+        totalCycles: true,
+        currentCycle: true,
         createdAt: true,
         requester:             { select: { name: true, company: true } },
         assignedFinanceMember: { select: { name: true } },

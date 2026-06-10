@@ -28,23 +28,50 @@ export default async function EditRequestPage({ params }: Props) {
 
   if (request.requesterId !== user.id || (!isLMReview && !isChangesRequested)) notFound();
 
-  const budgetSources = await db.budgetSource.findMany({
-    where: { isActive: true },
-    orderBy: { name: "asc" },
-    select: { id: true, name: true },
-  });
+  const isReimbursement = request.requestType === "REIMBURSEMENT";
 
-  // Derive the pre-selected budget source value for the form
-  const defaultBudgetSourceId =
-    request.budgetSourceId
-      ? request.budgetSourceId
-      : request.budgetJustification
-      ? "NOT_BUDGETED"
-      : "";
+  // Budget sources only needed for payment requests
+  const budgetSources = isReimbursement
+    ? []
+    : await db.budgetSource.findMany({
+        where: { isActive: true },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true },
+      });
+
+  // Derive the pre-selected budget source value for payment requests
+  const defaultBudgetSourceId = isReimbursement
+    ? undefined
+    : request.budgetSourceId
+    ? request.budgetSourceId
+    : request.budgetJustification
+    ? "NOT_BUDGETED"
+    : "";
 
   const stageLabel = isChangesRequested && request.changesRequestedByStage
     ? (STAGE_LABEL[request.changesRequestedByStage] ?? "the previous review stage")
     : null;
+
+  const defaultValues = isReimbursement
+    ? {
+        description: request.description,
+        amount:      String(request.amount),
+        currency:    request.currency,
+        expenseDate: request.expenseDate
+          ? new Date(request.expenseDate).toISOString().split("T")[0]
+          : new Date(request.neededByDate).toISOString().split("T")[0],
+      }
+    : {
+        description:           request.description,
+        vendor:                request.vendor ?? "",
+        amount:                String(request.amount),
+        currency:              request.currency,
+        billingCycle:          request.billingCycle,
+        businessJustification: request.businessJustification,
+        neededByDate:          new Date(request.neededByDate).toISOString().split("T")[0],
+        budgetSourceId:        defaultBudgetSourceId ?? "",
+        budgetJustification:   request.budgetJustification ?? "",
+      };
 
   return (
     <AppShell user={user}>
@@ -54,7 +81,9 @@ export default async function EditRequestPage({ params }: Props) {
             ← Back to Request {request.requestNumber || `#${shortId(id)}`}
           </Link>
           <h1 className="mt-3 text-2xl font-bold text-gray-900">
-            {isChangesRequested ? "Edit & Resubmit Request" : "Edit Request"}
+            {isChangesRequested
+              ? `Edit & Resubmit ${isReimbursement ? "Reimbursement" : "Request"}`
+              : `Edit ${isReimbursement ? "Reimbursement" : "Request"}`}
           </h1>
           {isChangesRequested ? (
             <p className="text-sm text-gray-500 mt-0.5">
@@ -64,7 +93,9 @@ export default async function EditRequestPage({ params }: Props) {
             </p>
           ) : (
             <p className="text-sm text-gray-500 mt-0.5">
-              Changes are only allowed while the request is awaiting Line Manager review.
+              {isReimbursement
+                ? "Changes are only allowed while the request is awaiting Line Manager review."
+                : "Changes are only allowed while the request is awaiting Line Manager review."}
             </p>
           )}
         </div>
@@ -72,18 +103,9 @@ export default async function EditRequestPage({ params }: Props) {
         <EditRequestForm
           requestId={id}
           isResubmit={isChangesRequested}
+          isReimbursement={isReimbursement}
           budgetSources={budgetSources}
-          defaultValues={{
-            description:           request.description,
-            vendor:                request.vendor,
-            amount:                String(request.amount),
-            currency:              request.currency,
-            billingCycle:          request.billingCycle,
-            businessJustification: request.businessJustification,
-            neededByDate:          new Date(request.neededByDate).toISOString().split("T")[0],
-            budgetSourceId:        defaultBudgetSourceId,
-            budgetJustification:   request.budgetJustification ?? "",
-          }}
+          defaultValues={defaultValues}
         />
       </main>
     </AppShell>

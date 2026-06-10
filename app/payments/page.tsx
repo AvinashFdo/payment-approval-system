@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 import { getAssignedPayments, getCompletedPayments } from "@/lib/data/payments";
-import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
+import { formatCurrency, formatDate, shortId, humanCompany, getCycleDueDate } from "@/lib/format";
 
 function daysUntilDue(date: Date): number {
   const diff = new Date(date).getTime() - Date.now();
@@ -33,13 +33,14 @@ export default async function PaymentsPage() {
 
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[700px]">
+            <table className="w-full text-sm min-w-[760px]">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50">
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">ID</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Requester</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Company</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Description</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Cycle</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Payee</th>
                   <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide">Amount</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Due Date</th>
@@ -50,7 +51,7 @@ export default async function PaymentsPage() {
               <tbody className="divide-y divide-gray-100">
                 {payments.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-16 text-center">
+                    <td colSpan={10} className="px-4 py-16 text-center">
                       <div className="flex flex-col items-center gap-2">
                         <div className="h-10 w-10 rounded-full bg-green-50 flex items-center justify-center">
                           <svg className="h-5 w-5 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -63,7 +64,13 @@ export default async function PaymentsPage() {
                   </tr>
                 ) : (
                   payments.map((req) => {
-                    const days = daysUntilDue(req.neededByDate);
+                    const isRecurring = req.totalCycles != null && req.totalCycles > 1;
+                    const currentCycle = req.currentCycle ?? 1;
+                    // Use cycle-specific due date for recurring requests
+                    const effectiveDueDate = isRecurring
+                      ? getCycleDueDate(req.neededByDate, req.billingCycle, currentCycle)
+                      : new Date(req.neededByDate);
+                    const days = daysUntilDue(effectiveDueDate);
                     const overdue = days < 0;
                     const dueSoon = days >= 0 && days <= 3;
                     return (
@@ -71,13 +78,22 @@ export default async function PaymentsPage() {
                         <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
                         <td className="px-4 py-3 text-gray-800 font-medium">{req.requester.name}</td>
                         <td className="px-4 py-3 text-xs text-gray-600">{humanCompany(req.requester.company)}</td>
-                        <td className="px-4 py-3 max-w-[140px] truncate text-gray-900">{req.description}</td>
+                        <td className="px-4 py-3 max-w-[150px] truncate text-gray-900">{req.description}</td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {isRecurring ? (
+                            <span className="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                              {currentCycle} of {req.totalCycles}
+                            </span>
+                          ) : (
+                            <span className="text-gray-400 text-xs">—</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-xs text-gray-600 max-w-[110px] truncate">{req.vendor}</td>
                         <td className="px-4 py-3 text-right font-medium text-gray-900 tabular-nums">
                           {formatCurrency(Number(req.amount), req.currency)}
                         </td>
                         <td className="px-4 py-3 text-xs text-gray-600 whitespace-nowrap">
-                          {formatDate(req.neededByDate)}
+                          {formatDate(effectiveDueDate)}
                         </td>
                         <td className="px-4 py-3">
                           <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${

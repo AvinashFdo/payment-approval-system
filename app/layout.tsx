@@ -5,7 +5,7 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Payment Management System",
+  title: "Payment Approvals",
   description: "NEXT Education Group & NEXT Campus — Payment Request Portal",
 };
 

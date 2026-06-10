@@ -12,7 +12,7 @@ import {
   getPeriodRange,
 } from "@/lib/data/dashboard";
 import { getDepartments } from "@/lib/data/departments";
-import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
+import { formatCurrency, formatDate, shortId, humanCompany, kpiFontClass } from "@/lib/format";
 import type { Company, RequestStatus } from "@prisma/client";
 
 interface Props {
@@ -78,24 +78,18 @@ interface KpiCardProps {
   value?:    string;
   valueNode?: React.ReactNode;
   sub?:      string;
-  change:    number | null;
   accent:    string;
 }
 
-function KpiCard({ label, value, valueNode, sub, change, accent }: KpiCardProps) {
+function KpiCard({ label, value, valueNode, sub, accent }: KpiCardProps) {
   return (
     <div className={`bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 ${accent}`}>
       <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
       {valueNode
         ? <div className="mt-2">{valueNode}</div>
-        : <p className="mt-2 text-3xl font-bold text-gray-900">{value}</p>
+        : <p className={`mt-2 ${kpiFontClass(value ?? "")} text-gray-900`}>{value}</p>
       }
       {sub && <p className="mt-0.5 text-xs text-gray-400">{sub}</p>}
-      {change !== null && (
-        <p className={`mt-2 text-xs font-medium ${change >= 0 ? "text-green-600" : "text-red-600"}`}>
-          {change >= 0 ? "▲" : "▼"} {Math.abs(change)}% vs prev. period
-        </p>
-      )}
     </div>
   );
 }
@@ -184,28 +178,24 @@ export default async function DashboardPage({ searchParams }: Props) {
             label="Awaiting LM Approval"
             value={String(kpis.newRequests.value)}
             sub="Requests at Line Manager stage"
-            change={kpis.newRequests.change}
             accent="border-t-amber-500"
           />
           <KpiCard
             label="Awaiting Exec Approval"
             value={String(kpis.awaitingExecApproval.value)}
             sub="Requests at Executive stage"
-            change={kpis.awaitingExecApproval.change}
             accent="border-t-orange-500"
           />
           <KpiCard
             label="Awaiting FD Approval"
             value={String(kpis.pendingApproval.value)}
             sub="Requests ready for your review"
-            change={kpis.pendingApproval.change}
             accent="border-t-purple-500"
           />
           <KpiCard
             label="Pending Payment"
             value={String(kpis.pendingPayment.value)}
             sub="Assigned to Finance Team"
-            change={kpis.pendingPayment.change}
             accent="border-t-blue-500"
           />
           <KpiCard
@@ -223,12 +213,13 @@ export default async function DashboardPage({ searchParams }: Props) {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     }).format(total);
+                    const displayStr = `${currency} ${formatted}`;
                     return (
                       <p
                         key={currency}
-                        className={`font-bold text-gray-900 ${isMulti ? "text-lg" : "text-3xl"}`}
+                        className={`text-gray-900 ${isMulti ? "text-base font-bold" : kpiFontClass(displayStr)}`}
                       >
-                        {currency} {formatted}
+                        {displayStr}
                       </p>
                     );
                   })}
@@ -236,7 +227,6 @@ export default async function DashboardPage({ searchParams }: Props) {
               );
             })()}
             sub={`${kpis.completedThisPeriod.count} request${kpis.completedThisPeriod.count !== 1 ? "s" : ""}`}
-            change={kpis.completedThisPeriod.change}
             accent="border-t-green-500"
           />
         </div>
@@ -286,7 +276,14 @@ export default async function DashboardPage({ searchParams }: Props) {
               ) : (
                 recentRequests.map((req) => (
                   <tr key={req.id} className="hover:bg-indigo-50/30 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</p>
+                      {req.requestType === "REIMBURSEMENT" && (
+                        <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 mt-0.5">
+                          Reimbursement
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-xs">
                       <div className="font-medium text-gray-800">{req.requester.name}</div>
                       <div className="text-gray-400">{humanCompany(req.requester.company)}</div>
@@ -298,7 +295,7 @@ export default async function DashboardPage({ searchParams }: Props) {
                       {formatCurrency(Number(req.amount), req.currency)}
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={req.status} />
+                      <StatusBadge status={req.status} totalCycles={req.totalCycles} currentCycle={req.currentCycle} />
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-600">
                       {req.assignedFinanceMember?.name ?? <span className="text-gray-300">—</span>}
