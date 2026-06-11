@@ -20,8 +20,8 @@ interface CardData {
   id: string;
   last4: string;
   cardHolder: string;
-  expiryMonth: number;
-  expiryYear: number;
+  expiryMonth: number | null;
+  expiryYear: number | null;
   colorScheme: string;
   currency: string;
   bankName: string | null;
@@ -281,15 +281,17 @@ function AddCardModal({ onClose }: { onClose: () => void }) {
             <Input name="cardHolder" disabled={isPending} />
           </Field>
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Expiry Month">
+            <Field label="Expiry Month (optional)">
               <Select name="expiryMonth" disabled={isPending}>
+                <option value="">—</option>
                 {MONTHS.map((m) => (
                   <option key={m.value} value={m.value}>{m.label}</option>
                 ))}
               </Select>
             </Field>
-            <Field label="Expiry Year (YY)">
+            <Field label="Expiry Year (optional)">
               <Select name="expiryYear" disabled={isPending}>
+                <option value="">—</option>
                 {YEARS.map((y) => (
                   <option key={y} value={y % 100}>{String(y % 100).padStart(2, "0")}</option>
                 ))}
@@ -377,8 +379,8 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
                 <CreditCardDisplay
                   last4={card.last4}
                   cardHolder={card.cardHolder}
-                  expiryMonth={card.expiryMonth}
-                  expiryYear={card.expiryYear}
+                  expiryMonth={card.expiryMonth ?? undefined}
+                  expiryYear={card.expiryYear ?? undefined}
                   colorScheme={card.colorScheme}
                   currency={card.currency}
                   bankName={card.bankName ?? undefined}

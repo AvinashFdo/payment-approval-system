@@ -233,8 +233,8 @@ model CreditCard {
   id            String             @id @default(cuid())
   last4         String
   cardHolder    String
-  expiryMonth   Int
-  expiryYear    Int
+  expiryMonth   Int?
+  expiryYear    Int?
   colorScheme   String
   bankName      String?
   currency      String             @default("USD") // e.g. "USD", "LKR", "AED"

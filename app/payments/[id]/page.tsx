@@ -140,8 +140,8 @@ export default async function PaymentDetailPage({ params }: Props) {
                 <CreditCardDisplay
                   last4={request.creditCard.last4}
                   cardHolder={request.creditCard.cardHolder}
-                  expiryMonth={request.creditCard.expiryMonth}
-                  expiryYear={request.creditCard.expiryYear}
+                  expiryMonth={request.creditCard.expiryMonth ?? undefined}
+                  expiryYear={request.creditCard.expiryYear ?? undefined}
                   colorScheme={request.creditCard.colorScheme}
                   isActive={request.creditCard.isActive}
                   remainingBalance={cardBalance?.remainingBalance}

@@ -24,8 +24,8 @@ async function requireFinanceRole() {
 const addCardSchema = z.object({
   last4: z.string().regex(/^\d{4}$/, "Must be exactly 4 digits"),
   cardHolder: z.string().min(1, "Required"),
-  expiryMonth: z.coerce.number().int().min(1).max(12),
-  expiryYear: z.coerce.number().int().min(new Date().getFullYear() % 100),
+  expiryMonth: z.coerce.number().int().min(1).max(12).optional(),
+  expiryYear: z.coerce.number().int().optional(),
   currency: z.enum(["USD", "LKR", "AED"]).default("USD"),
   bankName: z.string().optional(),
 });
@@ -38,8 +38,8 @@ export async function addCard(formData: FormData): Promise<CardResult> {
     const parsed = addCardSchema.safeParse({
       last4: formData.get("last4"),
       cardHolder: formData.get("cardHolder"),
-      expiryMonth: formData.get("expiryMonth"),
-      expiryYear: formData.get("expiryYear"),
+      expiryMonth: formData.get("expiryMonth") || undefined,
+      expiryYear: formData.get("expiryYear") || undefined,
       currency: formData.get("currency") || "USD",
       bankName: formData.get("bankName") || undefined,
     });
@@ -52,8 +52,8 @@ export async function addCard(formData: FormData): Promise<CardResult> {
       data: {
         last4: parsed.data.last4,
         cardHolder: parsed.data.cardHolder,
-        expiryMonth: parsed.data.expiryMonth,
-        expiryYear: parsed.data.expiryYear,
+        expiryMonth: parsed.data.expiryMonth ?? null,
+        expiryYear: parsed.data.expiryYear ?? null,
         currency: parsed.data.currency,
         bankName: parsed.data.bankName?.trim() || null,
         colorScheme,

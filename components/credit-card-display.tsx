@@ -5,8 +5,8 @@ import { parseColorScheme } from "@/lib/card-colors";
 interface CreditCardDisplayProps {
   last4: string;
   cardHolder: string;
-  expiryMonth: number;
-  expiryYear: number;
+  expiryMonth?: number;
+  expiryYear?: number;
   colorScheme: string;
   isActive: boolean;
   /** Currency code for the card (e.g. "USD", "LKR", "AED"). Defaults to "USD". */
@@ -36,8 +36,9 @@ export function CreditCardDisplay({
   compact = false,
 }: CreditCardDisplayProps) {
   const colors = parseColorScheme(colorScheme);
-  const mm = String(expiryMonth).padStart(2, "0");
-  const yy = String(expiryYear).padStart(2, "0");
+  const showExpiry = expiryMonth != null && expiryYear != null;
+  const mm = showExpiry ? String(expiryMonth).padStart(2, "0") : "";
+  const yy = showExpiry ? String(expiryYear).padStart(2, "0") : "";
 
   const cardW = compact ? 280 : 380;
   const cardH = compact ? 176 : 240;
@@ -171,20 +172,22 @@ export function CreditCardDisplay({
               {cardHolder}
             </p>
           </div>
-          <div className="text-right">
-            <p
-              className="text-white/60 uppercase"
-              style={{ fontSize: compact ? 7 : 9, letterSpacing: "0.08em", marginBottom: 2 }}
-            >
-              VALID THRU
-            </p>
-            <p
-              className="text-white font-semibold font-mono"
-              style={{ fontSize: compact ? 12 : 15, textShadow: "0 1px 2px rgba(0,0,0,0.3)" }}
-            >
-              {mm}/{yy}
-            </p>
-          </div>
+          {showExpiry && (
+            <div className="text-right">
+              <p
+                className="text-white/60 uppercase"
+                style={{ fontSize: compact ? 7 : 9, letterSpacing: "0.08em", marginBottom: 2 }}
+              >
+                VALID THRU
+              </p>
+              <p
+                className="text-white font-semibold font-mono"
+                style={{ fontSize: compact ? 12 : 15, textShadow: "0 1px 2px rgba(0,0,0,0.3)" }}
+              >
+                {mm}/{yy}
+              </p>
+            </div>
+          )}
         </div>
       </div>
 

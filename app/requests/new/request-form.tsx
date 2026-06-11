@@ -95,8 +95,8 @@ interface CardOption {
   id: string;
   last4: string;
   cardHolder: string;
-  expiryMonth: number;
-  expiryYear: number;
+  expiryMonth?: number | null;
+  expiryYear?: number | null;
   colorScheme: string;
   currency: string;
   isActive: boolean;
@@ -222,8 +222,8 @@ function CardPickerModal({
                   <CreditCardDisplay
                     last4={card.last4}
                     cardHolder={card.cardHolder}
-                    expiryMonth={card.expiryMonth}
-                    expiryYear={card.expiryYear}
+                    expiryMonth={card.expiryMonth ?? undefined}
+                    expiryYear={card.expiryYear ?? undefined}
                     colorScheme={card.colorScheme}
                     currency={card.currency}
                     isActive={card.isActive}
@@ -539,8 +539,8 @@ export function RequestForm({
                         <CreditCardDisplay
                           last4={selectedCard.last4}
                           cardHolder={selectedCard.cardHolder}
-                          expiryMonth={selectedCard.expiryMonth}
-                          expiryYear={selectedCard.expiryYear}
+                          expiryMonth={selectedCard.expiryMonth ?? undefined}
+                          expiryYear={selectedCard.expiryYear ?? undefined}
                           colorScheme={selectedCard.colorScheme}
                           currency={selectedCard.currency}
                           isActive={selectedCard.isActive}

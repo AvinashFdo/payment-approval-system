@@ -19,8 +19,8 @@ interface CardOption {
   id: string;
   last4: string;
   cardHolder: string;
-  expiryMonth: number;
-  expiryYear: number;
+  expiryMonth?: number;
+  expiryYear?: number;
   colorScheme: string;
   currency: string;
   bankName?: string;
