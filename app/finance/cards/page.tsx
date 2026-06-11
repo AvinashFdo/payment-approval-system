@@ -38,6 +38,7 @@ export default async function CardsPage() {
         expiryYear: card.expiryYear,
         colorScheme: card.colorScheme,
         currency: card.currency,
+        bankName: card.bankName,
         isActive: card.isActive,
         remainingBalance: balance.remainingBalance,
         totalAvailable: balance.totalLimit,

@@ -27,6 +27,7 @@ const addCardSchema = z.object({
   expiryMonth: z.coerce.number().int().min(1).max(12),
   expiryYear: z.coerce.number().int().min(new Date().getFullYear() % 100),
   currency: z.enum(["USD", "LKR", "AED"]).default("USD"),
+  bankName: z.string().optional(),
 });
 
 export type CardResult = { ok: true } | { ok: false; error: string };
@@ -40,6 +41,7 @@ export async function addCard(formData: FormData): Promise<CardResult> {
       expiryMonth: formData.get("expiryMonth"),
       expiryYear: formData.get("expiryYear"),
       currency: formData.get("currency") || "USD",
+      bankName: formData.get("bankName") || undefined,
     });
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
@@ -53,6 +55,7 @@ export async function addCard(formData: FormData): Promise<CardResult> {
         expiryMonth: parsed.data.expiryMonth,
         expiryYear: parsed.data.expiryYear,
         currency: parsed.data.currency,
+        bankName: parsed.data.bankName?.trim() || null,
         colorScheme,
       },
     });

@@ -97,6 +97,7 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
             expiryYear: card.expiryYear,
             colorScheme: card.colorScheme,
             currency: card.currency,
+            bankName: card.bankName ?? undefined,
             isActive: card.isActive,
           }}
           entries={entries}

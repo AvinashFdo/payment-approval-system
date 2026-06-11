@@ -53,6 +53,7 @@ interface CardStatementProps {
     expiryYear: number;
     colorScheme: string;
     currency: string;
+    bankName?: string;
     isActive: boolean;
   };
   entries: BalanceEntry[];
@@ -409,6 +410,7 @@ export function CardStatement({
           colorScheme={card.colorScheme}
           isActive={card.isActive}
           currency={card.currency}
+          bankName={card.bankName}
         />
         {/* KPI cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1 min-w-0">

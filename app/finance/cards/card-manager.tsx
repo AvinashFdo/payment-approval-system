@@ -24,6 +24,7 @@ interface CardData {
   expiryYear: number;
   colorScheme: string;
   currency: string;
+  bankName: string | null;
   isActive: boolean;
   remainingBalance: number;
   totalAvailable: number;
@@ -270,11 +271,14 @@ function AddCardModal({ onClose }: { onClose: () => void }) {
           <p className="text-sm text-gray-500 mt-0.5">Register a corporate credit card for payment tracking.</p>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
+          <Field label="Bank Name (optional)">
+            <Input name="bankName" disabled={isPending} autoFocus />
+          </Field>
           <Field label="Last 4 Digits">
-            <Input name="last4" maxLength={4} pattern="\d{4}" placeholder="1234" disabled={isPending} autoFocus />
+            <Input name="last4" maxLength={4} pattern="\d{4}" disabled={isPending} />
           </Field>
           <Field label="Cardholder Name">
-            <Input name="cardHolder" placeholder="e.g. Corporate Card" disabled={isPending} />
+            <Input name="cardHolder" disabled={isPending} />
           </Field>
           <div className="grid grid-cols-2 gap-4">
             <Field label="Expiry Month">
@@ -377,6 +381,7 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
                   expiryYear={card.expiryYear}
                   colorScheme={card.colorScheme}
                   currency={card.currency}
+                  bankName={card.bankName ?? undefined}
                   isActive={card.isActive}
                   remainingBalance={card.remainingBalance}
                   totalAvailable={card.totalAvailable}

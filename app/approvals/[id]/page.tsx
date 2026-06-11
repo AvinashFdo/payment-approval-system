@@ -67,6 +67,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
         expiryYear: card.expiryYear,
         colorScheme: card.colorScheme,
         currency: card.currency,
+        bankName: card.bankName ?? undefined,
         isActive: card.isActive,
         remainingBalance: bal.remainingBalance,
         totalAvailable: bal.totalLimit,

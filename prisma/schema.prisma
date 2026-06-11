@@ -236,6 +236,7 @@ model CreditCard {
   expiryMonth   Int
   expiryYear    Int
   colorScheme   String
+  bankName      String?
   currency      String             @default("USD") // e.g. "USD", "LKR", "AED"
   isActive      Boolean            @default(true)
   createdAt     DateTime           @default(now())

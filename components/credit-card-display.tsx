@@ -11,6 +11,8 @@ interface CreditCardDisplayProps {
   isActive: boolean;
   /** Currency code for the card (e.g. "USD", "LKR", "AED"). Defaults to "USD". */
   currency?: string;
+  /** Issuing bank name displayed top-left of the card */
+  bankName?: string;
   /** Optional balance info shown below the card */
   remainingBalance?: number;
   totalAvailable?: number;
@@ -27,6 +29,7 @@ export function CreditCardDisplay({
   colorScheme,
   isActive,
   currency = "USD",
+  bankName,
   remainingBalance,
   totalAvailable,
   totalSpent,
@@ -113,6 +116,22 @@ export function CreditCardDisplay({
             {isActive ? "Active" : "Inactive"}
           </span>
         </div>
+
+        {/* Bank name — just above card number */}
+        {bankName && (
+          <div
+            className="absolute text-white font-bold uppercase"
+            style={{
+              bottom: compact ? 68 : 96,
+              left: compact ? 16 : 24,
+              fontSize: compact ? 8 : 10,
+              letterSpacing: "0.1em",
+              textShadow: "0 1px 2px rgba(0,0,0,0.3)",
+            }}
+          >
+            {bankName}
+          </div>
+        )}
 
         {/* Card number */}
         <div
