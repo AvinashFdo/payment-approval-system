@@ -16,16 +16,7 @@ function layout(body: string): string {
             <table cellpadding="0" cellspacing="0">
               <tr>
                 <td style="vertical-align:middle;">
-                  <table cellpadding="0" cellspacing="0">
-                    <tr>
-                      <td style="background-color:#ffffff;padding:6px 10px;border-radius:6px;vertical-align:middle;">
-                        <span style="color:#4f46e5;font-weight:800;font-size:13px;font-family:Arial,sans-serif;letter-spacing:0.5px;">PA</span>
-                      </td>
-                      <td style="padding-left:12px;vertical-align:middle;">
-                        <span style="color:#ffffff;font-size:15px;font-weight:600;letter-spacing:0.3px;">Payment Approvals</span>
-                      </td>
-                    </tr>
-                  </table>
+                  <span style="color:#ffffff;font-size:15px;font-weight:600;letter-spacing:0.3px;">Payment Approvals</span>
                 </td>
               </tr>
             </table>
