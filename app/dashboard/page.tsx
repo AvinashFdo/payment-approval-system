@@ -89,7 +89,7 @@ function KpiCard({ label, value, valueNode, sub, accent }: KpiCardProps) {
         ? <div className="mt-2">{valueNode}</div>
         : <p className={`mt-2 ${kpiFontClass(value ?? "")} text-gray-900`}>{value}</p>
       }
-      {sub && <p className="mt-0.5 text-xs text-gray-400">{sub}</p>}
+      {sub && <p className="mt-0.5 text-xs text-gray-400 truncate">{sub}</p>}
     </div>
   );
 }
@@ -173,7 +173,7 @@ export default async function DashboardPage({ searchParams }: Props) {
         </div>
 
         {/* KPI cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 items-start">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           <KpiCard
             label="Awaiting LM Approval"
             value={String(kpis.newRequests.value)}
@@ -189,7 +189,7 @@ export default async function DashboardPage({ searchParams }: Props) {
           <KpiCard
             label="Awaiting FD Approval"
             value={String(kpis.pendingApproval.value)}
-            sub="Requests ready for your review"
+            sub="Requests at Finance Director stage"
             accent="border-t-purple-500"
           />
           <KpiCard
