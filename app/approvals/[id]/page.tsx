@@ -321,6 +321,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
                 <CardContent>
                   <ApprovalActions
                     requestId={request.id}
+                    requesterId={request.requesterId}
                     stage={stage}
                     isFinanceDirector={isFinanceDirector}
                     isLineManager={isLineManager}

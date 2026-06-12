@@ -5,7 +5,6 @@ export async function getAssignedPayments(userId: string) {
     where: {
       assignedFinanceMemberId: userId,
       status: "PENDING_PAYMENT",
-      requesterId: { not: userId },
     },
     include: {
       requester: { select: { name: true, company: true } },
