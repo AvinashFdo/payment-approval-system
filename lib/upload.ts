@@ -1,5 +1,4 @@
 import { writeFile, mkdir } from "fs/promises";
-import { existsSync } from "fs";
 import { join } from "path";
 
 export interface UploadResult {
@@ -13,6 +12,10 @@ export interface UploadResult {
 //       R2_SECRET_ACCESS_KEY / R2_BUCKET_NAME / R2_PUBLIC_URL are configured
 //       in .env.local. Install @aws-sdk/client-s3 (already done) and swap
 //       isR2Configured() to return true after setting those env vars.
+//
+// Production note: In production (Amplify Lambda), only /tmp/ is writable.
+// Files are served via /api/uploads/[...path] which reads from /tmp/uploads/.
+// Files are ephemeral — lost between Lambda invocations. Migrate to S3/R2.
 
 function isR2Configured(): boolean {
   return !!(
@@ -24,8 +27,21 @@ function isR2Configured(): boolean {
   );
 }
 
+function getUploadsDir(): string {
+  if (process.env.NODE_ENV === "production") {
+    return "/tmp/uploads";
+  }
+  return join(process.cwd(), "public", "uploads");
+}
+
+function getUploadUrl(fileName: string): string {
+  if (process.env.NODE_ENV === "production") {
+    return `/api/uploads/${fileName}`;
+  }
+  return `/uploads/${fileName}`;
+}
+
 async function uploadToR2(file: File, key: string): Promise<UploadResult> {
-  // Dynamic import so the module loads only when R2 is configured.
   const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
 
   const client = new S3Client({
@@ -54,14 +70,18 @@ async function uploadToR2(file: File, key: string): Promise<UploadResult> {
 }
 
 async function saveLocally(file: File, key: string): Promise<UploadResult> {
-  const uploadsDir = join(process.cwd(), "public", "uploads");
-  if (!existsSync(uploadsDir)) {
+  const uploadsDir = getUploadsDir();
+
+  try {
     await mkdir(uploadsDir, { recursive: true });
+  } catch {
+    // Directory may already exist or be read-only — proceed and let writeFile surface real errors
   }
+
   const fileName = key.replace(/\//g, "-");
   const buffer = Buffer.from(await file.arrayBuffer());
   await writeFile(join(uploadsDir, fileName), buffer);
-  return { url: `/uploads/${fileName}`, fileName: file.name, fileSize: file.size };
+  return { url: getUploadUrl(fileName), fileName: file.name, fileSize: file.size };
 }
 
 export async function uploadReceipt(file: File, requestId: string): Promise<UploadResult> {
