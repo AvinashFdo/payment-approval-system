@@ -1,10 +1,11 @@
 import { readFile } from "fs/promises";
 import { join, extname } from "path";
 import { NextResponse } from "next/server";
+import { getS3SignedUrl } from "@/lib/s3-upload";
 
-// Serves uploaded files from /tmp/uploads/ in production (Amplify Lambda).
-// Files are ephemeral — lost between Lambda invocations.
-// In development, files are served statically from /public/uploads/ instead.
+// Serves uploaded files.
+// S3 configured → reconstruct the S3 key, generate a signed URL, redirect.
+// Not configured  → read from local filesystem (dev: public/uploads, prod: /tmp/uploads).
 
 const MIME: Record<string, string> = {
   ".pdf":  "application/pdf",
@@ -20,13 +21,33 @@ const MIME: Record<string, string> = {
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
 
+function isS3Configured(): boolean {
+  return !!(
+    process.env.S3_ACCESS_KEY_ID &&
+    process.env.S3_SECRET_ACCESS_KEY &&
+    process.env.S3_BUCKET_NAME
+  );
+}
+
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path } = await params;
-  const fileName = path.join("-");
 
+  if (isS3Configured()) {
+    // path segments form the S3 key: ['receipts', 'reqId', 'timestamp-file.pdf']
+    const key = path.join("/");
+    try {
+      const signedUrl = await getS3SignedUrl(key);
+      return NextResponse.redirect(signedUrl);
+    } catch {
+      return new NextResponse("Not found", { status: 404 });
+    }
+  }
+
+  // Local filesystem fallback (development or S3 not yet configured)
+  const fileName = path.join("-");
   const filePath =
     process.env.NODE_ENV === "production"
       ? join("/tmp/uploads", fileName)

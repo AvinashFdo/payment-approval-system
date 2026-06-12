@@ -1,5 +1,6 @@
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
+import { uploadToS3 } from "./s3-upload";
 
 export interface UploadResult {
   url: string;
@@ -7,101 +8,62 @@ export interface UploadResult {
   fileSize: number;
 }
 
-// ── Local fallback ─────────────────────────────────────────────────────────────
-// TODO: Replace with R2 upload once R2_ACCOUNT_ID / R2_ACCESS_KEY_ID /
-//       R2_SECRET_ACCESS_KEY / R2_BUCKET_NAME / R2_PUBLIC_URL are configured
-//       in .env.local. Install @aws-sdk/client-s3 (already done) and swap
-//       isR2Configured() to return true after setting those env vars.
+// File storage strategy:
+//   S3 configured (S3_ACCESS_KEY_ID set) → upload to S3, store key, serve via signed URL
+//   Not configured → save to local filesystem (dev: public/uploads, prod: /tmp/uploads)
 //
-// Production note: In production (Amplify Lambda), only /tmp/ is writable.
-// Files are served via /api/uploads/[...path] which reads from /tmp/uploads/.
-// Files are ephemeral — lost between Lambda invocations. Migrate to S3/R2.
+// All stored URLs go through /api/uploads/[...path], which redirects to a signed URL
+// (S3) or reads from disk (local). This means no call sites need to change.
 
-function isR2Configured(): boolean {
+function isS3Configured(): boolean {
   return !!(
-    process.env.R2_ACCOUNT_ID &&
-    process.env.R2_ACCESS_KEY_ID &&
-    process.env.R2_SECRET_ACCESS_KEY &&
-    process.env.R2_BUCKET_NAME &&
-    process.env.R2_PUBLIC_URL
+    process.env.S3_ACCESS_KEY_ID &&
+    process.env.S3_SECRET_ACCESS_KEY &&
+    process.env.S3_BUCKET_NAME
   );
 }
 
 function getUploadsDir(): string {
-  if (process.env.NODE_ENV === "production") {
-    return "/tmp/uploads";
-  }
-  return join(process.cwd(), "public", "uploads");
+  return process.env.NODE_ENV === "production"
+    ? "/tmp/uploads"
+    : join(process.cwd(), "public", "uploads");
 }
 
-function getUploadUrl(fileName: string): string {
-  if (process.env.NODE_ENV === "production") {
-    return `/api/uploads/${fileName}`;
-  }
-  return `/uploads/${fileName}`;
-}
-
-async function uploadToR2(file: File, key: string): Promise<UploadResult> {
-  const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
-
-  const client = new S3Client({
-    region: "auto",
-    endpoint: `https://${process.env.R2_ACCOUNT_ID!}.r2.cloudflarestorage.com`,
-    credentials: {
-      accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-    },
-  });
-
+async function saveToS3(file: File, key: string): Promise<UploadResult> {
+  // Split "folder/sub/filename.ext" → folder="folder/sub", fileName="filename.ext"
+  const lastSlash = key.lastIndexOf("/");
+  const folder = lastSlash >= 0 ? key.substring(0, lastSlash) : "";
+  const fileName = lastSlash >= 0 ? key.substring(lastSlash + 1) : key;
   const buffer = Buffer.from(await file.arrayBuffer());
-
-  await client.send(
-    new PutObjectCommand({
-      Bucket: process.env.R2_BUCKET_NAME!,
-      Key: key,
-      Body: buffer,
-      ContentType: file.type || "application/octet-stream",
-      ContentLength: buffer.byteLength,
-    })
-  );
-
-  const publicUrl = `${process.env.R2_PUBLIC_URL!.replace(/\/$/, "")}/${key}`;
-  return { url: publicUrl, fileName: file.name, fileSize: file.size };
+  const s3Key = await uploadToS3(buffer, fileName, file.type || "application/octet-stream", folder);
+  return { url: `/api/uploads/${s3Key}`, fileName: file.name, fileSize: file.size };
 }
 
 async function saveLocally(file: File, key: string): Promise<UploadResult> {
   const uploadsDir = getUploadsDir();
-
   try {
     await mkdir(uploadsDir, { recursive: true });
   } catch {
-    // Directory may already exist or be read-only — proceed and let writeFile surface real errors
+    // Directory may already exist or parent is read-only — writeFile surfaces real errors
   }
-
   const fileName = key.replace(/\//g, "-");
   const buffer = Buffer.from(await file.arrayBuffer());
   await writeFile(join(uploadsDir, fileName), buffer);
-  return { url: getUploadUrl(fileName), fileName: file.name, fileSize: file.size };
+  return { url: `/api/uploads/${fileName}`, fileName: file.name, fileSize: file.size };
+}
+
+function buildKey(folder: string, requestId: string, originalName: string): string {
+  const timestamp = Date.now();
+  const safeName = originalName.replace(/[^a-zA-Z0-9._-]/g, "_");
+  return `${folder}/${requestId}/${timestamp}-${safeName}`;
 }
 
 export async function uploadReceipt(file: File, requestId: string): Promise<UploadResult> {
-  const timestamp = Date.now();
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const key = `receipts/${requestId}/${timestamp}-${safeName}`;
-
-  if (isR2Configured()) {
-    return uploadToR2(file, key);
-  }
-  return saveLocally(file, key);
+  const key = buildKey("receipts", requestId, file.name);
+  return isS3Configured() ? saveToS3(file, key) : saveLocally(file, key);
 }
 
 export async function uploadAttachment(file: File, requestId: string): Promise<UploadResult> {
-  const timestamp = Date.now();
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const key = `attachments/${requestId}/${timestamp}-${safeName}`;
-
-  if (isR2Configured()) {
-    return uploadToR2(file, key);
-  }
-  return saveLocally(file, key);
+  const key = buildKey("attachments", requestId, file.name);
+  return isS3Configured() ? saveToS3(file, key) : saveLocally(file, key);
 }
