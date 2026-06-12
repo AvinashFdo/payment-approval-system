@@ -141,6 +141,24 @@ export default async function ApprovalDetailPage({ params }: Props) {
                   ))}
                 </dl>
 
+                {/* Payment Schedule — recurring payments only */}
+                {!isReimbursement && request.totalCycles != null && request.totalCycles > 1 && (
+                  <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 mb-1">
+                      Recurring Payment
+                    </p>
+                    <p className="text-sm font-medium text-indigo-900">
+                      {request.billingCycle} &times; {request.totalCycles} cycles
+                    </p>
+                    <p className="text-xs text-indigo-700 mt-0.5">
+                      Total commitment:{" "}
+                      <span className="font-semibold">
+                        {formatCurrency(Number(request.amount) * request.totalCycles, request.currency)}
+                      </span>
+                    </p>
+                  </div>
+                )}
+
                 {/* Expense Date (reimbursements only) */}
                 {request.requestType === "REIMBURSEMENT" && request.expenseDate && (
                   <div className="mt-4 pt-4 border-t border-gray-100">
@@ -316,6 +334,10 @@ export default async function ApprovalDetailPage({ params }: Props) {
                     }))}
                     activeCards={activeCards}
                     isReimbursement={isReimbursement}
+                    totalCycles={request.totalCycles ?? undefined}
+                    amount={Number(request.amount)}
+                    currency={request.currency}
+                    billingCycle={request.billingCycle ?? undefined}
                   />
                 </CardContent>
               </Card>

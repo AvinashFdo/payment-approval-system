@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
-import { getAssignedPayments, getCompletedPayments } from "@/lib/data/payments";
-import { formatCurrency, formatDate, shortId, humanCompany, getCycleDueDate } from "@/lib/format";
+import { getAssignedPayments, getCompletedPayments, getPaymentTypeCounts } from "@/lib/data/payments";
+import { formatCurrency, formatDate, shortId, humanCompany, getCycleDueDate, kpiFontClass } from "@/lib/format";
 
 function daysUntilDue(date: Date): number {
   const diff = new Date(date).getTime() - Date.now();
@@ -13,14 +13,41 @@ export default async function PaymentsPage() {
   const session = await requireRole("FINANCE_TEAM");
   const { user } = session;
 
-  const [payments, completed] = await Promise.all([
+  const [payments, completed, typeCounts] = await Promise.all([
     getAssignedPayments(user.id),
     getCompletedPayments(user.id),
+    getPaymentTypeCounts(user.id),
   ]);
+
+  const { creditCard: creditCardCount, reimbursement: reimbursementCount } = typeCounts;
 
   return (
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
+
+        {/* ── KPI cards ─────────────────────────────────────────────────── */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-blue-500">
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Pending Payments</p>
+            <p className={`mt-2 ${kpiFontClass(String(payments.length))} text-gray-900`}>{payments.length}</p>
+            <p className="mt-0.5 text-xs text-gray-400 truncate">Assigned to you for processing</p>
+          </div>
+          <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-green-500">
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Completed</p>
+            <p className={`mt-2 ${kpiFontClass(String(completed.length))} text-gray-900`}>{completed.length}</p>
+            <p className="mt-0.5 text-xs text-gray-400 truncate">Payments you have processed</p>
+          </div>
+          <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-indigo-500">
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Credit Card Requests</p>
+            <p className={`mt-2 ${kpiFontClass(String(creditCardCount))} text-gray-900`}>{creditCardCount}</p>
+            <p className="mt-0.5 text-xs text-gray-400 truncate">Total assigned to you</p>
+          </div>
+          <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-amber-500">
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Reimbursements</p>
+            <p className={`mt-2 ${kpiFontClass(String(reimbursementCount))} text-gray-900`}>{reimbursementCount}</p>
+            <p className="mt-0.5 text-xs text-gray-400 truncate">Total assigned to you</p>
+          </div>
+        </div>
 
         {/* ── Pending queue ─────────────────────────────────────────────── */}
         <div>
@@ -75,7 +102,14 @@ export default async function PaymentsPage() {
                     const dueSoon = days >= 0 && days <= 3;
                     return (
                       <tr key={req.id} className={`transition-colors ${overdue ? "bg-red-50/40 hover:bg-red-50" : "hover:bg-gray-50"}`}>
-                        <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
+                        <td className="px-4 py-3">
+                          <p className="font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</p>
+                          {req.requestType === "REIMBURSEMENT" && (
+                            <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 mt-0.5">
+                              Reimbursement
+                            </span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-gray-800 font-medium">{req.requester.name}</td>
                         <td className="px-4 py-3 text-xs text-gray-600">{humanCompany(req.requester.company)}</td>
                         <td className="px-4 py-3 max-w-[150px] truncate text-gray-900">{req.description}</td>
@@ -162,7 +196,14 @@ export default async function PaymentsPage() {
                 ) : (
                   completed.map((req) => (
                     <tr key={req.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
+                      <td className="px-4 py-3">
+                        <p className="font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</p>
+                        {req.requestType === "REIMBURSEMENT" && (
+                          <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 mt-0.5">
+                            Reimbursement
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-gray-800 font-medium">{req.requester.name}</td>
                       <td className="px-4 py-3 text-xs text-gray-600">{humanCompany(req.requester.company)}</td>
                       <td className="px-4 py-3 max-w-[140px] truncate text-gray-900">{req.description}</td>

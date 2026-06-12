@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { CreditCardDisplay } from "@/components/credit-card-display";
+import { formatCurrency } from "@/lib/format";
 
 type ApprovalStage = "LINE_MANAGER" | "EXEC" | "FINANCE_DIRECTOR";
 type ApprovalDecision = "APPROVED" | "REJECTED" | "CHANGES_REQUESTED";
@@ -39,6 +40,10 @@ interface Props {
   execUsers: ExecUser[];
   activeCards?: CardOption[];
   isReimbursement?: boolean;
+  totalCycles?: number;
+  amount?: number;
+  currency?: string;
+  billingCycle?: string;
 }
 
 // ── Card Picker Modal ─────────────────────────────────────────────────────────
@@ -128,6 +133,7 @@ export function ApprovalActions({
   requestId, stage, isFinanceDirector, isLineManager,
   financeTeamMembers, execUsers, activeCards = [],
   isReimbursement = false,
+  totalCycles, amount, currency, billingCycle,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -197,6 +203,13 @@ export function ApprovalActions({
           rows={3}
           disabled={busy}
         />
+        {totalCycles != null && totalCycles > 1 && amount != null && currency && (
+          <p className="text-xs text-gray-500 mt-1.5">
+            Note: Approving this will commit to {totalCycles} payments of{" "}
+            {formatCurrency(amount, currency)}
+            {billingCycle ? ` (${billingCycle})` : ""}.
+          </p>
+        )}
       </div>
 
       {/* ── LM-only: executive approver ─────────────────────────────────── */}

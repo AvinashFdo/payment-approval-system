@@ -173,7 +173,7 @@ export default async function DashboardPage({ searchParams }: Props) {
         </div>
 
         {/* KPI cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 items-start">
           <KpiCard
             label="Awaiting LM Approval"
             value={String(kpis.newRequests.value)}

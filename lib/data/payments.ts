@@ -52,6 +52,18 @@ export async function getCompletedPayments(userId: string) {
   });
 }
 
+export async function getPaymentTypeCounts(userId: string) {
+  const [creditCard, reimbursement] = await Promise.all([
+    db.paymentRequest.count({
+      where: { assignedFinanceMemberId: userId, requestType: "PAYMENT" },
+    }),
+    db.paymentRequest.count({
+      where: { assignedFinanceMemberId: userId, requestType: "REIMBURSEMENT" },
+    }),
+  ]);
+  return { creditCard, reimbursement };
+}
+
 export type AssignedPayment = Awaited<ReturnType<typeof getAssignedPayments>>[number];
 export type CompletedPayment = Awaited<ReturnType<typeof getCompletedPayments>>[number];
 export type PaymentForProcessing = NonNullable<
