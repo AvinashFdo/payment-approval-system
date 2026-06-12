@@ -27,7 +27,7 @@ export default async function PaymentDetailPage({ params }: Props) {
 
   const now = new Date();
   const cardBalance = request.creditCard
-    ? await getCardMonthBalance(request.creditCard.id, now.getMonth() + 1, now.getFullYear())
+    ? await getCardMonthBalance(request.creditCard.id, now.getMonth() + 1, now.getFullYear(), request.creditCard.currency)
     : null;
 
   return (
@@ -161,85 +161,55 @@ export default async function PaymentDetailPage({ params }: Props) {
           </Card>
         )}
 
-        {/* Recurring cycle progress */}
+        {/* Recurring payment schedule */}
         {request.totalCycles && request.totalCycles > 1 && (
           <Card>
             <CardHeader>
               <CardTitle className="text-sm uppercase tracking-wide text-gray-500 font-semibold flex items-center justify-between">
-                <span>Payment Cycle Progress</span>
+                <span>Payment Schedule</span>
                 <span className="normal-case text-xs font-medium text-gray-500">
-                  {(request.currentCycle ?? 1) - 1} of {request.totalCycles} completed
+                  {request.totalCycles} cycles · {request.billingCycle}
                 </span>
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {/* Progress bar */}
-              <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden mb-4">
-                <div
-                  className="h-2 rounded-full bg-indigo-500 transition-all"
-                  style={{
-                    width: `${Math.round(
-                      (((request.currentCycle ?? 1) - 1) / request.totalCycles) * 100
-                    )}%`,
-                  }}
-                />
+              <div className="rounded-lg bg-indigo-50 border border-indigo-100 px-4 py-3 mb-4">
+                <p className="text-xs text-indigo-800 font-medium">
+                  Process Cycle 1 below. Cycles 2–{request.totalCycles} will be automatically recorded on the card statement once Cycle 1 is completed.
+                </p>
               </div>
-              {/* Cycle rows — built from totalCycles count so all cycles show even if DB rows pending */}
               <ol className="space-y-2">
-                {Array.from({ length: request.totalCycles }, (_, i) => {
-                  const cycleNum = i + 1;
-                  const currentCycle = request.currentCycle ?? 1;
-                  const isActive = cycleNum === currentCycle;
-                  const isCompleted = cycleNum < currentCycle;
-                  const cycleRecord = request.recurringCycles?.find(
-                    (c) => c.cycleNumber === cycleNum
-                  );
-                  const cycleDue = getCycleDueDate(request.neededByDate, request.billingCycle, cycleNum);
-
+                {/* Cycle 1 — active, handled by Finance Team */}
+                {(() => {
+                  const cycle1Record = request.recurringCycles?.find((c) => c.cycleNumber === 1);
+                  const cycle1Due = getCycleDueDate(request.neededByDate, request.billingCycle, 1);
                   return (
                     <li
-                      key={cycleNum}
-                      className={[
-                        "flex items-center justify-between rounded-lg px-3 py-2 text-sm",
-                        isActive
-                          ? "bg-indigo-50 border border-indigo-200 ring-1 ring-indigo-300"
-                          : isCompleted
-                          ? "bg-gray-50 border border-gray-100"
-                          : "border border-dashed border-gray-200",
-                      ].join(" ")}
+                      key={1}
+                      className="flex items-center justify-between rounded-lg px-3 py-2 text-sm bg-indigo-50 border border-indigo-200 ring-1 ring-indigo-300"
                     >
                       <div className="flex items-center gap-2.5">
-                        {/* Circle indicator */}
-                        <div className={[
-                          "h-6 w-6 shrink-0 rounded-full flex items-center justify-center text-xs font-bold",
-                          isCompleted
-                            ? "bg-green-500 text-white"
-                            : isActive
-                            ? "bg-indigo-600 text-white"
-                            : "bg-gray-200 text-gray-500",
-                        ].join(" ")}>
-                          {isCompleted ? "✓" : cycleNum}
+                        <div className="h-6 w-6 shrink-0 rounded-full flex items-center justify-center text-xs font-bold bg-indigo-600 text-white">
+                          1
                         </div>
                         <div>
-                          <p className={`font-medium ${isActive ? "text-indigo-900" : isCompleted ? "text-gray-500" : "text-gray-400"}`}>
-                            Cycle {cycleNum}
-                            {isActive && (
-                              <span className="ml-2 inline-flex items-center rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-                                Processing now
-                              </span>
-                            )}
+                          <p className="font-medium text-indigo-900">
+                            Cycle 1
+                            <span className="ml-2 inline-flex items-center rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                              Process now
+                            </span>
                           </p>
-                          <p className={`text-xs mt-0.5 ${isCompleted ? "text-gray-400" : isActive ? "text-indigo-600" : "text-gray-400"}`}>
-                            {isCompleted && cycleRecord?.completedAt
-                              ? `Completed ${formatDate(cycleRecord.completedAt)}`
-                              : `Due ${formatDate(cycleDue)}`}
+                          <p className="text-xs mt-0.5 text-indigo-600">
+                            {cycle1Record?.completedAt
+                              ? `Completed ${formatDate(cycle1Record.completedAt)}`
+                              : `Due ${formatDate(cycle1Due)}`}
                           </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        {cycleRecord?.fileUrl && (
+                        {cycle1Record?.fileUrl && (
                           <a
-                            href={cycleRecord.fileUrl}
+                            href={cycle1Record.fileUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
@@ -247,17 +217,36 @@ export default async function PaymentDetailPage({ params }: Props) {
                             Receipt →
                           </a>
                         )}
-                        <span className={[
-                          "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
-                          isCompleted
-                            ? "bg-green-100 text-green-700"
-                            : isActive
-                            ? "bg-indigo-100 text-indigo-700"
-                            : "bg-gray-100 text-gray-400",
-                        ].join(" ")}>
-                          {isCompleted ? "Completed" : isActive ? "Active" : "Pending"}
+                        <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium bg-indigo-100 text-indigo-700">
+                          Active
                         </span>
                       </div>
+                    </li>
+                  );
+                })()}
+                {/* Cycles 2..N — auto-scheduled */}
+                {Array.from({ length: request.totalCycles - 1 }, (_, i) => {
+                  const cycleNum = i + 2;
+                  const cycleDate = getCycleDueDate(request.neededByDate, request.billingCycle, cycleNum);
+                  return (
+                    <li
+                      key={cycleNum}
+                      className="flex items-center justify-between rounded-lg px-3 py-2 text-sm border border-dashed border-gray-200"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-6 w-6 shrink-0 rounded-full flex items-center justify-center text-xs font-bold bg-gray-200 text-gray-500">
+                          {cycleNum}
+                        </div>
+                        <div>
+                          <p className="font-medium text-gray-400">Cycle {cycleNum}</p>
+                          <p className="text-xs mt-0.5 text-gray-400">
+                            Auto-deducted on {formatDate(cycleDate)}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium bg-gray-100 text-gray-400">
+                        Auto-scheduled
+                      </span>
                     </li>
                   );
                 })}

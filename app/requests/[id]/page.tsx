@@ -10,7 +10,7 @@ import { WithdrawButton } from "./withdraw-button";
 import { db } from "@/lib/db";
 import {
   formatCurrency, formatDate, formatDateTime,
-  shortId, humanCompany,
+  shortId, humanCompany, getCycleDueDate,
 } from "@/lib/format";
 
 interface Props { params: Promise<{ id: string }> }
@@ -275,7 +275,7 @@ export default async function RequestDetailPage({ params }: Props) {
             )}
 
             {/* Payment Cycles (recurring requests only) */}
-            {request.recurringCycles && request.recurringCycles.length > 0 && (
+            {!isReimbursement && (request.totalCycles ?? 1) > 1 && (
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -286,75 +286,56 @@ export default async function RequestDetailPage({ params }: Props) {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="flex items-center gap-3 mb-4">
-                    <div className="flex-1 bg-gray-100 rounded-full h-2 overflow-hidden">
-                      <div
-                        className="h-2 rounded-full bg-indigo-500 transition-all"
-                        style={{
-                          width: `${Math.round(
-                            (request.recurringCycles.filter(
-                              (c: { status: string }) => c.status === "COMPLETED"
-                            ).length /
-                              (request.totalCycles ?? 1)) *
-                              100
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                    <span className="text-xs font-medium text-gray-600 whitespace-nowrap">
-                      {request.recurringCycles.filter((c: { status: string }) => c.status === "COMPLETED").length}
-                      {" / "}
-                      {request.totalCycles} done
-                    </span>
-                  </div>
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-gray-100">
                         <th className="pb-2 text-left text-xs font-semibold text-gray-400 uppercase tracking-wide">Cycle</th>
                         <th className="pb-2 text-left text-xs font-semibold text-gray-400 uppercase tracking-wide">Status</th>
-                        <th className="pb-2 text-left text-xs font-semibold text-gray-400 uppercase tracking-wide">Completed</th>
+                        <th className="pb-2 text-left text-xs font-semibold text-gray-400 uppercase tracking-wide">Date</th>
                         <th className="pb-2 text-left text-xs font-semibold text-gray-400 uppercase tracking-wide">Receipt</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50">
-                      {request.recurringCycles.map((cycle: {
-                        id: string;
-                        cycleNumber: number;
-                        status: string;
-                        completedAt: Date | null;
-                        fileUrl: string | null;
-                        fileName: string | null;
-                      }) => (
-                        <tr key={cycle.id} className="py-2">
-                          <td className="py-2 font-medium text-gray-900">#{cycle.cycleNumber}</td>
-                          <td className="py-2">
-                            <span className={[
-                              "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                              cycle.status === "COMPLETED" ? "bg-green-100 text-green-700" :
-                              cycle.status === "IN_PROGRESS" ? "bg-indigo-100 text-indigo-700" :
-                              "bg-gray-100 text-gray-500",
-                            ].join(" ")}>
-                              {cycle.status === "COMPLETED" ? "✓ Completed" :
-                               cycle.status === "IN_PROGRESS" ? "In Progress" : "Pending"}
-                            </span>
-                          </td>
-                          <td className="py-2 text-gray-500 text-xs">
-                            {cycle.completedAt ? formatDate(cycle.completedAt) : "—"}
-                          </td>
-                          <td className="py-2">
-                            {cycle.fileUrl && cycle.fileName ? (
-                              <a
-                                href={cycle.fileUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-indigo-600 hover:text-indigo-800 text-xs font-medium"
-                              >
-                                View →
-                              </a>
-                            ) : "—"}
-                          </td>
-                        </tr>
-                      ))}
+                      {Array.from({ length: request.totalCycles ?? 1 }, (_, i) => {
+                        const cycleNum = i + 1;
+                        const cycle1Record = request.recurringCycles?.find((c: { cycleNumber: number }) => c.cycleNumber === 1);
+                        const baseDate = cycle1Record?.completedAt ?? request.neededByDate;
+                        const cycleDate = getCycleDueDate(baseDate, request.billingCycle ?? "monthly", cycleNum);
+                        const isCompleted = cycleNum === 1 && cycle1Record?.status === "COMPLETED";
+                        const isAutoScheduled = cycleNum > 1;
+                        return (
+                          <tr key={cycleNum} className="py-2">
+                            <td className="py-2 font-medium text-gray-900">#{cycleNum}</td>
+                            <td className="py-2">
+                              <span className={[
+                                "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                                isCompleted ? "bg-green-100 text-green-700" :
+                                isAutoScheduled ? "bg-gray-100 text-gray-400" :
+                                "bg-indigo-100 text-indigo-700",
+                              ].join(" ")}>
+                                {isCompleted ? "✓ Completed" : isAutoScheduled ? "Auto-scheduled" : "Pending"}
+                              </span>
+                            </td>
+                            <td className="py-2 text-gray-500 text-xs">
+                              {isCompleted && cycle1Record?.completedAt
+                                ? formatDate(cycle1Record.completedAt)
+                                : formatDate(cycleDate)}
+                            </td>
+                            <td className="py-2">
+                              {cycle1Record?.fileUrl && cycle1Record?.fileName ? (
+                                <a
+                                  href={cycle1Record.fileUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-indigo-600 hover:text-indigo-800 text-xs font-medium"
+                                >
+                                  View →
+                                </a>
+                              ) : "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </CardContent>

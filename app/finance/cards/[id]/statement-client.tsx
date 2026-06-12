@@ -84,7 +84,11 @@ function buildRows(entries: BalanceEntry[]): StatementRow[] {
   for (const e of sorted) {
     if (e.type === "OPENING_BALANCE") {
       running += e.amount;
-      rows.push({ label: "Opening Balance", date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: e.note, type: "OPENING_BALANCE" });
+      const isCarryForward = e.note?.startsWith("Carried forward from");
+      const label = isCarryForward
+        ? `Opening Balance (${e.note})`
+        : "Opening Balance";
+      rows.push({ label, date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: isCarryForward ? null : e.note, type: "OPENING_BALANCE" });
     } else if (e.type === "LIMIT_INCREASE") {
       running += e.amount;
       rows.push({ label: "Limit Increase", date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: e.note, type: "LIMIT_INCREASE" });

@@ -385,6 +385,64 @@ export function newUserPendingToAdmin(
   `);
 }
 
+export function recurringPaymentSetupToRequester(
+  description: string,
+  amount: string,
+  totalCycles: number,
+  billingCycle: string,
+  receiptUrl: string,
+  requestNumber: string,
+  requestUrl: string
+): string {
+  const fullReceiptUrl = receiptUrl && (receiptUrl.startsWith("http")
+    ? receiptUrl
+    : `${process.env.NEXT_PUBLIC_APP_URL ?? ""}${receiptUrl}`);
+  const receiptLink = fullReceiptUrl
+    ? `<p style="margin:0 0 16px;font-size:14px;color:#475569;">
+        <a href="${fullReceiptUrl}" style="color:${BRAND_COLOR};font-weight:500;">Download Cycle 1 Receipt →</a>
+      </p>`
+    : "";
+  return layout(`
+    ${heading("Recurring Payment Set Up")}
+    ${para(`Cycle 1 of your recurring payment has been processed. The remaining ${totalCycles - 1} cycle${totalCycles - 1 !== 1 ? "s" : ""} will be automatically tracked on the card statement.`)}
+    ${detailBox([
+      ["Request ID",       requestNumber],
+      ["Description",      description],
+      ["Amount per cycle", amount],
+      ["Frequency",        billingCycle],
+      ["Total cycles",     String(totalCycles)],
+    ])}
+    ${receiptLink}
+    ${ctaButton("View Request →", requestUrl)}
+  `);
+}
+
+export function recurringPaymentSetupToFD(
+  requesterName: string,
+  description: string,
+  amount: string,
+  totalCycles: number,
+  billingCycle: string,
+  financeTeamName: string,
+  requestNumber: string,
+  requestUrl: string
+): string {
+  return layout(`
+    ${heading("Recurring Payment Set Up")}
+    ${para(`<strong>${financeTeamName}</strong> completed Cycle 1 of ${totalCycles} for <strong>${requesterName}</strong>'s recurring payment. ${totalCycles - 1} remaining cycle${totalCycles - 1 !== 1 ? "s" : ""} have been automatically scheduled on the card statement.`)}
+    ${detailBox([
+      ["Request ID",       requestNumber],
+      ["Requester",        requesterName],
+      ["Description",      description],
+      ["Amount per cycle", amount],
+      ["Frequency",        billingCycle],
+      ["Total cycles",     String(totalCycles)],
+      ["Processed by",     financeTeamName],
+    ])}
+    ${ctaButton("View Request →", requestUrl)}
+  `);
+}
+
 export function recurringCycleReminderEmail(
   financeTeamName: string,
   requesterName: string,

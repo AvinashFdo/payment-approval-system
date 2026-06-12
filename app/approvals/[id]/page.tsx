@@ -58,7 +58,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
 
   const activeCards = await Promise.all(
     rawActiveCards.map(async (card) => {
-      const bal = await getCardMonthBalance(card.id, currentMonth, currentYear);
+      const bal = await getCardMonthBalance(card.id, currentMonth, currentYear, card.currency);
       return {
         id: card.id,
         last4: card.last4,

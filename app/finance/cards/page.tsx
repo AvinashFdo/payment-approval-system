@@ -26,7 +26,7 @@ export default async function CardsPage() {
   // Fetch balance for each card for the current month
   const cards = await Promise.all(
     rawCards.map(async (card) => {
-      const balance = await getCardMonthBalance(card.id, month, year);
+      const balance = await getCardMonthBalance(card.id, month, year, card.currency);
       const hasOpeningBalance = await db.cardBalanceEntry.findFirst({
         where: { cardId: card.id, month, year, type: "OPENING_BALANCE" },
       });

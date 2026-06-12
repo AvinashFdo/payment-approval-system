@@ -79,13 +79,11 @@ function Field({ label, required, children, hint }: FieldProps) {
 
 // ── Main form ─────────────────────────────────────────────────────────────────
 
-export function PaymentForm({ requestId, currentCycle = 1, totalCycles = null, isReimbursement = false }: Props) {
+export function PaymentForm({ requestId, totalCycles = null, isReimbursement = false }: Props) {
   const isRecurring = totalCycles !== null && totalCycles > 1;
-  const isLastCycle = isRecurring && currentCycle >= totalCycles!;
+  const remainingCycles = isRecurring ? (totalCycles! - 1) : 0;
   const completeLabel = isRecurring
-    ? isLastCycle
-      ? `✓ Complete Final Cycle (${currentCycle}/${totalCycles})`
-      : `✓ Complete Cycle ${currentCycle} of ${totalCycles}`
+    ? `✓ Complete Cycle 1 & Auto-schedule ${remainingCycles} remaining cycle${remainingCycles !== 1 ? "s" : ""}`
     : "✓ Mark Payment Completed";
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -282,6 +280,13 @@ export function PaymentForm({ requestId, currentCycle = 1, totalCycles = null, i
           </ol>
         </div>
 
+        {isRecurring && (
+          <div className="rounded-lg bg-indigo-50 border border-indigo-100 px-4 py-3">
+            <p className="text-xs font-medium text-indigo-800">
+              Recurring payment ({totalCycles} cycles). You only need to process Cycle 1 — the remaining {remainingCycles} cycle{remainingCycles !== 1 ? "s" : ""} will be automatically recorded on the card statement.
+            </p>
+          </div>
+        )}
         {!hasFile && (
           <div className="rounded-lg bg-amber-50 border border-amber-100 px-4 py-3">
             <p className="text-xs font-medium text-amber-700">
@@ -296,9 +301,7 @@ export function PaymentForm({ requestId, currentCycle = 1, totalCycles = null, i
             <p className="text-xs font-medium text-green-700">
               {isReimbursement
                 ? `Click "${submitLabel}" to finalise.`
-                : isRecurring && !isLastCycle
-                  ? `Receipt ready. Click "${completeLabel}" to advance to cycle ${currentCycle + 1}.`
-                  : `Receipt ready. Click "${completeLabel}" to finalise.`}
+                : `Receipt ready. Click "${completeLabel}" to finalise.`}
             </p>
           </div>
         )}
