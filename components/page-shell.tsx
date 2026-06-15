@@ -26,7 +26,7 @@ export function PageShell({ title, description, user, children }: PageShellProps
         {children ?? (
           <div className="bg-white border border-dashed border-gray-300 rounded-xl p-12 text-center">
             <p className="text-gray-400 text-sm">
-              Placeholder — real UI coming in Phase 2
+              Placeholder - real UI coming in Phase 2
             </p>
           </div>
         )}

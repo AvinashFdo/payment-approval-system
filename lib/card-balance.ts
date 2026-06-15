@@ -78,7 +78,7 @@ async function getOrCreateCarryForwardBalance(
     });
     return;
   }
-  // No previous data found — leave month at 0 opening balance.
+  // No previous data found - leave month at 0 opening balance.
 }
 
 export async function getCardMonthBalance(

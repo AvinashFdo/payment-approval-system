@@ -46,6 +46,7 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   REJECTED:           "Rejected",
   WITHDRAWN:          "Withdrawn",
   CHANGES_REQUESTED:  "Changes Requested",
+  CANCELLED:          "Cancelled",
 };
 
 export const STATUS_COLOR: Record<RequestStatus, string> = {
@@ -58,6 +59,7 @@ export const STATUS_COLOR: Record<RequestStatus, string> = {
   REJECTED:           "bg-red-100 text-red-700",
   WITHDRAWN:          "bg-gray-100 text-gray-600",
   CHANGES_REQUESTED:  "bg-yellow-100 text-yellow-700",
+  CANCELLED:          "bg-red-100 text-red-800",
 };
 
 // ── Role labels ───────────────────────────────────────────────────────────────
@@ -85,7 +87,7 @@ export const COMPANY_LABEL: Record<string, string> = {
 };
 
 export function humanCompany(company: string | null | undefined): string {
-  if (!company) return "—";
+  if (!company) return "-";
   return COMPANY_LABEL[company] ?? company;
 }
 

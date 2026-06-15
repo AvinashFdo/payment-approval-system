@@ -65,9 +65,9 @@ function formatPeriodSubtitle(period: string, start: Date, end: Date): string {
     case "this_year":
       return String(start.getFullYear());
     case "custom":
-      return `${fmt(start, { month: "short", day: "numeric", year: "numeric" })} — ${fmt(end, { month: "short", day: "numeric", year: "numeric" })}`;
+      return `${fmt(start, { month: "short", day: "numeric", year: "numeric" })} - ${fmt(end, { month: "short", day: "numeric", year: "numeric" })}`;
     default:
-      return `${fmt(start, { month: "short", year: "numeric" })} — ${fmt(end, { month: "short", year: "numeric" })}`;
+      return `${fmt(start, { month: "short", year: "numeric" })} - ${fmt(end, { month: "short", year: "numeric" })}`;
   }
 }
 
@@ -298,7 +298,7 @@ export default async function DashboardPage({ searchParams }: Props) {
                       <StatusBadge status={req.status} totalCycles={req.totalCycles} currentCycle={req.currentCycle} />
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-600">
-                      {req.assignedFinanceMember?.name ?? <span className="text-gray-300">—</span>}
+                      {req.assignedFinanceMember?.name ?? <span className="text-gray-300">-</span>}
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
                       {formatDate(req.createdAt)}
@@ -357,7 +357,7 @@ export default async function DashboardPage({ searchParams }: Props) {
           return (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
               <span>
-                Showing {from}–{to} of {requestsTotalCount} request{requestsTotalCount !== 1 ? "s" : ""}
+                Showing {from}-{to} of {requestsTotalCount} request{requestsTotalCount !== 1 ? "s" : ""}
               </span>
               <div className="flex items-center gap-1">
                 {currentPage <= 1

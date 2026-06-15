@@ -40,6 +40,7 @@ enum RequestStatus {
   REJECTED
   WITHDRAWN
   CHANGES_REQUESTED
+  CANCELLED
 }
 
 enum ApprovalStage {
@@ -130,6 +131,7 @@ model PaymentRequest {
   billingCycle            String
   expenseDate             DateTime?     // date expense was incurred (reimbursements)
   reimbursementReceipt    String?       // file path of receipt uploaded by requester
+  reimbursementMethod     String?       // "CREDIT_CARD" or "BANK_TRANSFER" (set by FD at approval)
   businessJustification   String
   neededByDate            DateTime
   status                  RequestStatus @default(SUBMITTED)
@@ -137,7 +139,7 @@ model PaymentRequest {
   assignedFinanceMember   User?         @relation("AssignedFinanceMember", fields: [assignedFinanceMemberId], references: [id])
   assignedExecId          String?
   assignedExec            User?         @relation("AssignedExec", fields: [assignedExecId], references: [id])
-  budgetStatus              String?       // 'BUDGETED' | 'NOT_BUDGETED' (legacy FD field — no longer written)
+  budgetStatus              String?       // 'BUDGETED' | 'NOT_BUDGETED' (legacy FD field - no longer written)
   budgetJustification       String?       // requester justification when budgetSourceId is null ("Other")
   changesRequestedByStage   ApprovalStage?
   budgetSourceId          String?

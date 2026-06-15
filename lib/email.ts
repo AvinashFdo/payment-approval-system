@@ -15,10 +15,17 @@ function getGraphClient(): Client {
   return Client.initWithMiddleware({ authProvider });
 }
 
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+}
+
 export async function sendEmail(
   to: string | string[],
   subject: string,
-  html: string
+  html: string,
+  attachments?: EmailAttachment[]
 ): Promise<void> {
   const client = getGraphClient();
   const from = process.env.MAIL_FROM!;
@@ -34,6 +41,16 @@ export async function sendEmail(
       toRecipients: recipients.map((address) => ({
         emailAddress: { address },
       })),
+      ...(attachments && attachments.length > 0
+        ? {
+            attachments: attachments.map((att) => ({
+              "@odata.type": "#microsoft.graph.fileAttachment",
+              name: att.filename,
+              contentType: att.contentType,
+              contentBytes: att.content.toString("base64"),
+            })),
+          }
+        : {}),
     },
     saveToSentItems: false,
   });

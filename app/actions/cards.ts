@@ -246,7 +246,7 @@ export async function adjustPaymentEntry(
         adjustedAmount: new Prisma.Decimal(trueAmount),
         adjustedBy: user.name ?? user.email ?? "Unknown",
         adjustedAt: new Date(),
-        exchangeRate: null, // replaced by verified true value — no longer relevant
+        exchangeRate: null, // replaced by verified true value - no longer relevant
       },
     });
 

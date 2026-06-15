@@ -14,6 +14,7 @@ interface Props {
   currentCycle?: number;
   totalCycles?: number | null;
   isReimbursement?: boolean;
+  reimbursementMethod?: string;
 }
 
 // ── Checklist sidebar ─────────────────────────────────────────────────────────
@@ -79,7 +80,7 @@ function Field({ label, required, children, hint }: FieldProps) {
 
 // ── Main form ─────────────────────────────────────────────────────────────────
 
-export function PaymentForm({ requestId, totalCycles = null, isReimbursement = false }: Props) {
+export function PaymentForm({ requestId, totalCycles = null, isReimbursement = false, reimbursementMethod }: Props) {
   const isRecurring = totalCycles !== null && totalCycles > 1;
   const remainingCycles = isRecurring ? (totalCycles! - 1) : 0;
   const completeLabel = isRecurring
@@ -95,10 +96,16 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
 
   const hasFile = !!selectedFile;
 
+  const isCreditCardReimbursement = isReimbursement && reimbursementMethod === "CREDIT_CARD";
   const steps: { label: string; description: string; state: StepState }[] = isReimbursement ? [
     { label: "Verify Approval",        description: "Request approved by Finance Director",  state: "done" as StepState },
-    { label: "Review Expense Receipt", description: "Check the requester's original receipt", state: hasFile ? "done" : "active" as StepState },
-    { label: "Process Bank Transfer",  description: "Transfer amount to employee account",  state: hasFile ? "active" : "pending" as StepState },
+    // Step 2: expense receipt is visible on the page - mark done immediately
+    { label: "Review Expense Receipt", description: "Check the requester's original receipt", state: "done" as StepState },
+    {
+      label: isCreditCardReimbursement ? "Make Payment Using Assigned Card" : "Process Bank Transfer",
+      description: isCreditCardReimbursement ? "Use the assigned credit card above" : "Transfer amount to employee account",
+      state: hasFile ? "done" : "active" as StepState,
+    },
     { label: "Mark Complete",          description: "Finalise and close the reimbursement", state: hasFile ? "active" : "pending" as StepState },
   ] : [
     { label: "Verify Approval",  description: "Request approved by Finance Director", state: "done" as StepState },
@@ -119,8 +126,8 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!isReimbursement && !selectedFile) {
-      setError("Please upload a receipt before marking as complete.");
+    if (!selectedFile) {
+      setError("Please upload proof of payment before marking as complete.");
       return;
     }
     setError(null);
@@ -171,12 +178,12 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-4">
           <div>
             <h2 className="text-sm font-semibold text-gray-700">
-              {isReimbursement ? "Proof of Bank Transfer" : "Upload Receipt"}
+              {isReimbursement
+                ? isCreditCardReimbursement ? "Payment Receipt" : "Proof of Bank Transfer"
+                : "Upload Receipt"}
             </h2>
             <p className="text-xs text-gray-400 mt-0.5">
-              {isReimbursement
-                ? "Optional — attach bank transfer confirmation if available"
-                : "PDF, JPG or PNG · max 10 MB · required to mark complete"}
+              PDF, JPG or PNG · max 10 MB · required to mark complete
             </p>
           </div>
 
@@ -246,10 +253,10 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
           </Button>
           <Button
             type="submit"
-            disabled={isPending || (!isReimbursement && !hasFile)}
+            disabled={isPending || !hasFile}
             className={cn(
               "bg-green-600 hover:bg-green-700 text-white",
-              (!isReimbursement && !hasFile) && "opacity-50 cursor-not-allowed",
+              !hasFile && "opacity-50 cursor-not-allowed",
             )}
           >
             {isPending ? "Processing…" : submitLabel}
@@ -283,7 +290,7 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
         {isRecurring && (
           <div className="rounded-lg bg-indigo-50 border border-indigo-100 px-4 py-3">
             <p className="text-xs font-medium text-indigo-800">
-              Recurring payment ({totalCycles} cycles). You only need to process Cycle 1 — the remaining {remainingCycles} cycle{remainingCycles !== 1 ? "s" : ""} will be automatically recorded on the card statement.
+              Recurring payment ({totalCycles} cycles). You only need to process Cycle 1 - the remaining {remainingCycles} cycle{remainingCycles !== 1 ? "s" : ""} will be automatically recorded on the card statement.
             </p>
           </div>
         )}
@@ -291,7 +298,9 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
           <div className="rounded-lg bg-amber-50 border border-amber-100 px-4 py-3">
             <p className="text-xs font-medium text-amber-700">
               {isReimbursement
-                ? "Receipt optional for reimbursements. Click the button when you have confirmed the bank transfer."
+                ? isCreditCardReimbursement
+                  ? "Upload the payment receipt to enable the Mark Complete button."
+                  : "Upload proof of bank transfer to enable the Mark Complete button."
                 : "Upload the receipt to enable the Mark Complete button."}
             </p>
           </div>
@@ -300,7 +309,7 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
           <div className="rounded-lg bg-green-50 border border-green-100 px-4 py-3">
             <p className="text-xs font-medium text-green-700">
               {isReimbursement
-                ? `Click "${submitLabel}" to finalise.`
+                ? `Proof uploaded. Click "${submitLabel}" to finalise.`
                 : `Receipt ready. Click "${completeLabel}" to finalise.`}
             </p>
           </div>

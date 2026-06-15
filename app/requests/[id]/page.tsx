@@ -7,6 +7,7 @@ import { ApprovalTimeline } from "@/components/approval-timeline";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getRequestById } from "@/lib/data/requests";
 import { WithdrawButton } from "./withdraw-button";
+import { CancelRecurringButton } from "./cancel-recurring-button";
 import { db } from "@/lib/db";
 import {
   formatCurrency, formatDate, formatDateTime,
@@ -20,6 +21,7 @@ const ACTION_LABEL: Record<string, string> = {
   REQUEST_UPDATED:            "Request edited",
   REQUEST_RESUBMITTED:        "Request edited and resubmitted",
   REQUEST_WITHDRAWN:          "Request withdrawn by requester",
+  REQUEST_CANCELLED:          "Recurring payment cancelled",
   APPROVAL_APPROVED:          "Approved",
   APPROVAL_REJECTED:          "Rejected",
   PAYMENT_COMPLETED:          "Payment completed",
@@ -46,6 +48,28 @@ export default async function RequestDetailPage({ params }: Props) {
   const actorMap = Object.fromEntries(actors.map((a) => [a.id, a.name]));
 
   const isReimbursement = request.requestType === "REIMBURSEMENT";
+
+  // Fetch future auto-scheduled balance entries so FD can see remaining cycle count
+  const showCancelButton =
+    user.role === "FINANCE_DIRECTOR" &&
+    !isReimbursement &&
+    (request.totalCycles ?? 0) > 1 &&
+    request.status === "COMPLETED";
+
+  // Auto-scheduled entries use note: "Auto-deducted - Cycle X of N - REQ-2026-NNNN"
+  // Match by requestNumber (or fallback to id) using contains, not exact match
+  const noteIdentifier = request.requestNumber ?? request.id;
+  const futureBalanceEntries = showCancelButton
+    ? await db.cardBalanceEntry.findMany({
+        where: {
+          type: "PAYMENT",
+          note: { contains: noteIdentifier },
+          createdAt: { gt: new Date() },
+        },
+        select: { amount: true },
+      })
+    : [];
+
 
   const EXEC_ROLES = ["CHAIRMAN", "CEO", "COO"];
   const canApprove =
@@ -177,6 +201,22 @@ export default async function RequestDetailPage({ params }: Props) {
                           <dd className="text-gray-900 font-medium">{formatDate(request.expenseDate)}</dd>
                         </div>
                       )}
+                      {request.reimbursementMethod && (
+                        <div>
+                          <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Payment Method</dt>
+                          <dd>
+                            {request.reimbursementMethod === "CREDIT_CARD" ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+                                💳 Credit Card
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700">
+                                🏦 Bank Transfer
+                              </span>
+                            )}
+                          </dd>
+                        </div>
+                      )}
                     </>
                   ) : (
                     <>
@@ -211,7 +251,7 @@ export default async function RequestDetailPage({ params }: Props) {
               </CardContent>
             </Card>
 
-            {/* Expense Receipt (reimbursements — uploaded by requester at submission) */}
+            {/* Expense Receipt (reimbursements - uploaded by requester at submission) */}
             {isReimbursement && request.reimbursementReceipt && (
               <Card>
                 <CardHeader>
@@ -243,7 +283,7 @@ export default async function RequestDetailPage({ params }: Props) {
               </Card>
             )}
 
-            {/* Budget Source (set by requester at submission — hidden for reimbursements) */}
+            {/* Budget Source (set by requester at submission - hidden for reimbursements) */}
             {!isReimbursement && (request.budgetSource || request.budgetJustification) && (
               <Card>
                 <CardHeader><CardTitle>Budget Source</CardTitle></CardHeader>
@@ -302,7 +342,8 @@ export default async function RequestDetailPage({ params }: Props) {
                         const baseDate = cycle1Record?.completedAt ?? request.neededByDate;
                         const cycleDate = getCycleDueDate(baseDate, request.billingCycle ?? "monthly", cycleNum);
                         const isCompleted = cycleNum === 1 && cycle1Record?.status === "COMPLETED";
-                        const isAutoScheduled = cycleNum > 1;
+                        const isCancelled = request.status === "CANCELLED" && cycleNum > 1;
+                        const isAutoScheduled = cycleNum > 1 && !isCancelled;
                         return (
                           <tr key={cycleNum} className="py-2">
                             <td className="py-2 font-medium text-gray-900">#{cycleNum}</td>
@@ -310,19 +351,20 @@ export default async function RequestDetailPage({ params }: Props) {
                               <span className={[
                                 "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
                                 isCompleted ? "bg-green-100 text-green-700" :
+                                isCancelled ? "bg-red-100 text-red-700" :
                                 isAutoScheduled ? "bg-gray-100 text-gray-400" :
                                 "bg-indigo-100 text-indigo-700",
                               ].join(" ")}>
-                                {isCompleted ? "✓ Completed" : isAutoScheduled ? "Auto-scheduled" : "Pending"}
+                                {isCompleted ? "✓ Completed" : isCancelled ? "✗ Cancelled" : isAutoScheduled ? "Auto-scheduled" : "Pending"}
                               </span>
                             </td>
                             <td className="py-2 text-gray-500 text-xs">
-                              {isCompleted && cycle1Record?.completedAt
+                              {isCancelled ? "-" : isCompleted && cycle1Record?.completedAt
                                 ? formatDate(cycle1Record.completedAt)
                                 : formatDate(cycleDate)}
                             </td>
                             <td className="py-2">
-                              {cycle1Record?.fileUrl && cycle1Record?.fileName ? (
+                              {!isCancelled && cycle1Record?.fileUrl && cycle1Record?.fileName ? (
                                 <a
                                   href={cycle1Record.fileUrl}
                                   target="_blank"
@@ -331,13 +373,28 @@ export default async function RequestDetailPage({ params }: Props) {
                                 >
                                   View →
                                 </a>
-                              ) : "—"}
+                              ) : "-"}
                             </td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
+
+                  {/* Cancel future cycles (FD only, COMPLETED recurring, has future entries) */}
+                  {showCancelButton && futureBalanceEntries.length > 0 && (
+                    <div className="mt-4 pt-4 border-t border-gray-100">
+                      <p className="text-xs text-gray-500 mb-2">
+                        {futureBalanceEntries.length} future auto-scheduled cycle{futureBalanceEntries.length !== 1 ? "s" : ""} remaining on the card statement.
+                      </p>
+                      <CancelRecurringButton
+                        requestId={request.id}
+                        remainingCycles={futureBalanceEntries.length}
+                        currency={request.currency}
+                        amountPerCycle={Number(request.amount)}
+                      />
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             )}

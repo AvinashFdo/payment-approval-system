@@ -39,7 +39,7 @@ export function BudgetSourceManager({ initialSources }: Props) {
         setSuccess("Budget source created.");
         setShowForm(false);
         form.reset();
-        // Reload the page data by triggering a router refresh — handled by Next.js revalidatePath
+        // Reload the page data by triggering a router refresh - handled by Next.js revalidatePath
         // We'll rely on the server revalidation; for immediate feedback we add to local state
         const name = fd.get("name") as string;
         const description = (fd.get("description") as string) || null;

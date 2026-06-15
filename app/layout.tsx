@@ -6,7 +6,7 @@ const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Payment Approvals",
-  description: "NEXT Education Group & NEXT Campus — Payment Request Portal",
+  description: "NEXT Education Group & NEXT Campus - Payment Request Portal",
 };
 
 export default function RootLayout({

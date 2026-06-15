@@ -31,7 +31,7 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
   const card = await db.creditCard.findUnique({ where: { id } });
   if (!card) notFound();
 
-  // Calculate balance first — this auto-creates a carry-forward OPENING_BALANCE if none exists.
+  // Calculate balance first - this auto-creates a carry-forward OPENING_BALANCE if none exists.
   const balance = await getCardMonthBalance(id, month, year, card.currency);
 
   // Fetch balance entries for the selected month (after carry-forward may have been created).
@@ -85,7 +85,7 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
             ← Credit Cards
           </Link>
           <h1 className="mt-3 text-2xl font-bold text-gray-900">
-            Card **** {card.last4} — {card.cardHolder}
+            Card **** {card.last4} - {card.cardHolder}
           </h1>
         </div>
 

@@ -23,6 +23,11 @@ frontend:
           MAIL_FROM=${MAIL_FROM}
           MAIL_TENANT_ID=${MAIL_TENANT_ID}
           NEXT_PUBLIC_APP_URL=${NEXTAUTH_URL}
+          EXCHANGE_RATE_API_KEY=${EXCHANGE_RATE_API_KEY}
+          S3_REGION=${S3_REGION}
+          S3_ACCESS_KEY_ID=${S3_ACCESS_KEY_ID}
+          S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY}
+          S3_BUCKET_NAME=${S3_BUCKET_NAME}
           EOF
         - npm run build
   artifacts:

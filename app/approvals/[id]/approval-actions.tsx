@@ -143,10 +143,12 @@ export function ApprovalActions({
   const [assignedExecId, setAssignedExecId] = useState("");
   const [selectedCardId, setSelectedCardId] = useState("");
   const [showCardPicker, setShowCardPicker] = useState(false);
+  const [reimbursementMethod, setReimbursementMethod] = useState<"BANK_TRANSFER" | "CREDIT_CARD">("BANK_TRANSFER");
   const [error, setError] = useState<string | null>(null);
   const [pendingDecision, setPendingDecision] = useState<ApprovalDecision | null>(null);
 
   const selectedCard = activeCards.find((c) => c.id === selectedCardId) ?? null;
+  const reimbursementNeedsCard = isReimbursement && reimbursementMethod === "CREDIT_CARD";
 
   function handle(decision: ApprovalDecision) {
     if (isFinanceDirector && decision === "APPROVED" && !assignedId) {
@@ -155,6 +157,10 @@ export function ApprovalActions({
     }
     if (isFinanceDirector && decision === "APPROVED" && !selectedCardId && !isReimbursement) {
       setError("Please select a payment card before approving.");
+      return;
+    }
+    if (isFinanceDirector && decision === "APPROVED" && reimbursementNeedsCard && !selectedCardId) {
+      setError("Please select a credit card for this reimbursement.");
       return;
     }
     if (isLineManager && decision === "APPROVED" && !assignedExecId) {
@@ -168,6 +174,9 @@ export function ApprovalActions({
     setError(null);
     setPendingDecision(decision);
     startTransition(async () => {
+      const cardId = decision === "APPROVED" && isFinanceDirector
+        ? (!isReimbursement || reimbursementNeedsCard ? selectedCardId : undefined)
+        : undefined;
       const result = await submitApproval(
         requestId,
         decision,
@@ -175,7 +184,8 @@ export function ApprovalActions({
         comment,
         decision === "APPROVED" && isFinanceDirector ? assignedId : undefined,
         decision === "APPROVED" && isLineManager ? assignedExecId : undefined,
-        decision === "APPROVED" && isFinanceDirector ? selectedCardId : undefined,
+        cardId,
+        isFinanceDirector && isReimbursement ? reimbursementMethod : undefined,
       );
       setPendingDecision(null);
       if (result.ok) {
@@ -242,7 +252,7 @@ export function ApprovalActions({
       {/* ── FD-only: payment card + finance team assignment ──────────────── */}
       {isFinanceDirector && (
         <>
-          {/* Payment Card — hidden for reimbursements */}
+          {/* Payment Card - standard payment requests */}
           {!isReimbursement && (
             <div className="space-y-1.5">
               <Label>
@@ -291,12 +301,88 @@ export function ApprovalActions({
             </div>
           )}
 
-          {/* Reimbursement info note */}
-          {isFinanceDirector && isReimbursement && (
-            <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
-              <p className="text-xs text-amber-700 font-medium">
-                Expense Reimbursement — no credit card required. Assign a Finance Team member to process the bank transfer.
-              </p>
+          {/* Payment Method - reimbursement requests only */}
+          {isReimbursement && (
+            <div className="space-y-2">
+              <Label>Payment Method <span className="text-red-500">*</span></Label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setReimbursementMethod("BANK_TRANSFER"); setSelectedCardId(""); }}
+                  disabled={busy}
+                  className={[
+                    "flex-1 rounded-lg border-2 px-4 py-2.5 text-sm font-medium transition-colors",
+                    reimbursementMethod === "BANK_TRANSFER"
+                      ? "border-teal-500 bg-teal-50 text-teal-800"
+                      : "border-gray-200 bg-white text-gray-600 hover:border-gray-300",
+                  ].join(" ")}
+                >
+                  🏦 Bank Transfer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReimbursementMethod("CREDIT_CARD")}
+                  disabled={busy}
+                  className={[
+                    "flex-1 rounded-lg border-2 px-4 py-2.5 text-sm font-medium transition-colors",
+                    reimbursementMethod === "CREDIT_CARD"
+                      ? "border-indigo-500 bg-indigo-50 text-indigo-800"
+                      : "border-gray-200 bg-white text-gray-600 hover:border-gray-300",
+                  ].join(" ")}
+                >
+                  💳 Credit Card
+                </button>
+              </div>
+              {/* Credit card picker - shown only when Credit Card is selected */}
+              {reimbursementMethod === "CREDIT_CARD" && (
+                <div className="mt-2">
+                  {selectedCard ? (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+                      <CreditCardDisplay
+                        last4={selectedCard.last4}
+                        cardHolder={selectedCard.cardHolder}
+                        expiryMonth={selectedCard.expiryMonth}
+                        expiryYear={selectedCard.expiryYear}
+                        colorScheme={selectedCard.colorScheme}
+                        currency={selectedCard.currency}
+                        bankName={selectedCard.bankName}
+                        isActive={selectedCard.isActive}
+                        remainingBalance={selectedCard.remainingBalance}
+                        totalAvailable={selectedCard.totalAvailable}
+                        totalSpent={selectedCard.totalSpent}
+                        compact
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setShowCardPicker(true)}
+                          className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
+                        >
+                          Change card →
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowCardPicker(true)}
+                      disabled={busy}
+                      className="w-full flex items-center justify-between rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors disabled:opacity-50"
+                    >
+                      <span>Select Card →</span>
+                      <svg className="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                          d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              )}
+              {reimbursementMethod === "BANK_TRANSFER" && (
+                <p className="text-xs text-teal-700 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">
+                  Finance Team will process a bank transfer to the employee.
+                </p>
+              )}
             </div>
           )}
 

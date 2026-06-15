@@ -235,19 +235,19 @@ function RequestTypesContent() {
 
       <SectionHeader>When to Use Each Type</SectionHeader>
       <ul className="space-y-2 pl-1">
-        <li><strong>Payment Request</strong> — Use this when you want the Finance Team to make a payment to a vendor on behalf of the organisation. The payment has not yet been made.</li>
-        <li><strong>Expense Reimbursement</strong> — Use this when you have already paid for something yourself (e.g. a taxi, office supplies, a business lunch) and need to be paid back. You must upload the receipt at the time of submission.</li>
+        <li><strong>Payment Request</strong> - Use this when you want the Finance Team to make a payment to a vendor on behalf of the organisation. The payment has not yet been made.</li>
+        <li><strong>Expense Reimbursement</strong> - Use this when you have already paid for something yourself (e.g. a taxi, office supplies, a business lunch) and need to be paid back. You must upload the receipt at the time of submission.</li>
       </ul>
 
       <SectionHeader>Fields for Expense Reimbursements</SectionHeader>
       <p>Reimbursement requests have a simplified form compared to payment requests:</p>
       <ul className="space-y-1.5 pl-1">
-        <li><strong>Expense Description</strong> — What you paid for (e.g. &quot;Taxi to client meeting&quot;).</li>
-        <li><strong>Expense Date</strong> — The date you incurred the expense (when you paid).</li>
-        <li><strong>Amount &amp; Currency</strong> — The exact amount you paid.</li>
-        <li><strong>Receipt</strong> — Upload the receipt or bank statement showing the payment. This is required and will be visible to all approvers.</li>
+        <li><strong>Expense Description</strong> - What you paid for (e.g. &quot;Taxi to client meeting&quot;).</li>
+        <li><strong>Expense Date</strong> - The date you incurred the expense (when you paid).</li>
+        <li><strong>Amount &amp; Currency</strong> - The exact amount you paid.</li>
+        <li><strong>Receipt</strong> - Upload the receipt or bank statement showing the payment. This is required and will be visible to all approvers.</li>
       </ul>
-      <InfoBox>Reimbursement requests do not require a Vendor, Business Justification, or Budget Source. The credit card is not charged — Finance processes the reimbursement as a bank transfer to you.</InfoBox>
+      <InfoBox>Reimbursement requests do not require a Vendor, Business Justification, or Budget Source. The credit card is not charged - Finance processes the reimbursement as a bank transfer to you.</InfoBox>
 
       <SectionHeader>Approval Process</SectionHeader>
       <p>Both request types go through the same approval chain (LM → Executive → Finance Director → Finance Team). The difference is at the final step: instead of uploading a vendor receipt, Finance confirms that the bank transfer to you has been made.</p>

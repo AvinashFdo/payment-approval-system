@@ -121,7 +121,7 @@ function getInitials(name: string | null | undefined): string {
 }
 
 function humanCompany(company: string | null | undefined): string {
-  if (!company) return "—";
+  if (!company) return "-";
   if (company === "NEXT_EDUCATION_GROUP") return "NEXT Education Group";
   if (company === "NEXT_CAMPUS") return "NEXT Campus";
   return company;
@@ -224,7 +224,7 @@ export function Sidebar({ user }: SidebarProps) {
         className={[
           "flex flex-col shrink-0 h-screen overflow-hidden",
           "transition-all duration-300 ease-in-out",
-          // Always fixed — content area uses margin-left via CSS variable
+          // Always fixed - content area uses margin-left via CSS variable
           "fixed inset-y-0 left-0 z-50",
           mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
         ].join(" ")}

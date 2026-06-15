@@ -51,7 +51,7 @@ export function DashboardFilters({
           </select>
         </div>
 
-        {/* Custom date range — only visible when period === "custom" */}
+        {/* Custom date range - only visible when period === "custom" */}
         {period === "custom" && (
           <>
             <div className="w-full sm:w-40 flex-shrink-0">
@@ -75,7 +75,7 @@ export function DashboardFilters({
           </>
         )}
 
-        {/* Company — auto-submits to reload filtered department list */}
+        {/* Company - auto-submits to reload filtered department list */}
         <div className="w-full sm:w-52 flex-shrink-0">
           <label className={LABEL_CLS}>Company</label>
           <select
@@ -130,7 +130,7 @@ export function DashboardFilters({
   );
 }
 
-// ── Status filter — rendered inline in the Requests table header ───────────────
+// ── Status filter - rendered inline in the Requests table header ───────────────
 
 const STATUS_TABLE_OPTIONS = [
   { value: "",                label: "All Statuses" },

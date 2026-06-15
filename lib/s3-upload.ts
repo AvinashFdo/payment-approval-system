@@ -6,7 +6,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 // 2. Block all public access: ON
 // 3. IAM user with AmazonS3FullAccess policy
 // 4. Add env vars to Amplify Console: S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET_NAME
-//    Note: AWS_ prefix is reserved by Amplify — use S3_ prefix instead.
+//    Note: AWS_ prefix is reserved by Amplify - use S3_ prefix instead.
 
 const s3 = new S3Client({
   region: process.env.S3_REGION!,

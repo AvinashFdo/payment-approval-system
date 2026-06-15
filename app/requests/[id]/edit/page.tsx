@@ -55,7 +55,7 @@ export default async function EditRequestPage({ params }: Props) {
   const defaultValues = isReimbursement
     ? {
         description: request.description,
-        amount:      String(request.amount),
+        amount:      Number(request.amount).toFixed(2),
         currency:    request.currency,
         expenseDate: request.expenseDate
           ? new Date(request.expenseDate).toISOString().split("T")[0]
@@ -64,7 +64,7 @@ export default async function EditRequestPage({ params }: Props) {
     : {
         description:           request.description,
         vendor:                request.vendor ?? "",
-        amount:                String(request.amount),
+        amount:                Number(request.amount).toFixed(2),
         currency:              request.currency,
         billingCycle:          request.billingCycle,
         businessJustification: request.businessJustification,

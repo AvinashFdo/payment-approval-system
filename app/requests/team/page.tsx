@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { getTeamRequests } from "@/lib/data/requests";
+import { Pagination } from "@/components/pagination";
 import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
 
 interface Props {
@@ -16,7 +17,14 @@ export default async function TeamRequestsPage({ searchParams }: Props) {
   const { search = "", page: pageStr = "1" } = await searchParams;
   const page = Math.max(1, parseInt(pageStr, 10) || 1);
 
-  const { requests, total, totalPages } = await getTeamRequests(user.id, { search, page });
+  const { requests, total, pageSize } = await getTeamRequests(user.id, { search, page });
+
+  function buildBaseUrl() {
+    const p = new URLSearchParams();
+    if (search) p.set("search", search);
+    const qs = p.toString();
+    return `/requests/team${qs ? `?${qs}` : ""}`;
+  }
 
   return (
     <AppShell user={user}>
@@ -93,7 +101,7 @@ export default async function TeamRequestsPage({ searchParams }: Props) {
                           {req.billingCycle} · {req.currentCycle ?? 1}/{req.totalCycles}
                         </span>
                       ) : (
-                        <span className="text-gray-300">—</span>
+                        <span className="text-gray-300">-</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-gray-600 max-w-[120px] truncate">{req.vendor}</td>
@@ -117,23 +125,7 @@ export default async function TeamRequestsPage({ searchParams }: Props) {
           </div>
         </div>
 
-        {totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between text-sm">
-            <p className="text-gray-500">Page {page} of {totalPages}</p>
-            <div className="flex gap-2">
-              {page > 1 && (
-                <Link href={`/requests/team?page=${page - 1}&search=${search}`}>
-                  <Button variant="outline" size="sm">← Previous</Button>
-                </Link>
-              )}
-              {page < totalPages && (
-                <Link href={`/requests/team?page=${page + 1}&search=${search}`}>
-                  <Button variant="outline" size="sm">Next →</Button>
-                </Link>
-              )}
-            </div>
-          </div>
-        )}
+        <Pagination currentPage={page} totalCount={total} pageSize={pageSize} baseUrl={buildBaseUrl()} label="request" />
       </main>
     </AppShell>
   );

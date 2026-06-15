@@ -15,9 +15,11 @@ import {
   execApprovalRequired,
   requestResubmittedToApprover,
   fdApprovedToFinanceTeam,
+  recurringPaymentCancelledToFinanceTeam,
 } from "@/lib/email-templates";
 import { getExchangeRate } from "@/lib/exchange-rate";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
+import { generateApprovalPdf } from "@/lib/generate-approval-pdf";
 
 const EXEC_ROLES: Role[] = ["CEO", "COO", "CHAIRMAN"];
 
@@ -42,6 +44,7 @@ const schema = z.object({
   creditCardId: z.string().optional(),
   budgetSourceId: z.string().optional(),
   budgetJustification: z.string().optional(),
+  reimbursementMethod: z.enum(["BANK_TRANSFER", "CREDIT_CARD"]).optional(),
 }).superRefine((data, ctx) => {
   if (data.requestType === "PAYMENT") {
     if (!data.vendor?.trim()) {
@@ -74,7 +77,7 @@ async function getInitialStatus(userRole: Role, lineManagerId?: string): Promise
   if (userRole === "FINANCE_DIRECTOR") return RequestStatus.PENDING_PAYMENT;
   if (EXEC_ROLES.includes(userRole)) return RequestStatus.FD_REVIEW;
   if (userRole === "LINE_MANAGER") return RequestStatus.EXEC_REVIEW;
-  // EMPLOYEE, FINANCE_TEAM, ADMIN — check if assigned LM is actually FD
+  // EMPLOYEE, FINANCE_TEAM, ADMIN - check if assigned LM is actually FD
   if (lineManagerId) {
     const lm = await db.user.findUnique({
       where: { id: lineManagerId },
@@ -111,6 +114,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     creditCardId: formData.get("creditCardId") || undefined,
     budgetSourceId: (formData.get("budgetSourceId") as string) || undefined,
     budgetJustification: formData.get("budgetJustification") || undefined,
+    reimbursementMethod: (formData.get("reimbursementMethod") as string) || undefined,
   });
 
   if (!parsed.success) {
@@ -145,6 +149,10 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
 
   if (!isReimbursement && isFD && !data.creditCardId) {
     return { ok: false, error: "Please select a payment card for this request." };
+  }
+
+  if (isReimbursement && isFD && data.reimbursementMethod === "CREDIT_CARD" && !data.creditCardId) {
+    return { ok: false, error: "Please select a credit card for this reimbursement." };
   }
 
   // LINE_MANAGER must select an executive
@@ -208,8 +216,11 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
       ...(isFD && data.financeTeamMemberId
         ? { assignedFinanceMemberId: data.financeTeamMemberId }
         : {}),
-      ...(!isReimbursement && isFD && data.creditCardId
+      ...(isFD && data.creditCardId && (!isReimbursement || data.reimbursementMethod === "CREDIT_CARD")
         ? { creditCardId: data.creditCardId }
+        : {}),
+      ...(isFD && isReimbursement && data.reimbursementMethod
+        ? { reimbursementMethod: data.reimbursementMethod }
         : {}),
       ...(isLM && data.execId ? { assignedExecId: data.execId } : {}),
       // Recurring: save duration + totalCycles when frequency is not one-time
@@ -239,7 +250,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     },
   });
 
-  // Expense receipt upload (reimbursements — submitted by requester)
+  // Expense receipt upload (reimbursements - submitted by requester)
   if (isReimbursement) {
     const expenseReceiptFile = formData.get("expenseReceipt");
     if (expenseReceiptFile instanceof File && expenseReceiptFile.size > 0) {
@@ -262,10 +273,10 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
 
   revalidatePath("/requests");
 
-  // FD self-request path: create card balance entry + notify Finance Team — non-blocking
+  // FD self-request path: create card balance entry + notify Finance Team - non-blocking
   if (isFD && status === RequestStatus.PENDING_PAYMENT) {
-    // 1. Card balance deduction (payments only — skip for reimbursements)
-    if (!isReimbursement && data.creditCardId) {
+    // 1. Card balance deduction (payments, and credit-card reimbursements)
+    if (data.creditCardId && (!isReimbursement || data.reimbursementMethod === "CREDIT_CARD")) {
       try {
         const card = await db.creditCard.findUnique({
           where: { id: data.creditCardId },
@@ -327,6 +338,17 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
           select: { email: true, name: true },
         });
         if (assignee?.email) {
+          let pdfAttachment: import("@/lib/email").EmailAttachment | undefined;
+          try {
+            const pdfBuffer = await generateApprovalPdf(request.id);
+            pdfAttachment = {
+              filename: `${request.requestNumber ?? request.id}-assignment.pdf`,
+              content: pdfBuffer,
+              contentType: "application/pdf",
+            };
+          } catch (pdfErr) {
+            console.error("PDF generation failed for FD self-request - sending email without attachment:", pdfErr);
+          }
           await sendEmail(
             assignee.email,
             `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} assigned to you for processing`,
@@ -338,13 +360,14 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
               request.requestNumber,
               requestUrl,
               isReimbursement
-            )
+            ),
+            pdfAttachment ? [pdfAttachment] : undefined
           );
         }
         await createNotification(
           data.financeTeamMemberId,
           isReimbursement ? "Reimbursement Request Assigned" : "Payment Request Assigned",
-          `You have been assigned to process ${isReimbursement ? 'reimbursement' : 'payment'} for ${data.description} — ${amountStr}`,
+          `You have been assigned to process ${isReimbursement ? 'reimbursement' : 'payment'} for ${data.description} - ${amountStr}`,
           request.id
         );
       } catch (notifError) {
@@ -353,7 +376,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     }
   }
 
-  // Email + notification — non-blocking
+  // Email + notification - non-blocking
   try {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
     const requestUrl = `${appUrl}/requests/${request.id}`;
@@ -375,7 +398,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
       await createNotification(
         data.lineManagerId,
         "New Request Awaiting Approval",
-        `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} — ${amountStr}`,
+        `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} - ${amountStr}`,
         request.id
       );
     } else if (status === RequestStatus.EXEC_REVIEW && data.execId) {
@@ -393,7 +416,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
       await createNotification(
         data.execId,
         "Executive Approval Required",
-        `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} — ${amountStr}`,
+        `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} - ${amountStr}`,
         request.id
       );
     } else if (status === RequestStatus.FD_REVIEW) {
@@ -411,8 +434,8 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
       }
       await createNotificationForMany(
         fds.map((u) => u.id),
-        isReimbursement ? "Expense Reimbursement — Approval Required" : "Finance Director Approval Required",
-        `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} — ${amountStr}`,
+        isReimbursement ? "Expense Reimbursement - Approval Required" : "Finance Director Approval Required",
+        `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} - ${amountStr}`,
         request.id
       );
     }
@@ -602,7 +625,7 @@ export async function updateRequest(
   revalidatePath("/requests");
   revalidatePath("/requests/my");
 
-  // On resubmit: notify the relevant approver — non-blocking
+  // On resubmit: notify the relevant approver - non-blocking
   if (isResubmit) {
     try {
       const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
@@ -621,7 +644,7 @@ export async function updateRequest(
       if (dbRequest) {
         const amountStr = `${dbRequest.currency} ${Number(dbRequest.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
 
-        const resubmitSubject = `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} resubmitted — your review required`;
+        const resubmitSubject = `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} resubmitted - your review required`;
         if (newStatus === RequestStatus.LM_REVIEW && dbRequest.requester.lineManagerId) {
           const lm = await db.user.findUnique({
             where: { id: dbRequest.requester.lineManagerId },
@@ -664,6 +687,111 @@ export async function updateRequest(
     } catch (err) {
       console.error("[RESUBMIT] Notification failed:", err);
     }
+  }
+
+  return { ok: true };
+}
+
+// ── Cancel recurring payment ──────────────────────────────────────────────────
+
+export type CancelRecurringResult = { ok: true } | { ok: false; error: string };
+
+export async function cancelRecurringPayment(
+  requestId: string,
+  reason: string
+): Promise<CancelRecurringResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  if (session.user.role !== "FINANCE_DIRECTOR") return { ok: false, error: "Only the Finance Director can cancel recurring payments." };
+
+  if (!reason.trim()) return { ok: false, error: "Please provide a reason for cancellation." };
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    select: {
+      id: true,
+      requestNumber: true,
+      description: true,
+      currency: true,
+      amount: true,
+      totalCycles: true,
+      currentCycle: true,
+      status: true,
+      assignedFinanceMemberId: true,
+      assignedFinanceMember: { select: { email: true, name: true } },
+    },
+  });
+
+  if (!request) return { ok: false, error: "Request not found." };
+  if ((request.totalCycles ?? 0) <= 1) return { ok: false, error: "This is not a recurring payment." };
+  if (request.status !== "COMPLETED") return { ok: false, error: "Only completed recurring requests can be cancelled." };
+
+  const completedCycles = request.currentCycle ?? 1;
+
+  // Auto-scheduled entries use note: "Auto-deducted - Cycle X of N - REQ-2026-NNNN"
+  // Match by requestNumber (or fallback to requestId) to cover both formats
+  const noteIdentifier = request.requestNumber ?? requestId;
+
+  await db.$transaction(async (tx) => {
+    // Delete future auto-scheduled balance entries for this request
+    await tx.cardBalanceEntry.deleteMany({
+      where: {
+        type: "PAYMENT",
+        note: { contains: noteIdentifier },
+        createdAt: { gt: new Date() },
+      },
+    });
+
+    await tx.paymentRequest.update({
+      where: { id: requestId },
+      data: { status: "CANCELLED" },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        requestId,
+        actorId: session.user.id,
+        action: "REQUEST_CANCELLED",
+        metadata: { reason: reason.trim(), completedCycles, totalCycles: request.totalCycles },
+      },
+    });
+  });
+
+  revalidatePath(`/requests/${requestId}`);
+  revalidatePath("/requests");
+  revalidatePath("/approvals");
+
+  // Notify Finance Team member - non-blocking
+  try {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+    const requestUrl = `${appUrl}/requests/${requestId}`;
+
+    if (request.assignedFinanceMember?.email) {
+      await sendEmail(
+        request.assignedFinanceMember.email,
+        `Recurring Payment Cancelled - ${request.requestNumber ?? requestId}`,
+        recurringPaymentCancelledToFinanceTeam(
+          request.description,
+          completedCycles,
+          request.totalCycles!,
+          reason.trim(),
+          request.requestNumber ?? requestId,
+          requestUrl
+        )
+      );
+    }
+
+    if (request.assignedFinanceMemberId) {
+      await createNotification(
+        request.assignedFinanceMemberId,
+        "Recurring Payment Cancelled",
+        `The recurring payment for ${request.description} has been cancelled by the Finance Director after ${completedCycles} cycle${completedCycles !== 1 ? "s" : ""}. No further payments required.`,
+        requestId
+      );
+    }
+
+  } catch (err) {
+    console.error("[Cancel Recurring] Notification failed:", err);
   }
 
   return { ok: true };

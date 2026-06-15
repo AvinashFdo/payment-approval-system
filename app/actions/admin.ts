@@ -42,7 +42,7 @@ export async function updateUser(
 
   const { role, department, lineManagerId, status } = parsed.data;
 
-  // FINANCE_DIRECTOR and CHAIRMAN are global roles — company is always null
+  // FINANCE_DIRECTOR and CHAIRMAN are global roles - company is always null
   const GLOBAL_ROLES = ["FINANCE_DIRECTOR", "CHAIRMAN"] as const;
   const isGlobalRole = GLOBAL_ROLES.includes(role as typeof GLOBAL_ROLES[number]);
   const company = isGlobalRole ? undefined : parsed.data.company;
@@ -79,7 +79,7 @@ export async function updateUser(
   revalidatePath("/admin/users");
   revalidatePath(`/admin/users/${userId}`);
 
-  // Send activation email + in-app notification — non-blocking
+  // Send activation email + in-app notification - non-blocking
   if (isBeingActivated) {
     try {
       const loginUrl = `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/login`;

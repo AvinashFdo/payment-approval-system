@@ -47,13 +47,15 @@ export default async function PaymentDetailPage({ params }: Props) {
             </h1>
             {request.totalCycles && request.totalCycles > 1 && (
               <span className="inline-flex items-center rounded-full bg-indigo-100 px-3 py-1 text-sm font-semibold text-indigo-700">
-                Cycle {request.currentCycle ?? 1} of {request.totalCycles} — {request.billingCycle}
+                Cycle {request.currentCycle ?? 1} of {request.totalCycles} - {request.billingCycle}
               </span>
             )}
           </div>
           <p className="text-sm text-gray-500 mt-0.5">
             {isReimbursement
-              ? "Confirm the bank transfer has been made and close the request."
+              ? request.reimbursementMethod === "CREDIT_CARD"
+                ? "Charge the assigned credit card and upload the receipt."
+                : "Confirm the bank transfer has been made and close the request."
               : "Complete the payment and upload proof of transaction."}
           </p>
         </div>
@@ -69,13 +71,13 @@ export default async function PaymentDetailPage({ params }: Props) {
             <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-4 text-sm">
               {[
                 { label: "Requester",    value: request.requester.name },
-                { label: "Department",   value: request.requester.department ?? "—" },
+                { label: "Department",   value: request.requester.department ?? "-" },
                 { label: "Company",      value: humanCompany(request.requester.company) },
                 { label: "Description",  value: request.description },
                 isReimbursement
-                  ? { label: "Expense Date", value: request.expenseDate ? formatDate(request.expenseDate) : "—" }
-                  : { label: "Payee / Vendor", value: request.vendor ?? "—" },
-                { label: "Approved By",  value: fdApproval?.approver.name ?? "—" },
+                  ? { label: "Expense Date", value: request.expenseDate ? formatDate(request.expenseDate) : "-" }
+                  : { label: "Payee / Vendor", value: request.vendor ?? "-" },
+                { label: "Approved By",  value: fdApproval?.approver.name ?? "-" },
                 {
                   label: "Approved Amount",
                   value: formatCurrency(Number(request.amount), request.currency),
@@ -102,7 +104,35 @@ export default async function PaymentDetailPage({ params }: Props) {
           </CardContent>
         </Card>
 
-        {/* Expense Receipt (submitted by requester) — reimbursements only */}
+        {/* Payment Method - reimbursements only */}
+        {isReimbursement && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm uppercase tracking-wide text-gray-500 font-semibold">
+                Payment Method (set by Finance Director)
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {request.reimbursementMethod === "CREDIT_CARD" ? (
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3">
+                  <p className="text-sm font-medium text-indigo-800">💳 Credit Card</p>
+                  <p className="text-xs text-indigo-600 mt-0.5">
+                    Process this reimbursement by charging the assigned credit card.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-teal-200 bg-teal-50 px-4 py-3">
+                  <p className="text-sm font-medium text-teal-800">🏦 Bank Transfer</p>
+                  <p className="text-xs text-teal-600 mt-0.5">
+                    Process this reimbursement as a bank transfer to the employee.
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Expense Receipt (submitted by requester) - reimbursements only */}
         {isReimbursement && request.reimbursementReceipt && (
           <Card>
             <CardHeader>
@@ -127,8 +157,8 @@ export default async function PaymentDetailPage({ params }: Props) {
           </Card>
         )}
 
-        {/* Payment Card (assigned by FD) — hidden for reimbursements */}
-        {!isReimbursement && (
+        {/* Payment Card (assigned by FD) - shown for all payment requests and credit card reimbursements */}
+        {(!isReimbursement || request.reimbursementMethod === "CREDIT_CARD") && (
           <Card>
             <CardHeader>
               <CardTitle className="text-sm uppercase tracking-wide text-gray-500 font-semibold">
@@ -144,6 +174,7 @@ export default async function PaymentDetailPage({ params }: Props) {
                   expiryYear={request.creditCard.expiryYear ?? undefined}
                   colorScheme={request.creditCard.colorScheme}
                   isActive={request.creditCard.isActive}
+                  currency={request.creditCard.currency}
                   remainingBalance={cardBalance?.remainingBalance}
                   totalAvailable={cardBalance?.totalLimit}
                   totalSpent={cardBalance?.totalSpent}
@@ -175,11 +206,11 @@ export default async function PaymentDetailPage({ params }: Props) {
             <CardContent>
               <div className="rounded-lg bg-indigo-50 border border-indigo-100 px-4 py-3 mb-4">
                 <p className="text-xs text-indigo-800 font-medium">
-                  Process Cycle 1 below. Cycles 2–{request.totalCycles} will be automatically recorded on the card statement once Cycle 1 is completed.
+                  Process Cycle 1 below. Cycles 2-{request.totalCycles} will be automatically recorded on the card statement once Cycle 1 is completed.
                 </p>
               </div>
               <ol className="space-y-2">
-                {/* Cycle 1 — active, handled by Finance Team */}
+                {/* Cycle 1 - active, handled by Finance Team */}
                 {(() => {
                   const cycle1Record = request.recurringCycles?.find((c) => c.cycleNumber === 1);
                   const cycle1Due = getCycleDueDate(request.neededByDate, request.billingCycle, 1);
@@ -224,7 +255,7 @@ export default async function PaymentDetailPage({ params }: Props) {
                     </li>
                   );
                 })()}
-                {/* Cycles 2..N — auto-scheduled */}
+                {/* Cycles 2..N - auto-scheduled */}
                 {Array.from({ length: request.totalCycles - 1 }, (_, i) => {
                   const cycleNum = i + 2;
                   const cycleDate = getCycleDueDate(request.neededByDate, request.billingCycle, cycleNum);
@@ -261,6 +292,7 @@ export default async function PaymentDetailPage({ params }: Props) {
           currentCycle={request.currentCycle ?? 1}
           totalCycles={request.totalCycles ?? null}
           isReimbursement={isReimbursement}
+          reimbursementMethod={request.reimbursementMethod ?? undefined}
         />
       </main>
     </AppShell>

@@ -18,6 +18,7 @@ const STATUS_COLOR: Record<string, string> = {
   REJECTED:          "#dc2626",
   WITHDRAWN:         "#9ca3af",
   CHANGES_REQUESTED: "#ca8a04",
+  CANCELLED:         "#991b1b",
 };
 
 const CURRENCIES = ["USD", "LKR", "AED"] as const;
@@ -98,7 +99,7 @@ export function DashboardCharts({ statusData, volumeData, total, granularity, vo
               />
             </PieChart>
           </ResponsiveContainer>
-          {/* Center label — positioned absolutely over the SVG */}
+          {/* Center label - positioned absolutely over the SVG */}
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
             <span className="text-3xl font-bold text-gray-900">{total}</span>
             <span className="text-xs text-gray-400 mt-0.5">Total</span>

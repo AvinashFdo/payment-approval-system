@@ -118,7 +118,7 @@ export function CreditCardDisplay({
           </span>
         </div>
 
-        {/* Bank name — just above card number */}
+        {/* Bank name - just above card number */}
         {bankName && (
           <div
             className="absolute text-white font-bold uppercase"

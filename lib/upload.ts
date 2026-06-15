@@ -44,7 +44,7 @@ async function saveLocally(file: File, key: string): Promise<UploadResult> {
   try {
     await mkdir(uploadsDir, { recursive: true });
   } catch {
-    // Directory may already exist or parent is read-only — writeFile surfaces real errors
+    // Directory may already exist or parent is read-only - writeFile surfaces real errors
   }
   const fileName = key.replace(/\//g, "-");
   const buffer = Buffer.from(await file.arrayBuffer());

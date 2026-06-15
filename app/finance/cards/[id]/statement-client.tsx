@@ -101,7 +101,7 @@ function buildRows(entries: BalanceEntry[]): StatementRow[] {
       running -= effectiveAmount;
 
       const label = e.requestNumber
-        ? `${e.requestNumber} — ${e.description ?? ""}`
+        ? `${e.requestNumber} - ${e.description ?? ""}`
         : (e.description ?? "Payment");
 
       rows.push({
@@ -133,7 +133,7 @@ function fmt(n: number) {
 }
 
 function fmtDate(d: Date | null) {
-  if (!d) return "—";
+  if (!d) return "-";
   return new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", year: "numeric" }).format(new Date(d));
 }
 
@@ -264,7 +264,7 @@ export function CardStatement({
   const monthName = MONTH_NAMES[month - 1];
   const canEdit = userRole === "FINANCE_DIRECTOR" || userRole === "FINANCE_TEAM";
 
-  // Month/Year selector — from January 2026 up to the current month
+  // Month/Year selector - from January 2026 up to the current month
   const options: { label: string; month: number; year: number }[] = [];
   const now = new Date();
   let selY = now.getFullYear();
@@ -322,7 +322,7 @@ export function CardStatement({
             if (isAdjusted) {
               debitCell += "*";
               adjustmentFootnotes.push(
-                `* ${r.label}: Adjusted from ${card.currency} ${fmt(r.rawDebit!)} — verified against bank statement by ${r.adjustedBy ?? "unknown"}`
+                `* ${r.label}: Adjusted from ${card.currency} ${fmt(r.rawDebit!)} - verified against bank statement by ${r.adjustedBy ?? "unknown"}`
               );
             }
             // Original currency reference without rate (if adjusted)
@@ -514,7 +514,7 @@ export function CardStatement({
                             </>
                           )}
 
-                          {/* Original currency reference — no rate shown when adjusted */}
+                          {/* Original currency reference - no rate shown when adjusted */}
                           {row.originalCurrency && row.originalAmount != null && (
                             <span className="block text-xs text-gray-400 font-normal">
                               ({row.originalCurrency} {fmt(row.originalAmount)}
@@ -523,7 +523,7 @@ export function CardStatement({
                           )}
                         </div>
 
-                        {/* Edit button — FD and Finance Team only */}
+                        {/* Edit button - FD and Finance Team only */}
                         {canEdit && row.entryId && (
                           <button
                             onClick={() => setEditingEntry({ id: row.entryId!, amount: row.debit! })}

@@ -234,7 +234,19 @@ export async function getPendingApprovals(userId: string, role: Role) {
 
   return db.paymentRequest.findMany({
     where,
-    include: {
+    select: {
+      id: true,
+      requestNumber: true,
+      description: true,
+      vendor: true,
+      amount: true,
+      currency: true,
+      status: true,
+      requestType: true,
+      billingCycle: true,
+      totalCycles: true,
+      currentCycle: true,
+      createdAt: true,
       requester: { select: { name: true, company: true, department: true } },
     },
     orderBy: { createdAt: "asc" },

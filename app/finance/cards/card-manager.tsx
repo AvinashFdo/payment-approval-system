@@ -283,7 +283,7 @@ function AddCardModal({ onClose }: { onClose: () => void }) {
           <div className="grid grid-cols-2 gap-4">
             <Field label="Expiry Month (optional)">
               <Select name="expiryMonth" disabled={isPending}>
-                <option value="">—</option>
+                <option value="">-</option>
                 {MONTHS.map((m) => (
                   <option key={m.value} value={m.value}>{m.label}</option>
                 ))}
@@ -291,7 +291,7 @@ function AddCardModal({ onClose }: { onClose: () => void }) {
             </Field>
             <Field label="Expiry Year (optional)">
               <Select name="expiryYear" disabled={isPending}>
-                <option value="">—</option>
+                <option value="">-</option>
                 {YEARS.map((y) => (
                   <option key={y} value={y % 100}>{String(y % 100).padStart(2, "0")}</option>
                 ))}
@@ -300,9 +300,9 @@ function AddCardModal({ onClose }: { onClose: () => void }) {
           </div>
           <Field label="Card Currency">
             <Select name="currency" defaultValue="USD" disabled={isPending}>
-              <option value="USD">USD – US Dollar</option>
-              <option value="LKR">LKR – Sri Lankan Rupee</option>
-              <option value="AED">AED – UAE Dirham</option>
+              <option value="USD">USD - US Dollar</option>
+              <option value="LKR">LKR - Sri Lankan Rupee</option>
+              <option value="AED">AED - UAE Dirham</option>
             </Select>
           </Field>
           {error && <p className="text-sm text-red-600">{error}</p>}
@@ -374,7 +374,7 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
               key={card.id}
               className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-4 min-w-0"
             >
-              {/* Virtual card — links to statement */}
+              {/* Virtual card - links to statement */}
               <Link href={`/finance/cards/${card.id}`} className="block hover:opacity-90 transition-opacity">
                 <CreditCardDisplay
                   last4={card.last4}

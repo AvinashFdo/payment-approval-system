@@ -42,8 +42,8 @@ export async function completePayment(
 
   const isReimbursement = request.requestType === 'REIMBURSEMENT';
   const file = formData.get("receipt") as File | null;
-  if (!isReimbursement && (!file || file.size === 0)) {
-    return { ok: false, error: "Receipt file is required." };
+  if (!file || file.size === 0) {
+    return { ok: false, error: "Proof of payment is required." };
   }
 
   const maxBytes = 10 * 1024 * 1024;
@@ -90,7 +90,7 @@ export async function completePayment(
           exchangeRate: requestCurrency !== cardCurrency ? new Prisma.Decimal(rate) : null,
           month: cycleDate.getMonth() + 1,
           year: cycleDate.getFullYear(),
-          note: `Auto-deducted — Cycle ${cycle} of ${totalCycles} — ${request.requestNumber ?? requestId}`,
+          note: `Auto-deducted - Cycle ${cycle} of ${totalCycles} - ${request.requestNumber ?? requestId}`,
           createdBy: session.user.id,
           createdAt: cycleDate,
         });
@@ -170,7 +170,7 @@ export async function completePayment(
 
       await sendEmail(
         request.requester.email,
-        `Recurring payment set up — ${request.description}`,
+        `Recurring payment set up - ${request.description}`,
         recurringPaymentSetupToRequester(
           request.description,
           amountStr,
@@ -196,9 +196,9 @@ export async function completePayment(
       if (fdEmails.length > 0) {
         await sendEmail(
           fdEmails,
-          `Recurring payment set up — ${request.description}`,
+          `Recurring payment set up - ${request.description}`,
           recurringPaymentSetupToFD(
-            request.requester.name ?? "—",
+            request.requester.name ?? "-",
             request.description,
             amountStr,
             totalCycles,
@@ -261,7 +261,7 @@ export async function completePayment(
   revalidatePath("/payments");
   revalidatePath("/dashboard");
 
-  // Email notifications — non-blocking
+  // Email notifications - non-blocking
   try {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
     const requestUrl = `${appUrl}/requests/${requestId}`;

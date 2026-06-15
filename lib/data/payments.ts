@@ -1,16 +1,37 @@
 import { db } from "@/lib/db";
 
-export async function getAssignedPayments(userId: string) {
-  return db.paymentRequest.findMany({
-    where: {
-      assignedFinanceMemberId: userId,
-      status: "PENDING_PAYMENT",
-    },
-    include: {
-      requester: { select: { name: true, company: true } },
-    },
-    orderBy: { neededByDate: "asc" },
-  });
+const PAGE_SIZE = 5;
+
+function buildSearchFilter(search?: string) {
+  if (!search) return {};
+  return {
+    OR: [
+      { description:     { contains: search, mode: "insensitive" as const } },
+      { requestNumber:   { contains: search, mode: "insensitive" as const } },
+      { requester: { name: { contains: search, mode: "insensitive" as const } } },
+    ],
+  };
+}
+
+export async function getAssignedPayments(userId: string, search?: string, page = 1) {
+  const where = {
+    assignedFinanceMemberId: userId,
+    status: "PENDING_PAYMENT" as const,
+    ...buildSearchFilter(search),
+  };
+
+  const [requests, totalCount] = await Promise.all([
+    db.paymentRequest.findMany({
+      where,
+      include: { requester: { select: { name: true, company: true } } },
+      orderBy: { neededByDate: "asc" },
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+    }),
+    db.paymentRequest.count({ where }),
+  ]);
+
+  return { requests, totalCount };
 }
 
 export async function getPaymentForProcessing(id: string, userId: string) {
@@ -38,33 +59,45 @@ export async function getPaymentForProcessing(id: string, userId: string) {
   return request;
 }
 
-export async function getCompletedPayments(userId: string) {
-  return db.paymentRequest.findMany({
-    where: {
-      assignedFinanceMemberId: userId,
-      status: "COMPLETED",
-    },
-    include: {
-      requester: { select: { name: true, company: true } },
-    },
-    orderBy: { updatedAt: "desc" },
-  });
+export async function getCompletedPayments(userId: string, search?: string, page = 1) {
+  const where = {
+    assignedFinanceMemberId: userId,
+    status: "COMPLETED" as const,
+    ...buildSearchFilter(search),
+  };
+
+  const [requests, totalCount] = await Promise.all([
+    db.paymentRequest.findMany({
+      where,
+      include: { requester: { select: { name: true, company: true } } },
+      orderBy: { updatedAt: "desc" },
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+    }),
+    db.paymentRequest.count({ where }),
+  ]);
+
+  return { requests, totalCount };
 }
 
 export async function getPaymentTypeCounts(userId: string) {
-  const [creditCard, reimbursement] = await Promise.all([
+  const [creditCard, reimbursement, pending, completed] = await Promise.all([
     db.paymentRequest.count({
       where: { assignedFinanceMemberId: userId, requestType: "PAYMENT" },
     }),
     db.paymentRequest.count({
       where: { assignedFinanceMemberId: userId, requestType: "REIMBURSEMENT" },
     }),
+    db.paymentRequest.count({
+      where: { assignedFinanceMemberId: userId, status: "PENDING_PAYMENT" },
+    }),
+    db.paymentRequest.count({
+      where: { assignedFinanceMemberId: userId, status: "COMPLETED" },
+    }),
   ]);
-  return { creditCard, reimbursement };
+  return { creditCard, reimbursement, pending, completed };
 }
 
-export type AssignedPayment = Awaited<ReturnType<typeof getAssignedPayments>>[number];
-export type CompletedPayment = Awaited<ReturnType<typeof getCompletedPayments>>[number];
-export type PaymentForProcessing = NonNullable<
-  Awaited<ReturnType<typeof getPaymentForProcessing>>
->;
+export type AssignedPayment  = Awaited<ReturnType<typeof getAssignedPayments>>["requests"][number];
+export type CompletedPayment = Awaited<ReturnType<typeof getCompletedPayments>>["requests"][number];
+export type PaymentForProcessing = NonNullable<Awaited<ReturnType<typeof getPaymentForProcessing>>>;

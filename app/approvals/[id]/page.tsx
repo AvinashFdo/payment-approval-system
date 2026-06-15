@@ -51,7 +51,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
   const [financeTeamMembers, execUsers, rawActiveCards] = await Promise.all([
     isFinanceDirector ? getFinanceTeamMembers() : Promise.resolve([]),
     isLineManager ? getExecUsers(request.requester.company) : Promise.resolve([]),
-    isFinanceDirector && request.requestType !== "REIMBURSEMENT"
+    isFinanceDirector
       ? db.creditCard.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } })
       : Promise.resolve([]),
   ]);
@@ -141,7 +141,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
                   ))}
                 </dl>
 
-                {/* Payment Schedule — recurring payments only */}
+                {/* Payment Schedule - recurring payments only */}
                 {!isReimbursement && request.totalCycles != null && request.totalCycles > 1 && (
                   <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 mb-1">
@@ -176,7 +176,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
                   </dd>
                 </div>
 
-                {/* Budget Source — hidden for reimbursements */}
+                {/* Budget Source - hidden for reimbursements */}
                 {request.requestType !== "REIMBURSEMENT" && (request.budgetSource || request.budgetJustification) && (
                   <div className="mt-5 pt-5 border-t border-gray-100 space-y-2">
                     <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide">

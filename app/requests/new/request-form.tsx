@@ -21,11 +21,11 @@ import { CreditCardDisplay } from "@/components/credit-card-display";
 import { CreditCard, Receipt } from "lucide-react";
 
 const CURRENCIES = [
-  { value: "USD", label: "USD – US Dollar" },
-  { value: "AED", label: "AED – UAE Dirham" },
-  { value: "LKR", label: "LKR – Sri Lankan Rupee" },
-  { value: "EUR", label: "EUR – Euro" },
-  { value: "GBP", label: "GBP – British Pound" },
+  { value: "USD", label: "USD - US Dollar" },
+  { value: "AED", label: "AED - UAE Dirham" },
+  { value: "LKR", label: "LKR - Sri Lankan Rupee" },
+  { value: "EUR", label: "EUR - Euro" },
+  { value: "GBP", label: "GBP - British Pound" },
 ];
 const BILLING_CYCLES = ["One-time", "Monthly", "Quarterly", "Annual"];
 
@@ -150,7 +150,7 @@ function RouteStep({ label, sub, state }: RouteStepProps) {
         state === "pending" && "border-gray-200 bg-white text-gray-400",
         state === "skipped" && "border-gray-200 bg-gray-100 text-gray-400",
       )}>
-        {state === "done" ? "✓" : state === "skipped" ? "–" : ""}
+        {state === "done" ? "✓" : state === "skipped" ? "-" : ""}
       </div>
       <div>
         <p className={cn("text-sm font-medium",
@@ -257,12 +257,13 @@ export function RequestForm({
   const [showCardPicker, setShowCardPicker] = useState(false);
   const [expenseReceiptFile, setExpenseReceiptFile] = useState<File | null>(null);
   const expenseReceiptRef = useRef<HTMLInputElement>(null);
+  const [reimbursementMethod, setReimbursementMethod] = useState<"BANK_TRANSFER" | "CREDIT_CARD">("BANK_TRANSFER");
 
   const isLMRequester   = userRole === "LINE_MANAGER";
   const isFDRequester   = userRole === "FINANCE_DIRECTOR";
   const isExecRequester = (EXEC_ROLES as readonly string[]).includes(userRole);
   const selectedCard    = activeCards.find((c) => c.id === selectedCardId) ?? null;
-  // Pre-fill applies to regular employees/admins/finance_team — not LM/FD/exec
+  // Pre-fill applies to regular employees/admins/finance_team - not LM/FD/exec
   const showPrefilledLM = !!userLineManager && !isLMRequester && !isFDRequester && !isExecRequester;
 
   const {
@@ -304,7 +305,7 @@ export function RequestForm({
     }
   }, [requestTypeValue, setValue]);
 
-  // Effective LM name/role for sidebar — prefer the pre-filled object, fall back to selected
+  // Effective LM name/role for sidebar - prefer the pre-filled object, fall back to selected
   const effectiveLMName   = userLineManager?.name ?? selectedLM?.name ?? null;
   const effectiveLMIsFD   = userLineManager
     ? userLineManager.role === "FINANCE_DIRECTOR"
@@ -329,6 +330,10 @@ export function RequestForm({
         setServerError("Please assign a Finance Team member to process this reimbursement.");
         return;
       }
+      if (isFDRequester && reimbursementMethod === "CREDIT_CARD" && !selectedCardId) {
+        setServerError("Please select a credit card for this reimbursement.");
+        return;
+      }
       const fd = new FormData();
       fd.append("requestType", "REIMBURSEMENT");
       fd.append("department", values.department);
@@ -343,6 +348,10 @@ export function RequestForm({
       if (values.expenseDate) fd.append("expenseDate", values.expenseDate);
       if (values.lineManagerId) fd.append("lineManagerId", values.lineManagerId);
       if (values.financeTeamMemberId) fd.append("financeTeamMemberId", values.financeTeamMemberId);
+      if (isFDRequester) {
+        fd.append("reimbursementMethod", reimbursementMethod);
+        if (reimbursementMethod === "CREDIT_CARD" && selectedCardId) fd.append("creditCardId", selectedCardId);
+      }
       fd.append("expenseReceipt", expenseReceiptFile);
       startTransition(async () => {
         const result = await createRequest(fd);
@@ -442,14 +451,14 @@ export function RequestForm({
             </div>
           )}
 
-          {/* Payment Details Card — shown only for PAYMENT type */}
+          {/* Payment Details Card - shown only for PAYMENT type */}
           {!isReimbursement && (
             <Card>
               <CardHeader>
                 <CardTitle>Payment Details</CardTitle>
               </CardHeader>
               <CardContent className="space-y-5">
-                {/* Row 1 — Department + Currency */}
+                {/* Row 1 - Department + Currency */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Department" error={errors.department?.message}>
                     {userDepartment ? (
@@ -460,7 +469,7 @@ export function RequestForm({
                       </>
                     ) : (
                       <Select {...register("department")} defaultValue="">
-                        <option value="">— Not assigned —</option>
+                        <option value="">- Not assigned -</option>
                         {DEPARTMENTS.map((d) => (
                           <option key={d} value={d}>{d}</option>
                         ))}
@@ -479,7 +488,7 @@ export function RequestForm({
                   <Input placeholder="e.g. Annual software license, office supplies, consulting fee" {...register("description")} />
                 </Field>
 
-                {/* Row 2 — Vendor + LM / Exec / Finance Team */}
+                {/* Row 2 - Vendor + LM / Exec / Finance Team */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Payee / Vendor" error={errors.vendor?.message}>
                     <Input placeholder="e.g. Adobe Inc." {...register("vendor")} />
@@ -519,7 +528,7 @@ export function RequestForm({
                           <option value="">Select line manager</option>
                           {lineManagers.map((lm) => (
                             <option key={lm.id} value={lm.id}>
-                              {lm.name}{lm.department ? ` — ${lm.department}` : ""}
+                              {lm.name}{lm.department ? ` - ${lm.department}` : ""}
                             </option>
                           ))}
                         </Select>
@@ -528,7 +537,7 @@ export function RequestForm({
                   )}
                 </div>
 
-                {/* Payment Card — required for FD requesters */}
+                {/* Payment Card - required for FD requesters */}
                 {isFDRequester && (
                   <div className="space-y-1.5">
                     <Label>
@@ -576,7 +585,7 @@ export function RequestForm({
                   </div>
                 )}
 
-                {/* Row 3 — Amount + Frequency */}
+                {/* Row 3 - Amount + Frequency */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Amount" error={errors.amount?.message}>
                     <Input
@@ -603,7 +612,7 @@ export function RequestForm({
                   </Field>
                 </div>
 
-                {/* Duration — shown only for recurring billing cycles */}
+                {/* Duration - shown only for recurring billing cycles */}
                 {watchedValues.billingCycle && watchedValues.billingCycle !== "One-time" && (
                   <Field label="Number of Cycles (Duration) *" error={errors.duration?.message}>
                     <Input
@@ -640,7 +649,7 @@ export function RequestForm({
                 {/* Budget Source */}
                 <Field label="Budget Source" error={errors.budgetSourceId?.message}>
                   <Select {...register("budgetSourceId")}>
-                    <option value="">— Select budget source —</option>
+                    <option value="">- Select budget source -</option>
                     {budgetSources.map((bs) => (
                       <option key={bs.id} value={bs.id}>{bs.name}</option>
                     ))}
@@ -648,7 +657,7 @@ export function RequestForm({
                   </Select>
                 </Field>
 
-                {/* Budget justification — shown only when "Not Budgeted" is selected */}
+                {/* Budget justification - shown only when "Not Budgeted" is selected */}
                 {watchedValues.budgetSourceId === "NOT_BUDGETED" && (
                   <Field label="Budget Justification" error={errors.budgetJustification?.message}>
                     <Textarea
@@ -659,7 +668,7 @@ export function RequestForm({
                   </Field>
                 )}
 
-                {/* Row 4 — Date + Attachment */}
+                {/* Row 4 - Date + Attachment */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Needed By Date" error={errors.neededByDate?.message}>
                     <Input type="date" {...register("neededByDate")} />
@@ -685,14 +694,14 @@ export function RequestForm({
             </Card>
           )}
 
-          {/* Expense Details Card — shown only for REIMBURSEMENT type */}
+          {/* Expense Details Card - shown only for REIMBURSEMENT type */}
           {isReimbursement && (
             <Card>
               <CardHeader>
                 <CardTitle>Expense Details</CardTitle>
               </CardHeader>
               <CardContent className="space-y-5">
-                {/* Row 1 — Department + Currency */}
+                {/* Row 1 - Department + Currency */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Department" error={errors.department?.message}>
                     {userDepartment ? (
@@ -702,7 +711,7 @@ export function RequestForm({
                       </>
                     ) : (
                       <Select {...register("department")} defaultValue="">
-                        <option value="">— Not assigned —</option>
+                        <option value="">- Not assigned -</option>
                         {DEPARTMENTS.map((d) => (
                           <option key={d} value={d}>{d}</option>
                         ))}
@@ -715,6 +724,103 @@ export function RequestForm({
                     </Select>
                   </Field>
                 </div>
+
+                {/* Payment Method - FD reimbursement only */}
+                {isFDRequester && (
+                  <div className="space-y-1.5">
+                    <Label>Payment Method <span className="text-red-500">*</span></Label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setReimbursementMethod("BANK_TRANSFER")}
+                        className={[
+                          "flex items-center gap-2 rounded-lg border-2 p-3 text-left transition-all",
+                          reimbursementMethod === "BANK_TRANSFER"
+                            ? "border-teal-500 bg-teal-50"
+                            : "border-gray-200 bg-white hover:border-gray-300",
+                        ].join(" ")}
+                      >
+                        <span className="text-lg">🏦</span>
+                        <div>
+                          <p className={`text-sm font-semibold ${reimbursementMethod === "BANK_TRANSFER" ? "text-teal-800" : "text-gray-700"}`}>
+                            Bank Transfer
+                          </p>
+                          <p className={`text-xs ${reimbursementMethod === "BANK_TRANSFER" ? "text-teal-600" : "text-gray-400"}`}>
+                            Transfer to employee account
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReimbursementMethod("CREDIT_CARD")}
+                        className={[
+                          "flex items-center gap-2 rounded-lg border-2 p-3 text-left transition-all",
+                          reimbursementMethod === "CREDIT_CARD"
+                            ? "border-indigo-500 bg-indigo-50"
+                            : "border-gray-200 bg-white hover:border-gray-300",
+                        ].join(" ")}
+                      >
+                        <span className="text-lg">💳</span>
+                        <div>
+                          <p className={`text-sm font-semibold ${reimbursementMethod === "CREDIT_CARD" ? "text-indigo-800" : "text-gray-700"}`}>
+                            Credit Card
+                          </p>
+                          <p className={`text-xs ${reimbursementMethod === "CREDIT_CARD" ? "text-indigo-600" : "text-gray-400"}`}>
+                            Charge to company card
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Card picker - FD + Credit Card reimbursement */}
+                {isFDRequester && reimbursementMethod === "CREDIT_CARD" && (
+                  <div className="space-y-1.5">
+                    <Label>
+                      Payment Card <span className="text-red-500">*</span>
+                    </Label>
+                    {selectedCard ? (
+                      <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+                        <CreditCardDisplay
+                          last4={selectedCard.last4}
+                          cardHolder={selectedCard.cardHolder}
+                          expiryMonth={selectedCard.expiryMonth ?? undefined}
+                          expiryYear={selectedCard.expiryYear ?? undefined}
+                          colorScheme={selectedCard.colorScheme}
+                          currency={selectedCard.currency}
+                          isActive={selectedCard.isActive}
+                          remainingBalance={selectedCard.remainingBalance}
+                          totalAvailable={selectedCard.totalAvailable}
+                          totalSpent={selectedCard.totalSpent}
+                          compact
+                        />
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setShowCardPicker(true)}
+                            className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
+                          >
+                            Change card →
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowCardPicker(true)}
+                        disabled={isPending}
+                        className="w-full flex items-center justify-between rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors disabled:opacity-50"
+                      >
+                        <span>Select Card →</span>
+                        <svg className="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                            d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Line Manager (for routing) */}
                 {!isLMRequester && !isFDRequester && !isExecRequester && (
@@ -730,7 +836,7 @@ export function RequestForm({
                         <option value="">Select line manager</option>
                         {lineManagers.map((lm) => (
                           <option key={lm.id} value={lm.id}>
-                            {lm.name}{lm.department ? ` — ${lm.department}` : ""}
+                            {lm.name}{lm.department ? ` - ${lm.department}` : ""}
                           </option>
                         ))}
                       </Select>
@@ -738,7 +844,7 @@ export function RequestForm({
                   </Field>
                 )}
 
-                {/* Finance Team assignment — required when FD submits a reimbursement */}
+                {/* Finance Team assignment - required when FD submits a reimbursement */}
                 {isFDRequester && (
                   <Field label="Assign to Finance Team Member" error={errors.financeTeamMemberId?.message}>
                     <Select {...register("financeTeamMemberId")}>
@@ -758,7 +864,7 @@ export function RequestForm({
                   />
                 </Field>
 
-                {/* Row 2 — Expense Date + Amount */}
+                {/* Row 2 - Expense Date + Amount */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Expense Date" error={errors.expenseDate?.message}>
                     <Input
@@ -873,23 +979,23 @@ export function RequestForm({
               <Separator />
               {isFDRequester ? (
                 <>
-                  <RouteStep label="Line Manager" sub="Skipped — you are Finance Director" state="skipped" />
+                  <RouteStep label="Line Manager" sub="Skipped - you are Finance Director" state="skipped" />
                   <Separator />
-                  <RouteStep label="Executive" sub="Skipped — you are Finance Director" state="skipped" />
+                  <RouteStep label="Executive" sub="Skipped - you are Finance Director" state="skipped" />
                   <Separator />
-                  <RouteStep label="Finance Director" sub="Skipped — you are Finance Director" state="skipped" />
+                  <RouteStep label="Finance Director" sub="Skipped - you are Finance Director" state="skipped" />
                 </>
               ) : isExecRequester ? (
                 <>
-                  <RouteStep label="Line Manager" sub="Skipped — you are an executive" state="skipped" />
+                  <RouteStep label="Line Manager" sub="Skipped - you are an executive" state="skipped" />
                   <Separator />
-                  <RouteStep label="Executive" sub="Skipped — you are an executive" state="skipped" />
+                  <RouteStep label="Executive" sub="Skipped - you are an executive" state="skipped" />
                   <Separator />
                   <RouteStep label="Finance Director" state="pending" />
                 </>
               ) : isLMRequester ? (
                 <>
-                  <RouteStep label="Line Manager" sub="Skipped — you are a Line Manager" state="skipped" />
+                  <RouteStep label="Line Manager" sub="Skipped - you are a Line Manager" state="skipped" />
                   <Separator />
                   <RouteStep
                     label="Executive"
@@ -903,7 +1009,7 @@ export function RequestForm({
                 <>
                   <RouteStep
                     label="Line Manager"
-                    sub="Skipped — Line Manager is Finance Director"
+                    sub="Skipped - Line Manager is Finance Director"
                     state="skipped"
                   />
                   <Separator />
@@ -950,18 +1056,18 @@ export function RequestForm({
               {isReimbursement ? (
                 <dl className="space-y-2 text-sm">
                   {[
-                    { label: "Description", value: watchedValues.description || "—" },
+                    { label: "Description", value: watchedValues.description || "-" },
                     {
                       label: "Amount",
                       value: watchedValues.amount && watchedValues.currency
                         ? formatCurrency(Number(watchedValues.amount).toFixed(2), watchedValues.currency)
-                        : "—",
+                        : "-",
                     },
                     {
                       label: "Expense Date",
                       value: watchedValues.expenseDate
                         ? new Date(watchedValues.expenseDate).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })
-                        : "—",
+                        : "-",
                     },
                     { label: "Receipt", value: expenseReceiptFile ? expenseReceiptFile.name : "Not uploaded" },
                   ].map(({ label, value }) => (
@@ -974,18 +1080,18 @@ export function RequestForm({
               ) : (
                 <dl className="space-y-2 text-sm">
                   {[
-                    { label: "Description", value: watchedValues.description || "—" },
-                    { label: "Payee",       value: watchedValues.vendor || "—" },
+                    { label: "Description", value: watchedValues.description || "-" },
+                    { label: "Payee",       value: watchedValues.vendor || "-" },
                     {
                       label: "Amount",
                       value: watchedValues.amount && watchedValues.currency
                         ? formatCurrency(Number(watchedValues.amount).toFixed(2), watchedValues.currency)
-                        : "—",
+                        : "-",
                     },
                     {
                       label: "Frequency",
                       value: (() => {
-                        if (!watchedValues.billingCycle) return "—";
+                        if (!watchedValues.billingCycle) return "-";
                         if (watchedValues.billingCycle === "One-time") return "One-time";
                         if (watchedValues.duration && parseInt(watchedValues.duration, 10) >= 2) {
                           return `${watchedValues.billingCycle} · Cycle 1 of ${watchedValues.duration}`;
@@ -997,7 +1103,7 @@ export function RequestForm({
                       label: "Needed by",
                       value: watchedValues.neededByDate
                         ? new Date(watchedValues.neededByDate).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })
-                        : "—",
+                        : "-",
                     },
                   ].map(({ label, value }) => (
                     <div key={label} className="flex justify-between gap-2">

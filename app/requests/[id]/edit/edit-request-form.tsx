@@ -14,15 +14,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 const CURRENCIES = [
-  { value: "USD", label: "USD – US Dollar" },
-  { value: "AED", label: "AED – UAE Dirham" },
-  { value: "LKR", label: "LKR – Sri Lankan Rupee" },
-  { value: "EUR", label: "EUR – Euro" },
-  { value: "GBP", label: "GBP – British Pound" },
+  { value: "USD", label: "USD - US Dollar" },
+  { value: "AED", label: "AED - UAE Dirham" },
+  { value: "LKR", label: "LKR - Sri Lankan Rupee" },
+  { value: "EUR", label: "EUR - Euro" },
+  { value: "GBP", label: "GBP - British Pound" },
 ];
 const BILLING_CYCLES = ["One-time", "Monthly", "Quarterly", "Annual"];
 
-// All fields optional at the schema level — superRefine enforces conditional requirements
+// All fields optional at the schema level - superRefine enforces conditional requirements
 const baseSchema = z.object({
   description:           z.string().min(1, "Required"),
   amount:                z.string().min(1, "Required").refine(
@@ -104,7 +104,7 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
 
   const schema = makeSchema(isReimbursement);
 
-  const { register, handleSubmit, watch, formState: { errors } } = useForm<FormValues>({
+  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues,
   });
@@ -154,7 +154,17 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
 
           <div className="grid grid-cols-2 gap-4">
             <Field label="Amount" error={errors.amount?.message}>
-              <Input type="number" step="0.01" min="0" placeholder="0.00" {...register("amount")} />
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0.00"
+                {...register("amount")}
+                onBlur={(e) => {
+                  const v = parseFloat(e.target.value);
+                  if (!isNaN(v)) setValue("amount", v.toFixed(2));
+                }}
+              />
             </Field>
             <Field label="Currency" error={errors.currency?.message}>
               <Select {...register("currency")}>
@@ -196,7 +206,7 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
 
               <Field label="Budget Source" error={errors.budgetSourceId?.message}>
                 <Select {...register("budgetSourceId")}>
-                  <option value="">— Select budget source —</option>
+                  <option value="">- Select budget source -</option>
                   {budgetSources.map((bs) => (
                     <option key={bs.id} value={bs.id}>{bs.name}</option>
                   ))}

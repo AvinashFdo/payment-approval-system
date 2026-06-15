@@ -54,7 +54,7 @@ export default async function ApprovalsPage() {
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                         </svg>
                       </div>
-                      <p className="text-gray-500 text-sm">All caught up — no pending approvals.</p>
+                      <p className="text-gray-500 text-sm">All caught up - no pending approvals.</p>
                     </div>
                   </td>
                 </tr>
@@ -62,8 +62,17 @@ export default async function ApprovalsPage() {
                 requests.map((req) => (
                   <tr key={req.id} className="hover:bg-indigo-50/30 transition-colors">
                     <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</td>
-                    <td className="px-4 py-3 font-medium text-gray-900 max-w-[150px] truncate">
-                      {req.description}
+                    <td className="px-4 py-3 max-w-[180px]">
+                      <p className="font-medium text-gray-900 truncate">{req.description}</p>
+                      {req.requestType === "REIMBURSEMENT" ? (
+                        <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 mt-0.5">
+                          Reimbursement
+                        </span>
+                      ) : req.totalCycles && req.totalCycles > 1 ? (
+                        <span className="inline-flex items-center rounded-full bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-600 mt-0.5">
+                          {req.billingCycle} · {req.currentCycle ?? 1}/{req.totalCycles}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3 text-gray-600 max-w-[120px] truncate">{req.vendor}</td>
                     <td className="px-4 py-3 text-xs">

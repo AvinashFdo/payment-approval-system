@@ -75,7 +75,7 @@ function buildSteps(props: ApprovalTimelineProps): TimelineStep[] {
     {
       label: "Line Manager Review",
       sublabel: isLMRequester || isExecRequester
-        ? "Skipped — requester is a manager"
+        ? "Skipped - requester is a manager"
         : lmApproval?.approver.name,
       stageStatus: isLMRequester || isExecRequester
         ? "skipped"
@@ -94,7 +94,7 @@ function buildSteps(props: ApprovalTimelineProps): TimelineStep[] {
     {
       label: "Executive Review",
       sublabel: isExecRequester
-        ? "Skipped — requester is an executive"
+        ? "Skipped - requester is an executive"
         : execApproval?.approver.name ?? assignedExec?.name,
       stageStatus: isExecRequester
         ? "skipped"
@@ -177,7 +177,7 @@ export function ApprovalTimeline(props: ApprovalTimelineProps) {
                 ) : isAmberActive ? (
                   "↩"
                 ) : isSkipped ? (
-                  "—"
+                  "-"
                 ) : (
                   i + 1
                 )}

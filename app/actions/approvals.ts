@@ -17,6 +17,7 @@ import {
   changesRequestedToRequester,
 } from "@/lib/email-templates";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
+import { generateApprovalPdf } from "@/lib/generate-approval-pdf";
 
 const EXEC_ROLES = ["CEO", "COO", "CHAIRMAN"] as const;
 
@@ -30,6 +31,7 @@ export async function submitApproval(
   assignedFinanceMemberId?: string,
   assignedExecId?: string,
   creditCardId?: string,
+  reimbursementMethod?: string,
 ): Promise<ApprovalResult> {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };
@@ -65,9 +67,12 @@ export async function submitApproval(
     return { ok: false, error: "Please assign a Finance Team member." };
   }
 
-  // FD must select a payment card when approving (not required for reimbursements)
+  // FD must select a payment card when approving (not required for reimbursements unless CREDIT_CARD method chosen)
   if (stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED && !creditCardId && request.requestType !== 'REIMBURSEMENT') {
     return { ok: false, error: "Please select a payment card." };
+  }
+  if (stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED && request.requestType === 'REIMBURSEMENT' && reimbursementMethod === 'CREDIT_CARD' && !creditCardId) {
+    return { ok: false, error: "Please select a credit card for this reimbursement." };
   }
 
   await db.approval.create({
@@ -104,6 +109,9 @@ export async function submitApproval(
       ...(creditCardId && stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED
         ? { creditCardId }
         : {}),
+      ...(reimbursementMethod && stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED && request.requestType === 'REIMBURSEMENT'
+        ? { reimbursementMethod }
+        : {}),
     },
   });
 
@@ -120,13 +128,13 @@ export async function submitApproval(
   revalidatePath("/approvals");
   revalidatePath("/requests");
 
-  // Create PAYMENT balance entry when FD approves — non-blocking
-  // Skipped for reimbursements (no card charge involved)
+  // Create PAYMENT balance entry when FD approves - non-blocking
+  // Also fires for CREDIT_CARD reimbursements (card is charged on behalf of employee)
   if (
     stage === ApprovalStage.FINANCE_DIRECTOR &&
     decision === ApprovalDecision.APPROVED &&
     creditCardId &&
-    request.requestType !== 'REIMBURSEMENT'
+    (request.requestType !== 'REIMBURSEMENT' || reimbursementMethod === 'CREDIT_CARD')
   ) {
     try {
       const card = await db.creditCard.findUnique({
@@ -174,11 +182,11 @@ export async function submitApproval(
       revalidatePath("/finance/cards");
     } catch (balanceErr) {
       console.error("Failed to create card balance entry on FD approval:", balanceErr);
-      // Non-fatal — approval is already recorded
+      // Non-fatal - approval is already recorded
     }
   }
 
-  // Email + notifications — non-blocking
+  // Email + notifications - non-blocking
   try {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
     const requestUrl = `${appUrl}/requests/${requestId}`;
@@ -241,7 +249,7 @@ export async function submitApproval(
         if (fds.length > 0) {
           await sendEmail(
             fds.map((u) => u.email),
-            `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} approved by Executive — needs your review`,
+            `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} approved by Executive - needs your review`,
             execApprovedToFD(
               request.requester.name,
               approverName,
@@ -255,7 +263,7 @@ export async function submitApproval(
         }
         await createNotificationForMany(
           fds.map((u) => u.id),
-          "Executive Approved — Your Review Required",
+          "Executive Approved - Your Review Required",
           `${request.requester.name}'s request for ${request.description} was approved by ${approverName}`,
           requestId
         );
@@ -294,24 +302,40 @@ export async function submitApproval(
           select: { email: true, name: true },
         });
         if (assignee?.email) {
-          await sendEmail(
-            assignee.email,
-            `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} assigned to you for processing`,
-            fdApprovedToFinanceTeam(
-              request.requester.name,
-              request.description,
-              amountStr,
-              assignee.name ?? assignee.email,
-              request.requestNumber,
-              requestUrl,
-              isReimbursement
-            )
-          );
+          let pdfAttachment: import("@/lib/email").EmailAttachment | undefined;
+          try {
+            const pdfBuffer = await generateApprovalPdf(requestId);
+            pdfAttachment = {
+              filename: `${request.requestNumber ?? requestId}-assignment.pdf`,
+              content: pdfBuffer,
+              contentType: "application/pdf",
+            };
+          } catch (pdfErr) {
+            console.error("[PDF Generation Error]", pdfErr);
+          }
+          try {
+            await sendEmail(
+              assignee.email,
+              `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} assigned to you for processing`,
+              fdApprovedToFinanceTeam(
+                request.requester.name,
+                request.description,
+                amountStr,
+                assignee.name ?? assignee.email,
+                request.requestNumber,
+                requestUrl,
+                isReimbursement
+              ),
+              pdfAttachment ? [pdfAttachment] : undefined
+            );
+          } catch (emailSendErr) {
+            console.error("[Email Send Error]", emailSendErr);
+          }
         }
         await createNotification(
           assignedFinanceMemberId,
           isReimbursement ? "Reimbursement Request Assigned" : "Payment Request Assigned",
-          `You have been assigned to process ${isReimbursement ? 'reimbursement' : 'payment'} for ${request.description} — ${amountStr}`,
+          `You have been assigned to process ${isReimbursement ? 'reimbursement' : 'payment'} for ${request.description} - ${amountStr}`,
           requestId
         );
       } else if (decision === ApprovalDecision.REJECTED) {
@@ -347,7 +371,7 @@ export async function submitApproval(
         }
       }
     }
-    // Changes requested — notify the requester regardless of stage
+    // Changes requested - notify the requester regardless of stage
     if (decision === ApprovalDecision.CHANGES_REQUESTED) {
       await sendEmail(
         request.requester.email,

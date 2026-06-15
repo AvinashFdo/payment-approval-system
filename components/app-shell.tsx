@@ -14,7 +14,7 @@ interface AppShellProps {
 export function AppShell({ user, children }: AppShellProps) {
   return (
     <div style={{ background: "#f8fafc" }}>
-      {/* Sidebar is always position:fixed — see sidebar.tsx */}
+      {/* Sidebar is always position:fixed - see sidebar.tsx */}
       <Sidebar user={user} />
       {/*
         Content shifts right by --sidebar-w (set by Sidebar via JS, seeded by

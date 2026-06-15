@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { getAllRequestsAdmin } from "@/lib/data/requests";
 import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
+import { Pagination } from "@/components/pagination";
+import { ExportPdfButton } from "./export-pdf-button";
 
 interface Props {
   searchParams: Promise<{ search?: string; page?: string; company?: string; status?: string }>;
@@ -29,12 +31,12 @@ const STATUSES = [
 ];
 
 export default async function AllRequestsPage({ searchParams }: Props) {
-  const session = await requireRole("ADMIN", "FINANCE_DIRECTOR", "CHAIRMAN", "CEO", "COO");
+  const session = await requireRole("ADMIN", "FINANCE_DIRECTOR", "CHAIRMAN", "CEO", "COO", "FINANCE_TEAM");
   const { user } = session;
   const { search = "", page: pageStr = "1", company = "", status = "" } = await searchParams;
   const page = Math.max(1, parseInt(pageStr, 10) || 1);
 
-  const { requests, total, totalPages } = await getAllRequestsAdmin({ search, page, company, status });
+  const { requests, total, pageSize } = await getAllRequestsAdmin({ search, page, company, status });
 
   function buildUrl(overrides: Record<string, string>) {
     const params = new URLSearchParams({ search, company, status, page: String(page), ...overrides });
@@ -50,11 +52,14 @@ export default async function AllRequestsPage({ searchParams }: Props) {
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
 
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6 flex items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">All Requests</h1>
             <p className="text-sm text-gray-500 mt-0.5">{total} request{total !== 1 ? "s" : ""} found</p>
           </div>
+          {(user.role === "FINANCE_DIRECTOR" || user.role === "FINANCE_TEAM") && (
+            <ExportPdfButton search={search} company={company} status={status} />
+          )}
         </div>
 
         {/* Filters */}
@@ -136,7 +141,7 @@ export default async function AllRequestsPage({ searchParams }: Props) {
                           {req.billingCycle} · {req.currentCycle ?? 1}/{req.totalCycles}
                         </span>
                       ) : (
-                        <span className="text-gray-300">—</span>
+                        <span className="text-gray-300">-</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-gray-600 max-w-[120px] truncate">{req.vendor}</td>
@@ -160,23 +165,7 @@ export default async function AllRequestsPage({ searchParams }: Props) {
           </div>
         </div>
 
-        {totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between text-sm">
-            <p className="text-gray-500">Page {page} of {totalPages}</p>
-            <div className="flex gap-2">
-              {page > 1 && (
-                <Link href={buildUrl({ page: String(page - 1) })}>
-                  <Button variant="outline" size="sm">← Previous</Button>
-                </Link>
-              )}
-              {page < totalPages && (
-                <Link href={buildUrl({ page: String(page + 1) })}>
-                  <Button variant="outline" size="sm">Next →</Button>
-                </Link>
-              )}
-            </div>
-          </div>
-        )}
+        <Pagination currentPage={page} totalCount={total} pageSize={pageSize} baseUrl={buildUrl({ page: "" })} label="request" />
       </main>
     </AppShell>
   );

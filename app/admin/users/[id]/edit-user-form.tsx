@@ -20,7 +20,7 @@ const ALL_COMPANIES: { value: Company; label: string }[] = [
   { value: "NEXT_CAMPUS",          label: "NEXT Campus" },
 ];
 
-// Roles that are global across both companies — no company assignment needed
+// Roles that are global across both companies - no company assignment needed
 const GLOBAL_ROLES: Role[] = ["FINANCE_DIRECTOR", "CHAIRMAN"];
 
 interface LineManager { id: string; name: string }
@@ -121,19 +121,19 @@ export function EditUserForm({
       </div>
 
       {isGlobalRole ? (
-        /* Hidden input sends empty value — server action will set company to null */
+        /* Hidden input sends empty value - server action will set company to null */
         <div>
           <input type="hidden" name="company" value="" />
           <div className="rounded-lg bg-indigo-50 border border-indigo-100 px-3 py-2.5">
             <p className="text-sm text-indigo-700 font-medium">
-              {humanRole(selectedRole)} is a global role — not assigned to a specific company.
+              {humanRole(selectedRole)} is a global role - not assigned to a specific company.
             </p>
           </div>
         </div>
       ) : (
         <Field label="Company *">
           <Select name="company" defaultValue={initialCompany ?? ""}>
-            <option value="">— Not assigned —</option>
+            <option value="">- Not assigned -</option>
             {ALL_COMPANIES.map((c) => (
               <option key={c.value} value={c.value}>{c.label}</option>
             ))}
@@ -143,7 +143,7 @@ export function EditUserForm({
 
       <Field label="Department">
         <Select name="department" defaultValue={initialDepartment ?? ""}>
-          <option value="">— Not assigned —</option>
+          <option value="">- Not assigned -</option>
           {DEPARTMENTS.map((d) => (
             <option key={d} value={d}>{d}</option>
           ))}
@@ -152,7 +152,7 @@ export function EditUserForm({
 
       <Field label="Line Manager">
         <Select name="lineManagerId" defaultValue={initialLineManagerId ?? ""}>
-          <option value="">— No line manager —</option>
+          <option value="">- No line manager -</option>
           {lineManagers.map((lm) => (
             <option key={lm.id} value={lm.id}>{lm.name}</option>
           ))}
@@ -164,7 +164,7 @@ export function EditUserForm({
         <span className="font-medium">Current status:</span>
         <span>{initialStatus}</span>
         {initialStatus === "PENDING" && (
-          <span className="text-xs">— set Company, Role &amp; Status to ACTIVE to activate</span>
+          <span className="text-xs">- set Company, Role &amp; Status to ACTIVE to activate</span>
         )}
       </div>
 

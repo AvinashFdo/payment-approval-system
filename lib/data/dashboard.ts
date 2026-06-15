@@ -154,7 +154,7 @@ export async function getDashboardKpis(
     completedThisPeriod: {
       byCurrency,
       count:  completedCount,
-      // % change is omitted — summing mixed currencies gives a misleading total
+      // % change is omitted - summing mixed currencies gives a misleading total
       change: null as number | null,
     },
   };
