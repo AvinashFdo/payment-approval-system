@@ -176,7 +176,6 @@ export async function completePayment(
           amountStr,
           totalCycles,
           request.billingCycle ?? "recurring",
-          url,
           request.requestNumber ?? requestId,
           requestUrl
         )
@@ -274,7 +273,6 @@ export async function completePayment(
       paymentCompletedToRequester(
         request.description,
         amountStr,
-        url,
         request.requestNumber,
         requestUrl,
         isReimbursement

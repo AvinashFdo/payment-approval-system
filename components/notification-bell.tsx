@@ -27,7 +27,7 @@ export function NotificationBell({ collapsed }: Props) {
     void fetchCount();
     const interval = setInterval(fetchCount, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [pathname]);
 
   const active = pathname === "/notifications";
   const badge = unreadCount > 9 ? "9+" : String(unreadCount);

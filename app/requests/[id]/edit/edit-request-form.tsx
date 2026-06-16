@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -12,6 +12,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Paperclip, X } from "lucide-react";
 
 const CURRENCIES = [
   { value: "USD", label: "USD - US Dollar" },
@@ -33,6 +34,7 @@ const baseSchema = z.object({
   // Payment-only
   vendor:                z.string().optional(),
   billingCycle:          z.string().optional(),
+  duration:              z.string().optional(),
   businessJustification: z.string().optional(),
   neededByDate:          z.string().optional(),
   budgetSourceId:        z.string().optional(),
@@ -51,6 +53,12 @@ function makeSchema(isReimbursement: boolean) {
       }
       if (!data.billingCycle?.trim()) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Required", path: ["billingCycle"] });
+      }
+      if (data.billingCycle && data.billingCycle !== "One-time") {
+        const d = parseInt(data.duration ?? "", 10);
+        if (isNaN(d) || d < 2) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Must be at least 2 cycles", path: ["duration"] });
+        }
       }
       if (!data.businessJustification || data.businessJustification.trim().length < 10) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Minimum 10 characters", path: ["businessJustification"] });
@@ -95,12 +103,16 @@ interface Props {
   isReimbursement: boolean;
   budgetSources: BudgetSourceOption[];
   defaultValues: Partial<FormValues>;
+  currentAttachment?: { url: string; name: string };
+  currentReceiptUrl?: string;
 }
 
-export function EditRequestForm({ requestId, isResubmit, isReimbursement, budgetSources, defaultValues }: Props) {
+export function EditRequestForm({ requestId, isResubmit, isReimbursement, budgetSources, defaultValues, currentAttachment, currentReceiptUrl }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const schema = makeSchema(isReimbursement);
 
@@ -110,6 +122,12 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
   });
 
   const watchedBudgetSourceId = watch("budgetSourceId");
+  const watchedBillingCycle = watch("billingCycle");
+  const isRecurring = !isReimbursement && watchedBillingCycle && watchedBillingCycle !== "One-time";
+
+  const currentReceiptName = currentReceiptUrl
+    ? (currentReceiptUrl.split("/").pop()?.split("?")[0] ?? "existing receipt")
+    : undefined;
 
   function onSubmit(values: FormValues) {
     setServerError(null);
@@ -125,11 +143,13 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
       // Payment-only fields
       if (values.vendor)                fd.append("vendor", values.vendor);
       if (values.billingCycle)          fd.append("billingCycle", values.billingCycle);
+      if (values.duration)              fd.append("duration", values.duration);
       if (values.businessJustification) fd.append("businessJustification", values.businessJustification);
       if (values.neededByDate)          fd.append("neededByDate", values.neededByDate);
       if (values.budgetSourceId)        fd.append("budgetSourceId", values.budgetSourceId);
       if (values.budgetJustification)   fd.append("budgetJustification", values.budgetJustification);
     }
+    if (selectedFile) fd.append("file", selectedFile);
     startTransition(async () => {
       const result = await updateRequest(requestId, fd);
       if (result.ok) {
@@ -192,6 +212,22 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
                 </Field>
               </div>
 
+              {isRecurring && (
+                <Field label="Number of Cycles" error={errors.duration?.message}>
+                  <Input
+                    type="number"
+                    min="2"
+                    step="1"
+                    placeholder="e.g. 12"
+                    className="max-w-[160px]"
+                    {...register("duration")}
+                  />
+                  <p className="text-xs text-gray-500 mt-1">
+                    Total number of {watchedBillingCycle?.toLowerCase()} payments
+                  </p>
+                </Field>
+              )}
+
               <Field label="Business Justification" error={errors.businessJustification?.message}>
                 <Textarea
                   rows={4}
@@ -225,6 +261,47 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
               )}
             </>
           )}
+
+          {/* File replacement */}
+          <div className="space-y-1.5">
+            <Label>{isReimbursement ? "Replace Expense Receipt" : "Replace Quotation / Invoice"}</Label>
+            {!selectedFile && (isReimbursement ? currentReceiptName : currentAttachment?.name) && (
+              <div className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
+                <Paperclip className="h-4 w-4 shrink-0" />
+                <span className="truncate">{isReimbursement ? currentReceiptName : currentAttachment?.name}</span>
+              </div>
+            )}
+            {selectedFile ? (
+              <div className="flex items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-700">
+                <Paperclip className="h-4 w-4 shrink-0" />
+                <span className="truncate flex-1">{selectedFile.name}</span>
+                <button
+                  type="button"
+                  onClick={() => { setSelectedFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }}
+                  className="shrink-0 text-indigo-400 hover:text-indigo-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                className="text-xs"
+              >
+                {isReimbursement ? (currentReceiptName ? "Replace file" : "Upload receipt") : (currentAttachment?.name ? "Replace file" : "Upload file")}
+              </Button>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              className="hidden"
+              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+            />
+          </div>
 
           {serverError && (
             <div className="rounded-lg bg-red-50 border border-red-100 p-3">

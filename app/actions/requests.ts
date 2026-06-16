@@ -457,6 +457,7 @@ const updateSchema = z.object({
   ),
   currency: z.string().min(1, "Currency is required"),
   billingCycle: z.string().min(1, "Billing cycle is required"),
+  duration: z.string().optional(),
   businessJustification: z.string().min(10, "Minimum 10 characters"),
   neededByDate: z.string().min(1, "Date is required"),
   budgetSourceId: z.string().min(1, "Please select a budget source"),
@@ -573,6 +574,7 @@ export async function updateRequest(
       amount: formData.get("amount"),
       currency: formData.get("currency"),
       billingCycle: formData.get("billingCycle"),
+      duration: formData.get("duration") || undefined,
       businessJustification: formData.get("businessJustification"),
       neededByDate: formData.get("neededByDate"),
       budgetSourceId: (formData.get("budgetSourceId") as string) ?? "",
@@ -598,6 +600,9 @@ export async function updateRequest(
           amount: new Prisma.Decimal(data.amount),
           currency: data.currency,
           billingCycle: data.billingCycle,
+          ...(data.billingCycle !== "One-time" && data.duration && parseInt(data.duration, 10) >= 2
+            ? { duration: parseInt(data.duration, 10), totalCycles: parseInt(data.duration, 10) }
+            : { duration: null, totalCycles: 1 }),
           businessJustification: data.businessJustification,
           neededByDate: new Date(data.neededByDate),
           budgetSourceId: data.budgetSourceId !== "NOT_BUDGETED" ? data.budgetSourceId : null,
@@ -619,6 +624,25 @@ export async function updateRequest(
         },
       }),
     ]);
+  }
+
+  // Handle file replacement (separate from transaction — S3 upload)
+  const file = formData.get("file");
+  if (file instanceof File && file.size > 0) {
+    try {
+      if (isReimbursement) {
+        const { url } = await uploadAttachment(file, requestId);
+        await db.paymentRequest.update({ where: { id: requestId }, data: { reimbursementReceipt: url } });
+      } else {
+        const { url, fileName, fileSize } = await uploadAttachment(file, requestId);
+        await db.$transaction([
+          db.attachment.deleteMany({ where: { requestId } }),
+          db.attachment.create({ data: { requestId, fileUrl: url, fileName, fileSize } }),
+        ]);
+      }
+    } catch (uploadErr) {
+      console.error("File upload failed during request update:", uploadErr);
+    }
   }
 
   revalidatePath(`/requests/${requestId}`);

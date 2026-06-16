@@ -182,21 +182,10 @@ export function fdRejectedToRequester(
 export function paymentCompletedToRequester(
   description: string,
   amount: string,
-  receiptUrl: string,
   requestNumber: string,
   requestUrl: string,
   isReimbursement?: boolean
 ): string {
-  const fullReceiptUrl = receiptUrl && (receiptUrl.startsWith("http")
-    ? receiptUrl
-    : `${process.env.NEXT_PUBLIC_APP_URL ?? ""}${receiptUrl}`);
-
-  const receiptLink = fullReceiptUrl
-    ? `<p style="margin:0 0 16px;font-size:14px;color:#475569;">
-        <a href="${fullReceiptUrl}" style="color:${BRAND_COLOR};font-weight:500;">Download Receipt →</a>
-      </p>`
-    : "";
-
   return layout(`
     ${heading(isReimbursement ? "Your Expense Has Been Reimbursed" : "Your Payment Has Been Processed")}
     ${para(isReimbursement
@@ -208,7 +197,6 @@ export function paymentCompletedToRequester(
       ["Description", description],
       ["Amount", amount],
     ])}
-    ${receiptLink}
     ${ctaButton("View Request →", requestUrl)}
   `);
 }
@@ -390,18 +378,9 @@ export function recurringPaymentSetupToRequester(
   amount: string,
   totalCycles: number,
   billingCycle: string,
-  receiptUrl: string,
   requestNumber: string,
   requestUrl: string
 ): string {
-  const fullReceiptUrl = receiptUrl && (receiptUrl.startsWith("http")
-    ? receiptUrl
-    : `${process.env.NEXT_PUBLIC_APP_URL ?? ""}${receiptUrl}`);
-  const receiptLink = fullReceiptUrl
-    ? `<p style="margin:0 0 16px;font-size:14px;color:#475569;">
-        <a href="${fullReceiptUrl}" style="color:${BRAND_COLOR};font-weight:500;">Download Cycle 1 Receipt →</a>
-      </p>`
-    : "";
   return layout(`
     ${heading("Recurring Payment Set Up")}
     ${para(`Cycle 1 of your recurring payment has been processed. The remaining ${totalCycles - 1} cycle${totalCycles - 1 !== 1 ? "s" : ""} will be automatically tracked on the card statement.`)}
@@ -412,7 +391,6 @@ export function recurringPaymentSetupToRequester(
       ["Frequency",        billingCycle],
       ["Total cycles",     String(totalCycles)],
     ])}
-    ${receiptLink}
     ${ctaButton("View Request →", requestUrl)}
   `);
 }

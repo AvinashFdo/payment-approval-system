@@ -334,6 +334,10 @@ export function RequestForm({
         setServerError("Please select a credit card for this reimbursement.");
         return;
       }
+      if (isLMRequester && !values.execId) {
+        setServerError("Please select an executive approver.");
+        return;
+      }
       const fd = new FormData();
       fd.append("requestType", "REIMBURSEMENT");
       fd.append("department", values.department);
@@ -347,6 +351,7 @@ export function RequestForm({
       fd.append("budgetSourceId", "");
       if (values.expenseDate) fd.append("expenseDate", values.expenseDate);
       if (values.lineManagerId) fd.append("lineManagerId", values.lineManagerId);
+      if (values.execId) fd.append("execId", values.execId);
       if (values.financeTeamMemberId) fd.append("financeTeamMemberId", values.financeTeamMemberId);
       if (isFDRequester) {
         fd.append("reimbursementMethod", reimbursementMethod);
@@ -850,6 +855,18 @@ export function RequestForm({
                     <Select {...register("financeTeamMemberId")}>
                       <option value="">Select team member</option>
                       {financeTeamMembers.map((m) => (
+                        <option key={m.id} value={m.id}>{m.name ?? m.email}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+
+                {/* Executive approver - required when LM submits a reimbursement */}
+                {isLMRequester && (
+                  <Field label="Executive Approver" error={errors.execId?.message}>
+                    <Select {...register("execId")}>
+                      <option value="">Select executive</option>
+                      {execUsers.map((m) => (
                         <option key={m.id} value={m.id}>{m.name ?? m.email}</option>
                       ))}
                     </Select>

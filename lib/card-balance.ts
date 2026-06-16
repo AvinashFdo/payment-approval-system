@@ -57,7 +57,7 @@ async function getOrCreateCarryForwardBalance(
       }
     }
 
-    const closingBalance = opening + limitIncreases + bankRepayments - totalSpent;
+    const closingBalance = Math.round((opening + limitIncreases + bankRepayments - totalSpent) * 100) / 100;
 
     const MONTH_NAMES = [
       "January", "February", "March", "April", "May", "June",

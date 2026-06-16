@@ -67,11 +67,17 @@ export default async function EditRequestPage({ params }: Props) {
         amount:                Number(request.amount).toFixed(2),
         currency:              request.currency,
         billingCycle:          request.billingCycle,
+        duration:              request.totalCycles && request.totalCycles > 1 ? String(request.totalCycles) : "",
         businessJustification: request.businessJustification,
         neededByDate:          new Date(request.neededByDate).toISOString().split("T")[0],
         budgetSourceId:        defaultBudgetSourceId ?? "",
         budgetJustification:   request.budgetJustification ?? "",
       };
+
+  const currentAttachment = !isReimbursement && request.attachments?.[0]
+    ? { url: request.attachments[0].fileUrl, name: request.attachments[0].fileName }
+    : undefined;
+  const currentReceiptUrl = isReimbursement ? (request.reimbursementReceipt ?? undefined) : undefined;
 
   return (
     <AppShell user={user}>
@@ -106,6 +112,8 @@ export default async function EditRequestPage({ params }: Props) {
           isReimbursement={isReimbursement}
           budgetSources={budgetSources}
           defaultValues={defaultValues}
+          currentAttachment={currentAttachment}
+          currentReceiptUrl={currentReceiptUrl}
         />
       </main>
     </AppShell>
