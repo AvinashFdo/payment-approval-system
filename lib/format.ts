@@ -134,6 +134,23 @@ export function kpiFontClass(value: string): string {
 // Calculates the due date for a specific cycle number based on the original
 // neededByDate and the billing frequency.
 
+export function addBusinessDays(date: Date, days: number): Date {
+  const result = new Date(date);
+  let added = 0;
+  while (added < days) {
+    result.setDate(result.getDate() + 1);
+    const day = result.getDay();
+    if (day !== 0 && day !== 6) {
+      added++;
+    }
+  }
+  return result;
+}
+
+export function getMinNeededByDate(): Date {
+  return addBusinessDays(new Date(), 3);
+}
+
 export function getCycleDueDate(
   originalDate: Date | string,
   frequency: string,

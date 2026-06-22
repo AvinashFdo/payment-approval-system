@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, getMinNeededByDate } from "@/lib/format";
 import type { Role } from "@prisma/client";
 import { DEPARTMENTS } from "@/lib/constants/departments";
 import { CreditCardDisplay } from "@/components/credit-card-display";
@@ -67,7 +67,11 @@ const schema = z.object({
     if (!data.businessJustification || data.businessJustification.length < 10) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Minimum 10 characters", path: ["businessJustification"] });
     }
-    if (!data.neededByDate) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Required", path: ["neededByDate"] });
+    if (!data.neededByDate) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Required", path: ["neededByDate"] });
+    } else if (new Date(data.neededByDate) < getMinNeededByDate()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Needed by date must be at least 3 business days from today", path: ["neededByDate"] });
+    }
     if (!data.budgetSourceId) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Please select a budget source", path: ["budgetSourceId"] });
     if (data.budgetSourceId === "NOT_BUDGETED" && !data.budgetJustification?.trim()) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Please provide a justification for unbudgeted requests", path: ["budgetJustification"] });
@@ -676,7 +680,11 @@ export function RequestForm({
                 {/* Row 4 - Date + Attachment */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Needed By Date" error={errors.neededByDate?.message}>
-                    <Input type="date" {...register("neededByDate")} />
+                    <Input
+                      type="date"
+                      min={getMinNeededByDate().toISOString().split("T")[0]}
+                      {...register("neededByDate")}
+                    />
                   </Field>
                   <div className="space-y-1.5">
                     <Label>Quotation / Invoice</Label>

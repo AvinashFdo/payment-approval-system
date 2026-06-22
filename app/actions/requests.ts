@@ -20,6 +20,7 @@ import {
 import { getExchangeRate } from "@/lib/exchange-rate";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
 import { generateApprovalPdf } from "@/lib/generate-approval-pdf";
+import { getMinNeededByDate } from "@/lib/format";
 
 const EXEC_ROLES: Role[] = ["CEO", "COO", "CHAIRMAN"];
 
@@ -58,6 +59,8 @@ const schema = z.object({
     }
     if (!data.neededByDate?.trim()) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Date is required", path: ["neededByDate"] });
+    } else if (new Date(data.neededByDate) < getMinNeededByDate()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Needed by date must be at least 3 business days from today", path: ["neededByDate"] });
     }
     if (!data.budgetSourceId?.trim()) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Please select a budget source", path: ["budgetSourceId"] });
@@ -468,6 +471,13 @@ const updateSchema = z.object({
       code: z.ZodIssueCode.custom,
       message: "Please provide a justification for unbudgeted requests",
       path: ["budgetJustification"],
+    });
+  }
+  if (new Date(data.neededByDate) < getMinNeededByDate()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Needed by date must be at least 3 business days from today",
+      path: ["neededByDate"],
     });
   }
 });

@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Paperclip, X } from "lucide-react";
+import { getMinNeededByDate } from "@/lib/format";
 
 const CURRENCIES = [
   { value: "USD", label: "USD - US Dollar" },
@@ -65,6 +66,8 @@ function makeSchema(isReimbursement: boolean) {
       }
       if (!data.neededByDate?.trim()) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Required", path: ["neededByDate"] });
+      } else if (new Date(data.neededByDate) < getMinNeededByDate()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Needed by date must be at least 3 business days from today", path: ["neededByDate"] });
       }
       if (!data.budgetSourceId?.trim()) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Please select a budget source", path: ["budgetSourceId"] });
@@ -237,7 +240,12 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
               </Field>
 
               <Field label="Needed By Date" error={errors.neededByDate?.message}>
-                <Input type="date" {...register("neededByDate")} className="max-w-[200px]" />
+                <Input
+                  type="date"
+                  min={getMinNeededByDate().toISOString().split("T")[0]}
+                  className="max-w-[200px]"
+                  {...register("neededByDate")}
+                />
               </Field>
 
               <Field label="Budget Source" error={errors.budgetSourceId?.message}>
