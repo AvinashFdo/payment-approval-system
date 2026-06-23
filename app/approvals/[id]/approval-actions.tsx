@@ -8,13 +8,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { CreditCardDisplay } from "@/components/credit-card-display";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, humanRole } from "@/lib/format";
+import { getExecApproverForDepartment } from "@/lib/constants/departments";
 
 type ApprovalStage = "LINE_MANAGER" | "EXEC" | "FINANCE_DIRECTOR";
 type ApprovalDecision = "APPROVED" | "REJECTED" | "CHANGES_REQUESTED";
 
 interface FinanceTeamMember { id: string; name: string }
-interface ExecUser { id: string; name: string }
+interface ExecUser { id: string; name: string; role: string }
 
 interface CardOption {
   id: string;
@@ -39,6 +40,7 @@ interface Props {
   isLineManager: boolean;
   financeTeamMembers: FinanceTeamMember[];
   execUsers: ExecUser[];
+  department?: string;
   activeCards?: CardOption[];
   isReimbursement?: boolean;
   totalCycles?: number;
@@ -132,7 +134,7 @@ function CardPickerModal({
 
 export function ApprovalActions({
   requestId, requesterId, stage, isFinanceDirector, isLineManager,
-  financeTeamMembers, execUsers, activeCards = [],
+  financeTeamMembers, execUsers, department, activeCards = [],
   isReimbursement = false,
   totalCycles, amount, currency, billingCycle,
 }: Props) {
@@ -140,7 +142,11 @@ export function ApprovalActions({
   const [isPending, startTransition] = useTransition();
   const [comment, setComment] = useState("");
   const [assignedId, setAssignedId] = useState("");
-  const [assignedExecId, setAssignedExecId] = useState("");
+
+  // Auto-determine exec from requester's department
+  const autoExecRole  = isLineManager ? getExecApproverForDepartment(department ?? "") : null;
+  const autoExec      = autoExecRole ? execUsers.find((m) => m.role === autoExecRole) : null;
+  const assignedExecId = autoExec?.id ?? "";
   const [selectedCardId, setSelectedCardId] = useState("");
   const [showCardPicker, setShowCardPicker] = useState(false);
   const [reimbursementMethod, setReimbursementMethod] = useState<"BANK_TRANSFER" | "CREDIT_CARD">("BANK_TRANSFER");
@@ -164,7 +170,7 @@ export function ApprovalActions({
       return;
     }
     if (isLineManager && decision === "APPROVED" && !assignedExecId) {
-      setError("Please select an executive approver before approving.");
+      setError("Executive approver could not be determined for this department. Please contact Admin.");
       return;
     }
     if (decision === "CHANGES_REQUESTED" && !comment.trim()) {
@@ -223,28 +229,24 @@ export function ApprovalActions({
         )}
       </div>
 
-      {/* ── LM-only: executive approver ─────────────────────────────────── */}
+      {/* ── LM-only: executive approver (auto-determined) ───────────────── */}
       {isLineManager && (
         <div className="space-y-1.5">
-          <Label htmlFor="exec-assignee">
-            Executive Approver <span className="text-red-500">*</span>
-          </Label>
-          {execUsers.length === 0 ? (
+          <Label>Executive Approver</Label>
+          {!department ? (
             <p className="text-sm text-amber-600 bg-amber-50 rounded-md px-3 py-2">
-              No active executive approvers found.
+              No department set on this request - cannot determine executive approver.
+            </p>
+          ) : autoExec ? (
+            <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
+              {autoExec.name}
             </p>
           ) : (
-            <Select
-              id="exec-assignee"
-              value={assignedExecId}
-              onChange={(e) => setAssignedExecId(e.target.value)}
-              disabled={busy}
-            >
-              <option value="">Select executive…</option>
-              {execUsers.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </Select>
+            <p className="text-sm text-red-600 bg-red-50 rounded-md px-3 py-2">
+              {autoExecRole
+                ? `No active ${humanRole(autoExecRole)} found - cannot approve. Contact Admin.`
+                : `No executive mapping for department "${department}" - contact Admin.`}
+            </p>
           )}
         </div>
       )}

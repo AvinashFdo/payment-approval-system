@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { getUsersForAdmin } from "@/lib/data/admin";
 import { humanRole, humanCompany } from "@/lib/format";
+import { AddUserForm } from "./add-user-form";
 
 interface Props {
   searchParams: Promise<{
@@ -68,9 +69,11 @@ export default async function AdminUsersPage({ searchParams }: Props) {
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">User Management</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            {total} user{total !== 1 ? "s" : ""} · Activate accounts, assign roles and line managers
+            {total} user{total !== 1 ? "s" : ""} - Manage users, assign roles and line managers
           </p>
         </div>
+
+        <AddUserForm />
 
         {/* Filters */}
         <form method="GET" className="mb-5">

@@ -3,9 +3,6 @@ import AzureADProvider from "next-auth/providers/azure-ad";
 import { db } from "@/lib/db";
 import { UserStatus } from "@prisma/client";
 import type { Role, Company } from "@prisma/client";
-import { sendEmail } from "@/lib/email";
-import { newUserPendingToAdmin } from "@/lib/email-templates";
-import { createNotificationForMany } from "@/lib/notifications";
 
 export const authOptions: NextAuthOptions = {
   // No PrismaAdapter — using JWT strategy, users managed manually in signIn callback
@@ -32,7 +29,7 @@ export const authOptions: NextAuthOptions = {
     },
   },
   callbacks: {
-    async signIn({ user, account: _account }) {
+    async signIn({ user }) {
       if (!user.email) {
         console.error("[AUTH] signIn rejected: no email on user object");
         return false;
@@ -41,44 +38,12 @@ export const authOptions: NextAuthOptions = {
       try {
         const existing = await db.user.findUnique({
           where: { email: user.email },
+          select: { status: true },
         });
 
-        if (!existing) {
-          const newUser = await db.user.create({
-            data: {
-              email: user.email,
-              name: user.name ?? user.email,
-              status: UserStatus.PENDING,
-            },
-          });
-
-          // Notify admin of pending activation — non-blocking
-          try {
-            const adminEmail = process.env.ADMIN_EMAIL;
-            const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
-            if (adminEmail) {
-              await sendEmail(
-                adminEmail,
-                `New user pending activation: ${newUser.name}`,
-                newUserPendingToAdmin(
-                  newUser.name,
-                  newUser.email,
-                  `${appUrl}/admin/users/${newUser.id}`
-                )
-              );
-            }
-            const admins = await db.user.findMany({
-              where: { role: "ADMIN", status: "ACTIVE" },
-              select: { id: true },
-            });
-            await createNotificationForMany(
-              admins.map((u) => u.id),
-              "New User Pending Activation",
-              `${newUser.name} (${newUser.email}) has signed in for the first time and needs activation`
-            );
-          } catch (emailError) {
-            console.error("[AUTH] Email notification failed:", emailError);
-          }
+        // Only pre-created ACTIVE users may sign in
+        if (!existing || existing.status !== UserStatus.ACTIVE) {
+          return false;
         }
 
         return true;

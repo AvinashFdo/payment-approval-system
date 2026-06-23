@@ -5,11 +5,11 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { sendEmail } from "@/lib/email";
-import { accountActivated } from "@/lib/email-templates";
 import { createNotification } from "@/lib/notifications";
 
 const schema = z.object({
+  name:  z.string().min(1, "Name is required"),
+  email: z.string().email("Invalid email address"),
   role: z.enum(["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO"]),
   company: z.enum(["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS"]).optional(),
   department: z.string().optional(),
@@ -29,6 +29,8 @@ export async function updateUser(
   }
 
   const parsed = schema.safeParse({
+    name:  formData.get("name"),
+    email: (formData.get("email") as string | null)?.trim().toLowerCase(),
     role: formData.get("role"),
     company: formData.get("company") || undefined,
     department: formData.get("department") || undefined,
@@ -37,10 +39,19 @@ export async function updateUser(
   });
 
   if (!parsed.success) {
-    return { ok: false, error: "Invalid input." };
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
   }
 
-  const { role, department, lineManagerId, status } = parsed.data;
+  const { name, email, role, department, lineManagerId, status } = parsed.data;
+
+  // Duplicate email check — only fail if the email belongs to a different user
+  const emailConflict = await db.user.findFirst({
+    where: { email, NOT: { id: userId } },
+    select: { id: true },
+  });
+  if (emailConflict) {
+    return { ok: false, error: "This email is already in use by another account." };
+  }
 
   // FINANCE_DIRECTOR and CHAIRMAN are global roles - company is always null
   const GLOBAL_ROLES = ["FINANCE_DIRECTOR", "CHAIRMAN"] as const;
@@ -66,6 +77,8 @@ export async function updateUser(
   const updatedUser = await db.user.update({
     where: { id: userId },
     data: {
+      name,
+      email,
       role,
       status,
       // Global roles (FD, Chairman) always get null company; others use submitted value
@@ -79,24 +92,8 @@ export async function updateUser(
   revalidatePath("/admin/users");
   revalidatePath(`/admin/users/${userId}`);
 
-  // Send activation email + in-app notification - non-blocking
+  // Send in-app notification when account is re-activated from INACTIVE
   if (isBeingActivated) {
-    try {
-      const loginUrl = `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/login`;
-      await sendEmail(
-        updatedUser.email,
-        "Your Payment Approvals account has been activated",
-        accountActivated(
-          updatedUser.name,
-          updatedUser.email,
-          loginUrl,
-          updatedUser.role
-        )
-      );
-    } catch (emailError) {
-      console.error("[ADMIN] Activation email failed:", emailError);
-    }
-
     try {
       await createNotification(
         updatedUser.id,
@@ -109,5 +106,54 @@ export async function updateUser(
     }
   }
 
+  return { ok: true };
+}
+
+// ── Create new user ────────────────────────────────────────────────────────────
+
+const createUserSchema = z.object({
+  name:   z.string().min(1, "Full name is required"),
+  prefix: z.string().min(1, "Email prefix is required")
+    .refine((v) => !v.includes("@"), "Email prefix must not contain @")
+    .refine((v) => !/\s/.test(v), "Email prefix must not contain spaces"),
+  domain: z.string().min(1, "Domain is required"),
+});
+
+export type CreateUserResult = { ok: true } | { ok: false; error: string };
+
+export async function createUser(formData: FormData): Promise<CreateUserResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user || session.user.role !== "ADMIN") {
+    return { ok: false, error: "Unauthorized." };
+  }
+
+  const parsed = createUserSchema.safeParse({
+    name:   formData.get("name"),
+    prefix: formData.get("prefix"),
+    domain: formData.get("domain"),
+  });
+
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { name, prefix, domain } = parsed.data;
+  const email = `${prefix}${domain}`.toLowerCase();
+
+  const existing = await db.user.findUnique({ where: { email } });
+  if (existing) {
+    return { ok: false, error: "A user with this email already exists." };
+  }
+
+  await db.user.create({
+    data: {
+      name,
+      email,
+      status: "ACTIVE",
+      role:   "EMPLOYEE",
+    },
+  });
+
+  revalidatePath("/admin/users");
   return { ok: true };
 }

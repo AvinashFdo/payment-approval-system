@@ -114,6 +114,7 @@ export default async function EditRequestPage({ params }: Props) {
           defaultValues={defaultValues}
           currentAttachment={currentAttachment}
           currentReceiptUrl={currentReceiptUrl}
+          assignedExecName={user.role === "LINE_MANAGER" ? (request.assignedExec?.name ?? null) : null}
         />
       </main>
     </AppShell>

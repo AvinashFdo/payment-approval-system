@@ -36,6 +36,7 @@ interface Props {
   cards: CardData[];
   currentMonth: number;
   currentYear: number;
+  userRole: string;
 }
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({
@@ -330,10 +331,12 @@ type ActiveModal =
 
 // ── Main Manager ──────────────────────────────────────────────────────────────
 
-export function CardManager({ cards, currentMonth, currentYear }: Props) {
+export function CardManager({ cards, currentMonth, currentYear, userRole }: Props) {
   const [showAddModal, setShowAddModal] = useState(false);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [isPending, startTransition] = useTransition();
+
+  const canMutate = userRole === "FINANCE_DIRECTOR" || userRole === "FINANCE_TEAM";
 
   const modalCardId = activeModal?.cardId ?? null;
   const modalCard = modalCardId ? (cards.find((c) => c.id === modalCardId) ?? null) : null;
@@ -354,12 +357,14 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
             Manage corporate credit cards and track monthly balances.
           </p>
         </div>
-        <Button
-          onClick={() => setShowAddModal(true)}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white"
-        >
-          + Add New Card
-        </Button>
+        {canMutate && (
+          <Button
+            onClick={() => setShowAddModal(true)}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white"
+          >
+            + Add New Card
+          </Button>
+        )}
       </div>
 
       {/* Cards grid */}
@@ -393,42 +398,44 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
 
               {/* Actions */}
               <div className="flex flex-col gap-2 pt-1 border-t border-gray-100">
-                {/* Balance management row */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  {!card.hasOpeningBalance ? (
+                {/* Balance management row — finance roles only */}
+                {canMutate && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {!card.hasOpeningBalance ? (
+                      <Button
+                        variant="outline"
+                        className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                        onClick={() => setActiveModal({ type: "credit-limit", cardId: card.id, isEdit: false })}
+                      >
+                        Set Credit Limit
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="outline"
+                          className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                          onClick={() => setActiveModal({ type: "credit-limit", cardId: card.id, isEdit: true })}
+                        >
+                          Edit Credit Limit
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                          onClick={() => setActiveModal({ type: "limit-increase", cardId: card.id })}
+                        >
+                          + Limit Increase
+                        </Button>
+                      </>
+                    )}
                     <Button
                       variant="outline"
-                      className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
-                      onClick={() => setActiveModal({ type: "credit-limit", cardId: card.id, isEdit: false })}
+                      className="text-sm border-teal-200 text-teal-700 hover:bg-teal-50"
+                      onClick={() => setActiveModal({ type: "bank-repayment", cardId: card.id })}
                     >
-                      Set Credit Limit
+                      + Bank Repayment
                     </Button>
-                  ) : (
-                    <>
-                      <Button
-                        variant="outline"
-                        className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
-                        onClick={() => setActiveModal({ type: "credit-limit", cardId: card.id, isEdit: true })}
-                      >
-                        Edit Credit Limit
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50"
-                        onClick={() => setActiveModal({ type: "limit-increase", cardId: card.id })}
-                      >
-                        + Limit Increase
-                      </Button>
-                    </>
-                  )}
-                  <Button
-                    variant="outline"
-                    className="text-sm border-teal-200 text-teal-700 hover:bg-teal-50"
-                    onClick={() => setActiveModal({ type: "bank-repayment", cardId: card.id })}
-                  >
-                    + Bank Repayment
-                  </Button>
-                </div>
+                  </div>
+                )}
                 {/* Statement + toggle row */}
                 <div className="flex items-center gap-2 flex-wrap">
                   <Link href={`/finance/cards/${card.id}`}>
@@ -436,18 +443,20 @@ export function CardManager({ cards, currentMonth, currentYear }: Props) {
                       View Statement →
                     </Button>
                   </Link>
-                  <Button
-                    variant="outline"
-                    disabled={isPending}
-                    onClick={() => handleToggle(card.id)}
-                    className={
-                      card.isActive
-                        ? "text-sm border-red-200 text-red-600 hover:bg-red-50"
-                        : "text-sm border-green-200 text-green-700 hover:bg-green-50"
-                    }
-                  >
-                    {card.isActive ? "Deactivate" : "Reactivate"}
-                  </Button>
+                  {canMutate && (
+                    <Button
+                      variant="outline"
+                      disabled={isPending}
+                      onClick={() => handleToggle(card.id)}
+                      className={
+                        card.isActive
+                          ? "text-sm border-red-200 text-red-600 hover:bg-red-50"
+                          : "text-sm border-green-200 text-green-700 hover:bg-green-50"
+                      }
+                    >
+                      {card.isActive ? "Deactivate" : "Reactivate"}
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>

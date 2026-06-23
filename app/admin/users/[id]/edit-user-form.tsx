@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateUser } from "@/app/actions/admin";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { DEPARTMENTS } from "@/lib/constants/departments";
 import { Button } from "@/components/ui/button";
@@ -46,14 +47,6 @@ function Field({ label, children }: FieldProps) {
   );
 }
 
-interface ReadOnlyFieldProps { value: string }
-function ReadOnlyField({ value }: ReadOnlyFieldProps) {
-  return (
-    <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
-      {value}
-    </p>
-  );
-}
 
 const STATUS_STYLE: Record<UserStatus, string> = {
   PENDING:  "bg-amber-50 text-amber-700 border-amber-200",
@@ -92,10 +85,14 @@ export function EditUserForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* Read-only identity */}
+      {/* Editable identity */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Field label="Name"><ReadOnlyField value={name} /></Field>
-        <Field label="Email"><ReadOnlyField value={email} /></Field>
+        <Field label="Name">
+          <Input name="name" defaultValue={name} placeholder="Full name" />
+        </Field>
+        <Field label="Email">
+          <Input name="email" type="email" defaultValue={email} placeholder="user@example.com" className="truncate" />
+        </Field>
       </div>
 
       {/* Editable fields */}

@@ -108,9 +108,10 @@ interface Props {
   defaultValues: Partial<FormValues>;
   currentAttachment?: { url: string; name: string };
   currentReceiptUrl?: string;
+  assignedExecName?: string | null;
 }
 
-export function EditRequestForm({ requestId, isResubmit, isReimbursement, budgetSources, defaultValues, currentAttachment, currentReceiptUrl }: Props) {
+export function EditRequestForm({ requestId, isResubmit, isReimbursement, budgetSources, defaultValues, currentAttachment, currentReceiptUrl, assignedExecName }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [serverError, setServerError] = useState<string | null>(null);
@@ -268,6 +269,19 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
                 </Field>
               )}
             </>
+          )}
+
+          {/* Executive Approver - read-only for LM requesters */}
+          {assignedExecName && (
+            <div className="space-y-1.5">
+              <Label>Executive Approver</Label>
+              <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
+                {assignedExecName}
+              </p>
+              <p className="text-xs text-gray-400">
+                Determined automatically by your department
+              </p>
+            </div>
           )}
 
           {/* File replacement */}

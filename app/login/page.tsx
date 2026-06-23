@@ -8,11 +8,12 @@ export default async function LoginPage({
   const params = await searchParams;
   const error = params.error;
 
+  const isAccessDenied = error === "AccessDenied";
+
   const errorMessages: Record<string, string> = {
     "unauthorized-domain": "Your email domain is not authorised. Only @nexteducationgroup.com and @next.lk accounts are allowed.",
     "account-inactive": "Your account has been deactivated. Please contact your administrator.",
     Configuration: "Authentication configuration error. Please contact your administrator.",
-    AccessDenied: "Access denied. Please use your company Microsoft account.",
     OAuthCallback: "Authentication error. Please try again.",
   };
 
@@ -31,24 +32,33 @@ export default async function LoginPage({
             <p className="text-sm text-gray-400 mt-1">NEXT Education Group &amp; NEXT Campus</p>
           </div>
 
-          {error && (
+          {isAccessDenied ? (
+            <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-100 text-center">
+              <h2 className="text-base font-semibold text-red-800 mb-1">Access Denied</h2>
+              <p className="text-sm text-red-700">
+                Your account has not been set up for Payment Approvals. Please contact your Admin to get access.
+              </p>
+              <a
+                href="/login"
+                className="mt-3 inline-block text-xs font-medium text-red-600 underline underline-offset-2 hover:text-red-800"
+              >
+                Try Again
+              </a>
+            </div>
+          ) : error ? (
             <div className="mb-6 p-3.5 rounded-xl bg-red-50 border border-red-100">
               <p className="text-sm text-red-700">
                 {errorMessages[error] ?? "An error occurred. Please try again."}
               </p>
             </div>
-          )}
+          ) : null}
 
-          <LoginButton />
+          {!isAccessDenied && <LoginButton />}
 
           <p className="text-center text-xs text-gray-400 mt-5">
-            Use your @nexteducationgroup.com or @next.lk account
+            Use your organisational Microsoft 365 account
           </p>
         </div>
-
-        <p className="text-center text-xs text-white/30 mt-6 tracking-wide">
-          Secure &nbsp;•&nbsp; Encrypted &nbsp;•&nbsp; Compliant
-        </p>
       </div>
     </div>
   );

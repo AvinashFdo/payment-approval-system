@@ -11,8 +11,7 @@ export async function requireAuth() {
 
 export async function requireActiveUser() {
   const session = await requireAuth();
-  if (session.user.status === "PENDING") redirect("/pending-activation");
-  if (session.user.status === "INACTIVE") redirect("/login?error=account-inactive");
+  if (session.user.status !== "ACTIVE") redirect("/login?error=account-inactive");
   return session;
 }
 

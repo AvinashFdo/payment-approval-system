@@ -336,13 +336,10 @@ function LMReviewRequests() {
         <li>Any attachments (quotations or invoices)</li>
       </ul>
 
-      <SectionHeader>How to Approve -Selecting the Executive</SectionHeader>
-      <p>When approving, you <strong>must</strong> select exactly one Executive to forward the request to:</p>
-      <ul className="list-disc list-inside space-y-1 pl-1">
-        <li><strong>NEXT Education Group</strong> requests → choose <em>CEO</em> or <em>Managing Director</em></li>
-        <li><strong>NEXT Campus</strong> requests → choose <em>COO</em> or <em>Managing Director</em></li>
-      </ul>
-      <p className="mt-2">After selecting the executive, click <strong>Approve</strong>. The request moves to <StatusPill status="EXEC_REVIEW" /> and the chosen Executive is notified.</p>
+      <SectionHeader>How to Approve</SectionHeader>
+      <p>The executive approver is <strong>automatically determined</strong> by the requester&apos;s department - you do not need to select one manually. Before approving, you will see the executive the request will be forwarded to displayed as a read-only field.</p>
+      <p className="mt-2">Click <strong>Approve</strong>. The request moves to <StatusPill status="EXEC_REVIEW" /> and the assigned Executive is notified automatically.</p>
+      <InfoBox>If the executive approver field shows an error (e.g. &quot;No active CEO found&quot;), contact the Admin to ensure the correct executive account is set up and active before approving.</InfoBox>
 
       <SectionHeader>How to Reject</SectionHeader>
       <p>Click <strong>Reject</strong>. A comment is required -explain clearly why the request cannot be approved. The requester will be notified with your comment.</p>
@@ -366,8 +363,7 @@ function LMTeamManagement() {
         <li>Reviewing that requests are legitimate business expenses</li>
         <li>Verifying the business justification is adequate</li>
         <li>Checking that the correct budget source has been selected</li>
-        <li>Selecting the appropriate Executive based on the company of the request</li>
-        <li>Responding promptly -delayed approvals hold up the payment process</li>
+        <li>Responding promptly - delayed approvals hold up the payment process</li>
       </ul>
     </TabBody>
   );
@@ -500,23 +496,29 @@ function FTAdjustValues() {
 function AdminUserManagement() {
   return (
     <TabBody>
-      <SectionHeader>Finding Pending Users</SectionHeader>
-      <p>When a staff member logs in for the first time, their account is created with <strong>Pending</strong> status. Go to <strong>User Management</strong> in the sidebar -pending users appear at the top of the list with a yellow indicator.</p>
-      <p className="mt-2">New pending users also trigger an email notification to all Admin accounts.</p>
-
-      <SectionHeader>Activation Checklist</SectionHeader>
-      <p>Before activating a user, complete all of the following:</p>
-      <ol className="list-decimal list-inside space-y-2 pl-1">
-        <li><strong>Set Company</strong> -NEXT Education Group or NEXT Campus. This must be set manually -it is never auto-detected from the email domain.</li>
-        <li><strong>Set Role</strong> -Choose the appropriate role (see Understanding Roles tab). Default is Employee.</li>
-        <li><strong>Set Department</strong> -Select from the department list.</li>
-        <li><strong>Set Line Manager</strong> -Required for Employees and Line Managers. Global roles (FD, Managing Director) do not need a Line Manager.</li>
-        <li><strong>Set Status to Active</strong> -The user can now log in and use the system.</li>
+      <SectionHeader>Adding New Users</SectionHeader>
+      <p>Users are added manually by the Admin via the <strong>Add New User</strong> form at the top of the User Management page. Users are created immediately as Active with the Employee role and can log in straight away.</p>
+      <ol className="list-decimal list-inside space-y-2 pl-1 mt-2">
+        <li>Go to <strong>User Management</strong> in the sidebar.</li>
+        <li>In the <strong>Add New User</strong> form, enter the user&apos;s full name, email prefix, and select the correct domain from the dropdown.</li>
+        <li>Click <strong>Add User</strong> - the account is created immediately.</li>
+        <li>Click the new user in the list to open their profile and assign <strong>Role, Company, Department, and Line Manager</strong>.</li>
       </ol>
-      <InfoBox>Do not set a user Active before completing all fields. An Employee without a Line Manager will not be able to have their requests approved.</InfoBox>
+      <InfoBox>Set the user&apos;s role, company, department, and line manager immediately after adding them so their approval chain is correctly configured before they start submitting requests.</InfoBox>
+
+      <SectionHeader>User Setup Checklist</SectionHeader>
+      <p>After adding a user, complete all of the following on their edit page:</p>
+      <ol className="list-decimal list-inside space-y-2 pl-1">
+        <li><strong>Set Company</strong> - NEXT Education Group or NEXT Campus. This must be set manually - it is never auto-detected from the email domain.</li>
+        <li><strong>Set Role</strong> - Choose the appropriate role (see Understanding Roles tab). Default is Employee.</li>
+        <li><strong>Set Department</strong> - Select from the department list.</li>
+        <li><strong>Set Line Manager</strong> - Required for Employees and Line Managers. Global roles (FD, Managing Director) do not need a Line Manager.</li>
+        <li>Click <strong>Save Changes</strong>.</li>
+      </ol>
+      <InfoBox>An Employee without a Line Manager will not be able to have their requests approved. Always set the Line Manager before the user begins submitting requests.</InfoBox>
 
       <SectionHeader>Editing an Existing User</SectionHeader>
-      <p>Click any user in the list to edit their details -role, company, department, Line Manager, and status can all be updated after activation.</p>
+      <p>Click any user in the list to edit their details - role, company, department, Line Manager, and status can all be updated at any time.</p>
 
       <SectionHeader>Deactivating a User</SectionHeader>
       <p>Set the user&apos;s status to <strong>Inactive</strong>. They will not be able to log in. Their historical requests and approvals are preserved.</p>
@@ -527,7 +529,7 @@ function AdminUserManagement() {
 function AdminRoles() {
   const roles = [
     { role: "Employee",         access: "Submit payment requests, track own requests" },
-    { role: "Line Manager",     access: "Everything Employee can do + approve/reject team requests, select executive for forwarding" },
+    { role: "Line Manager",     access: "Everything Employee can do + approve/reject team requests, forward to executive (automatically determined by department)" },
     { role: "Finance Director", access: "Global approver for all requests, credit card management, budget sources, full dashboard" },
     { role: "Finance Team",     access: "Process payments, upload receipts, manage credit cards and budget sources" },
     { role: "CEO",              access: "Approve/reject at the Executive stage for NEXT Education Group requests" },
@@ -613,13 +615,13 @@ function ExecOverview({ role }: { role: Role }) {
 
       <SectionHeader>Which Requests You Approve</SectionHeader>
       {role === "CEO" && (
-        <p>You receive requests from <strong>NEXT Education Group</strong> departments where the Line Manager has selected you as the Executive approver.</p>
+        <p>You receive requests from <strong>NEXT Education Group</strong> departments that are automatically routed to you based on the requester&apos;s department.</p>
       )}
       {role === "COO" && (
-        <p>You receive requests from <strong>NEXT Campus</strong> departments where the Line Manager has selected you as the Executive approver.</p>
+        <p>You receive requests from <strong>NEXT Campus</strong> departments that are automatically routed to you based on the requester&apos;s department.</p>
       )}
       {role === "CHAIRMAN" && (
-        <p>You may receive requests from <strong>both</strong> NEXT Education Group and NEXT Campus. Line Managers may select you as the Executive for either company.</p>
+        <p>You may receive requests from <strong>both</strong> NEXT Education Group and NEXT Campus. Requests are automatically routed to you based on the requester&apos;s department.</p>
       )}
       <InfoBox>You will receive an email notification each time a request is forwarded to you for approval.</InfoBox>
     </TabBody>
@@ -668,6 +670,28 @@ function ExecOwnRequests() {
         <li>Click <strong>Submit Request</strong>.</li>
       </ol>
       <p className="mt-2">The Finance Director will be notified immediately and the request will appear in their Approvals queue.</p>
+    </TabBody>
+  );
+}
+
+function ExecCreditCards() {
+  return (
+    <TabBody>
+      <SectionHeader>Read-Only Access to Credit Cards</SectionHeader>
+      <p>As an executive, You can view all corporate cards and their current balances, review monthly statements, and export statements.</p>
+
+      <SectionHeader>Viewing the Card List</SectionHeader>
+      <ol className="list-decimal list-inside space-y-1.5 pl-1">
+        <li>Click <strong>Credit Cards</strong> in the sidebar.</li>
+        <li>All corporate credit cards are listed with their current month&apos;s balance summary - total limit, amount spent, and remaining balance.</li>
+        <li>Click on any card to open its monthly statement.</li>
+      </ol>
+
+      <SectionHeader>Viewing a Monthly Statement</SectionHeader>
+      <p>The statement page shows every transaction for the selected month - opening balance, payments charged to the card, limit increases, bank repayments, and the closing balance. Use the month selector at the top of the page to navigate between periods.</p>
+
+      <SectionHeader>Exporting a Statement as PDF</SectionHeader>
+      <p>Click <strong>Export PDF</strong> on the statement page to download a formatted PDF of the selected month&apos;s statement. The PDF includes all transactions, the running balance, and footnotes for any values that have been adjusted against the bank statement.</p>
     </TabBody>
   );
 }
@@ -810,10 +834,12 @@ export function HelpContent({ user }: HelpContentProps) {
             <TabsTrigger value="exec-overview">Getting Started</TabsTrigger>
             <TabsTrigger value="exec-review">Reviewing Requests</TabsTrigger>
             <TabsTrigger value="exec-own">Your Own Requests</TabsTrigger>
+            <TabsTrigger value="exec-cards">Credit Cards</TabsTrigger>
           </TabsList>
           <TabsContent value="exec-overview"><ExecOverview role={role} /></TabsContent>
           <TabsContent value="exec-review"><ExecReview /></TabsContent>
           <TabsContent value="exec-own"><ExecOwnRequests /></TabsContent>
+          <TabsContent value="exec-cards"><ExecCreditCards /></TabsContent>
         </Tabs>
       )}
     </div>

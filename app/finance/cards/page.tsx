@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { getCardMonthBalance } from "@/lib/card-balance";
 import { CardManager } from "./card-manager";
 
-const ALLOWED_ROLES = ["FINANCE_DIRECTOR", "FINANCE_TEAM"] as const;
+const ALLOWED_ROLES = ["FINANCE_DIRECTOR", "FINANCE_TEAM", "CHAIRMAN", "CEO", "COO"] as const;
 
 export default async function CardsPage() {
   const session = await requireActiveUser();
@@ -51,7 +51,7 @@ export default async function CardsPage() {
   return (
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <CardManager cards={cards} currentMonth={month} currentYear={year} />
+        <CardManager cards={cards} currentMonth={month} currentYear={year} userRole={user.role} />
       </main>
     </AppShell>
   );

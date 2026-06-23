@@ -49,7 +49,13 @@ export default async function ApprovalDetailPage({ params }: Props) {
   const isReimbursement = request.requestType === "REIMBURSEMENT";
 
   const [financeTeamMembers, execUsers, rawActiveCards] = await Promise.all([
-    isFinanceDirector ? getFinanceTeamMembers() : Promise.resolve([]),
+    isFinanceDirector
+      ? getFinanceTeamMembers(
+          request.requester.role === "FINANCE_DIRECTOR"
+            ? undefined
+            : (request.requester.company ?? undefined)
+        )
+      : Promise.resolve([]),
     isLineManager ? getExecUsers(request.requester.company) : Promise.resolve([]),
     isFinanceDirector
       ? db.creditCard.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } })
@@ -332,7 +338,9 @@ export default async function ApprovalDetailPage({ params }: Props) {
                     execUsers={execUsers.map((m) => ({
                       id: m.id,
                       name: m.name ?? m.email,
+                      role: m.role,
                     }))}
+                    department={request.department ?? undefined}
                     activeCards={activeCards}
                     isReimbursement={isReimbursement}
                     totalCycles={request.totalCycles ?? undefined}

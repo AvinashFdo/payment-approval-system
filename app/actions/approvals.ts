@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { ApprovalDecision, ApprovalStage, RequestStatus, Prisma } from "@prisma/client";
+import { getExecApproverForDepartment } from "@/lib/constants/departments";
 import { getExchangeRate } from "@/lib/exchange-rate";
 import { sendEmail } from "@/lib/email";
 import {
@@ -57,9 +58,20 @@ export async function submitApproval(
     return { ok: false, error: "Please provide a reason when requesting changes." };
   }
 
-  // LM must select an exec when approving
+  // LM must provide an exec when approving
   if (stage === ApprovalStage.LINE_MANAGER && decision === ApprovalDecision.APPROVED && !assignedExecId) {
-    return { ok: false, error: "Please select an executive approver." };
+    return { ok: false, error: "Executive approver could not be determined. Please contact Admin." };
+  }
+
+  // Verify exec role matches department mapping (tamper protection)
+  if (stage === ApprovalStage.LINE_MANAGER && decision === ApprovalDecision.APPROVED && assignedExecId) {
+    const expectedRole = getExecApproverForDepartment(request.department ?? "");
+    if (expectedRole) {
+      const execUser = await db.user.findUnique({ where: { id: assignedExecId }, select: { role: true } });
+      if (!execUser || execUser.role !== expectedRole) {
+        return { ok: false, error: "Executive approver role does not match the required role for this department." };
+      }
+    }
   }
 
   // FD must assign a finance team member when approving

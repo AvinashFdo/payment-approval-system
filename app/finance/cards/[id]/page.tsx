@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { getCardMonthBalance } from "@/lib/card-balance";
 import { CardStatement } from "./statement-client";
 
-const ALLOWED_ROLES = ["FINANCE_DIRECTOR", "FINANCE_TEAM"] as const;
+const ALLOWED_ROLES = ["FINANCE_DIRECTOR", "FINANCE_TEAM", "CHAIRMAN", "CEO", "COO"] as const;
 
 interface Props {
   params: Promise<{ id: string }>;

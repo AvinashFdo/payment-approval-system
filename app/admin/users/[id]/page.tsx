@@ -84,15 +84,14 @@ export default async function AdminUserEditPage({ params }: Props) {
             </Card>
 
             <Card>
-              <CardHeader><CardTitle>Activation Guide</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Setup Guide</CardTitle></CardHeader>
               <CardContent className="text-xs text-gray-600 space-y-2">
-                <p>To activate a new user:</p>
+                <p>To set up a new user:</p>
                 <ol className="list-decimal list-inside space-y-1 text-gray-600">
                   <li>Set the correct <strong>Company</strong></li>
                   <li>Set the correct <strong>Role</strong></li>
                   <li>Set <strong>Department</strong></li>
-                  <li>Set <strong>Line Manager</strong> (if EMPLOYEE)</li>
-                  <li>Change <strong>Status</strong> to <span className="font-medium text-green-700">ACTIVE</span></li>
+                  <li>Set <strong>Line Manager</strong> (if EMPLOYEE or LINE_MANAGER)</li>
                   <li>Click <strong>Save Changes</strong></li>
                 </ol>
               </CardContent>

@@ -14,9 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { formatCurrency, getMinNeededByDate } from "@/lib/format";
+import { formatCurrency, getMinNeededByDate, humanRole } from "@/lib/format";
 import type { Role } from "@prisma/client";
-import { DEPARTMENTS } from "@/lib/constants/departments";
+import { DEPARTMENTS, getExecApproverForDepartment } from "@/lib/constants/departments";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { CreditCard, Receipt } from "lucide-react";
 
@@ -293,6 +293,17 @@ export function RequestForm({
   const selectedFT     = financeTeamMembers.find((m) => m.id === watchedValues.financeTeamMemberId);
   const selectedExec   = execUsers.find((m) => m.id === watchedValues.execId);
 
+  // Auto-determine exec from department for LM requesters
+  const autoExecRole = isLMRequester ? getExecApproverForDepartment(watchedValues.department ?? "") : null;
+  const autoExec     = autoExecRole ? execUsers.find((m) => m.role === autoExecRole) : null;
+
+  useEffect(() => {
+    if (isLMRequester) {
+      setValue("execId", autoExec?.id ?? "");
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoExec?.id, isLMRequester]);
+
   const requestTypeValue = watchedValues.requestType ?? "PAYMENT";
   const isReimbursement  = requestTypeValue === "REIMBURSEMENT";
 
@@ -339,7 +350,7 @@ export function RequestForm({
         return;
       }
       if (isLMRequester && !values.execId) {
-        setServerError("Please select an executive approver.");
+        setServerError("Executive approver could not be determined for your department. Please contact Admin.");
         return;
       }
       const fd = new FormData();
@@ -374,6 +385,10 @@ export function RequestForm({
     }
 
     // PAYMENT path
+    if (isLMRequester && !values.execId) {
+      setServerError("Executive approver could not be determined for your department. Please contact Admin.");
+      return;
+    }
     if (isFDRequester && !selectedCardId) {
       setServerError("Please select a payment card before submitting.");
       return;
@@ -513,13 +528,19 @@ export function RequestForm({
                       </Select>
                     </Field>
                   ) : isLMRequester ? (
-                    <Field label="Executive Approver" error={errors.execId?.message}>
-                      <Select {...register("execId")}>
-                        <option value="">Select executive</option>
-                        {execUsers.map((m) => (
-                          <option key={m.id} value={m.id}>{m.name ?? m.email}</option>
-                        ))}
-                      </Select>
+                    <Field label="Executive Approver">
+                      <input type="hidden" {...register("execId")} />
+                      {!watchedValues.department ? (
+                        <p className="flex h-10 w-full items-center rounded-md border border-amber-200 bg-amber-50 px-3 text-sm text-amber-600">
+                          Select a department to determine approver
+                        </p>
+                      ) : autoExec ? (
+                        <ReadOnlyValue value={autoExec.name ?? autoExec.email} />
+                      ) : (
+                        <p className="flex h-10 w-full items-center rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-600">
+                          {autoExecRole ? `No active ${humanRole(autoExecRole)} found - contact Admin` : "Not determined - contact Admin"}
+                        </p>
+                      )}
                     </Field>
                   ) : !isExecRequester && (
                     <Field label="Line Manager" error={errors.lineManagerId?.message}>
@@ -869,15 +890,20 @@ export function RequestForm({
                   </Field>
                 )}
 
-                {/* Executive approver - required when LM submits a reimbursement */}
+                {/* Executive approver - auto-determined for LM requesters */}
                 {isLMRequester && (
-                  <Field label="Executive Approver" error={errors.execId?.message}>
-                    <Select {...register("execId")}>
-                      <option value="">Select executive</option>
-                      {execUsers.map((m) => (
-                        <option key={m.id} value={m.id}>{m.name ?? m.email}</option>
-                      ))}
-                    </Select>
+                  <Field label="Executive Approver">
+                    {!watchedValues.department ? (
+                      <p className="flex h-10 w-full items-center rounded-md border border-amber-200 bg-amber-50 px-3 text-sm text-amber-600">
+                        Select a department to determine approver
+                      </p>
+                    ) : autoExec ? (
+                      <ReadOnlyValue value={autoExec.name ?? autoExec.email} />
+                    ) : (
+                      <p className="flex h-10 w-full items-center rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-600">
+                        {autoExecRole ? `No active ${humanRole(autoExecRole)} found - contact Admin` : "Not determined - contact Admin"}
+                      </p>
+                    )}
                   </Field>
                 )}
 
