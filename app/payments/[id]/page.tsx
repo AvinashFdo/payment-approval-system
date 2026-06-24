@@ -16,7 +16,7 @@ export default async function PaymentDetailPage({ params }: Props) {
   const { user } = session;
   const { id } = await params;
 
-  const request = await getPaymentForProcessing(id, user.id);
+  const request = await getPaymentForProcessing(id, user.id, user.company ?? null);
   if (!request) notFound();
 
   const isReimbursement = request.requestType === "REIMBURSEMENT";

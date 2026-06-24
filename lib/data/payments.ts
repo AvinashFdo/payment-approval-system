@@ -1,23 +1,38 @@
 import { db } from "@/lib/db";
+import { Prisma, Company } from "@prisma/client";
 
 const PAGE_SIZE = 5;
 
-function buildSearchFilter(search?: string) {
+function buildSearchFilter(search?: string): Prisma.PaymentRequestWhereInput {
   if (!search) return {};
   return {
     OR: [
-      { description:     { contains: search, mode: "insensitive" as const } },
-      { requestNumber:   { contains: search, mode: "insensitive" as const } },
-      { requester: { name: { contains: search, mode: "insensitive" as const } } },
+      { description:   { contains: search, mode: "insensitive" } },
+      { requestNumber: { contains: search, mode: "insensitive" } },
+      { requester: { name: { contains: search, mode: "insensitive" } } },
     ],
   };
 }
 
-export async function getAssignedPayments(userId: string, search?: string, page = 1) {
-  const where = {
-    assignedFinanceMemberId: userId,
-    status: "PENDING_PAYMENT" as const,
-    ...buildSearchFilter(search),
+// Filter requests visible to a FT member of the given company.
+// FD requests (role = FINANCE_DIRECTOR, company = null) are visible to all companies.
+// If userCompany is null (not yet set), no company restriction is applied.
+function buildCompanyFilter(userCompany: string | null): Prisma.PaymentRequestWhereInput {
+  if (!userCompany) return {};
+  const orConditions: Prisma.UserWhereInput[] = [
+    { company: userCompany as Company },
+    { role: "FINANCE_DIRECTOR" },
+  ];
+  return { requester: { OR: orConditions } };
+}
+
+export async function getAssignedPayments(userCompany: string | null, search?: string, page = 1) {
+  const where: Prisma.PaymentRequestWhereInput = {
+    AND: [
+      { status: "PENDING_PAYMENT" },
+      buildCompanyFilter(userCompany),
+      buildSearchFilter(search),
+    ],
   };
 
   const [requests, totalCount] = await Promise.all([
@@ -34,11 +49,11 @@ export async function getAssignedPayments(userId: string, search?: string, page 
   return { requests, totalCount };
 }
 
-export async function getPaymentForProcessing(id: string, userId: string) {
+export async function getPaymentForProcessing(id: string, userId: string, userCompany: string | null) {
   const request = await db.paymentRequest.findUnique({
     where: { id },
     include: {
-      requester: { select: { name: true, company: true, department: true } },
+      requester: { select: { name: true, company: true, department: true, role: true } },
       approvals: {
         include: { approver: { select: { name: true } } },
         orderBy: { createdAt: "asc" },
@@ -53,17 +68,26 @@ export async function getPaymentForProcessing(id: string, userId: string) {
   });
 
   if (!request) return null;
-  if (request.assignedFinanceMemberId !== userId) return null;
   if (request.status !== "PENDING_PAYMENT") return null;
+
+  // Any FT member of the same company can process.
+  // FD-submitted requests (role = FINANCE_DIRECTOR) are visible to all companies.
+  const requesterIsFD = request.requester.role === "FINANCE_DIRECTOR";
+  if (!requesterIsFD && userCompany && request.requester.company !== userCompany) return null;
+
+  // suppress unused-variable lint — userId kept in signature for audit / future use
+  void userId;
 
   return request;
 }
 
-export async function getCompletedPayments(userId: string, search?: string, page = 1) {
-  const where = {
-    assignedFinanceMemberId: userId,
-    status: "COMPLETED" as const,
-    ...buildSearchFilter(search),
+export async function getCompletedPayments(userCompany: string | null, search?: string, page = 1) {
+  const where: Prisma.PaymentRequestWhereInput = {
+    AND: [
+      { status: "COMPLETED" },
+      buildCompanyFilter(userCompany),
+      buildSearchFilter(search),
+    ],
   };
 
   const [requests, totalCount] = await Promise.all([
@@ -80,20 +104,13 @@ export async function getCompletedPayments(userId: string, search?: string, page
   return { requests, totalCount };
 }
 
-export async function getPaymentTypeCounts(userId: string) {
+export async function getPaymentTypeCounts(userCompany: string | null) {
+  const base = buildCompanyFilter(userCompany);
   const [creditCard, reimbursement, pending, completed] = await Promise.all([
-    db.paymentRequest.count({
-      where: { assignedFinanceMemberId: userId, requestType: "PAYMENT" },
-    }),
-    db.paymentRequest.count({
-      where: { assignedFinanceMemberId: userId, requestType: "REIMBURSEMENT" },
-    }),
-    db.paymentRequest.count({
-      where: { assignedFinanceMemberId: userId, status: "PENDING_PAYMENT" },
-    }),
-    db.paymentRequest.count({
-      where: { assignedFinanceMemberId: userId, status: "COMPLETED" },
-    }),
+    db.paymentRequest.count({ where: { AND: [base, { requestType: "PAYMENT" }] } }),
+    db.paymentRequest.count({ where: { AND: [base, { requestType: "REIMBURSEMENT" }] } }),
+    db.paymentRequest.count({ where: { AND: [base, { status: "PENDING_PAYMENT" }] } }),
+    db.paymentRequest.count({ where: { AND: [base, { status: "COMPLETED" }] } }),
   ]);
   return { creditCard, reimbursement, pending, completed };
 }

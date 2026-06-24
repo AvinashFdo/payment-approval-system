@@ -27,9 +27,9 @@ export default async function PaymentsPage({ searchParams }: Props) {
   const completedPage = Math.max(1, parseInt(completedPageStr, 10) || 1);
 
   const [paymentsResult, completedResult, typeCounts] = await Promise.all([
-    getAssignedPayments(user.id, search || undefined, page),
-    getCompletedPayments(user.id, search || undefined, completedPage),
-    getPaymentTypeCounts(user.id),
+    getAssignedPayments(user.company ?? null, search || undefined, page),
+    getCompletedPayments(user.company ?? null, search || undefined, completedPage),
+    getPaymentTypeCounts(user.company ?? null),
   ]);
 
   const { requests: payments, totalCount: paymentsTotal }   = paymentsResult;
@@ -62,22 +62,22 @@ export default async function PaymentsPage({ searchParams }: Props) {
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-blue-500">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Pending Payments</p>
             <p className={`mt-2 ${kpiFontClass(String(typeCounts.pending))} text-gray-900`}>{typeCounts.pending}</p>
-            <p className="mt-0.5 text-xs text-gray-400 truncate">Assigned to you for processing</p>
+            <p className="mt-0.5 text-xs text-gray-400 truncate">Pending in your company&apos;s queue</p>
           </div>
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-green-500">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Completed</p>
             <p className={`mt-2 ${kpiFontClass(String(typeCounts.completed))} text-gray-900`}>{typeCounts.completed}</p>
-            <p className="mt-0.5 text-xs text-gray-400 truncate">Payments you have processed</p>
+            <p className="mt-0.5 text-xs text-gray-400 truncate">Completed for your company</p>
           </div>
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-indigo-500">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Credit Card Requests</p>
             <p className={`mt-2 ${kpiFontClass(String(typeCounts.creditCard))} text-gray-900`}>{typeCounts.creditCard}</p>
-            <p className="mt-0.5 text-xs text-gray-400 truncate">Total assigned to you</p>
+            <p className="mt-0.5 text-xs text-gray-400 truncate">Total for your company</p>
           </div>
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-amber-500">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Reimbursements</p>
             <p className={`mt-2 ${kpiFontClass(String(typeCounts.reimbursement))} text-gray-900`}>{typeCounts.reimbursement}</p>
-            <p className="mt-0.5 text-xs text-gray-400 truncate">Total assigned to you</p>
+            <p className="mt-0.5 text-xs text-gray-400 truncate">Total for your company</p>
           </div>
         </div>
 
@@ -87,7 +87,7 @@ export default async function PaymentsPage({ searchParams }: Props) {
             <div>
               <h1 className="text-2xl font-bold text-gray-900">Assigned Payments</h1>
               <p className="text-sm text-gray-500 mt-0.5">
-                {paymentsTotal} request{paymentsTotal !== 1 ? "s" : ""} assigned to you for processing
+                {paymentsTotal} request{paymentsTotal !== 1 ? "s" : ""} pending for your company
               </p>
             </div>
             <PaymentsExportPdfButton />
@@ -207,7 +207,7 @@ export default async function PaymentsPage({ searchParams }: Props) {
           <div className="mb-4">
             <h2 className="text-xl font-bold text-gray-900">Completed Payments</h2>
             <p className="text-sm text-gray-500 mt-0.5">
-              {completedTotal} payment{completedTotal !== 1 ? "s" : ""} you have processed
+              {completedTotal} payment{completedTotal !== 1 ? "s" : ""} completed for your company
             </p>
           </div>
 
