@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   addCard,
-  toggleCard,
+  updateCard,
   setOpeningBalance,
   addLimitIncrease,
   addBankRepayment,
@@ -321,12 +321,100 @@ function AddCardModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ── Edit Card Modal ───────────────────────────────────────────────────────────
+
+// Full 4-digit years: 2 years back through 10 years forward, to cover pre-existing data
+const EDIT_YEARS = Array.from({ length: 13 }, (_, i) => currentYear - 2 + i);
+
+function EditCardModal({
+  card,
+  onClose,
+}: {
+  card: CardData;
+  onClose: (saved: boolean) => void;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  // Convert legacy 2-digit years (stored by AddCard) to 4-digit for the select
+  const initialYear = card.expiryYear
+    ? (card.expiryYear < 100 ? 2000 + card.expiryYear : card.expiryYear)
+    : undefined;
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    setError(null);
+    startTransition(async () => {
+      const result = await updateCard(card.id, fd);
+      if (result.ok) onClose(true);
+      else setError(result.error);
+    });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-gray-900">Edit Card</h2>
+          <p className="text-sm text-gray-500 mt-0.5">Update card details. Currency and colour cannot be changed.</p>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <Field label="Bank Name">
+            <Input name="bankName" defaultValue={card.bankName ?? ""} disabled={isPending} autoFocus />
+          </Field>
+          <Field label="Last 4 Digits">
+            <Input name="last4" defaultValue={card.last4} maxLength={4} pattern="\d{4}" disabled={isPending} />
+          </Field>
+          <Field label="Cardholder Name">
+            <Input name="cardHolder" defaultValue={card.cardHolder} disabled={isPending} />
+          </Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Expiry Month (optional)">
+              <Select name="expiryMonth" defaultValue={card.expiryMonth?.toString() ?? ""} disabled={isPending}>
+                <option value="">-</option>
+                {MONTHS.map((m) => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Expiry Year (optional)">
+              <Select name="expiryYear" defaultValue={initialYear?.toString() ?? ""} disabled={isPending}>
+                <option value="">-</option>
+                {EDIT_YEARS.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          <Field label="Card Status">
+            <Select name="isActive" defaultValue={card.isActive ? "true" : "false"} disabled={isPending}>
+              <option value="true">Active</option>
+              <option value="false">Inactive</option>
+            </Select>
+          </Field>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="flex gap-3 pt-1">
+            <Button type="button" variant="outline" onClick={() => onClose(false)} disabled={isPending} className="flex-1">
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isPending} className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white">
+              {isPending ? "Saving…" : "Save Changes"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 // ── Modal type ────────────────────────────────────────────────────────────────
 
 type ActiveModal =
   | { type: "credit-limit"; cardId: string; isEdit: boolean }
   | { type: "limit-increase"; cardId: string }
   | { type: "bank-repayment"; cardId: string }
+  | { type: "edit-card"; cardId: string }
   | null;
 
 // ── Main Manager ──────────────────────────────────────────────────────────────
@@ -334,17 +422,19 @@ type ActiveModal =
 export function CardManager({ cards, currentMonth, currentYear, userRole }: Props) {
   const [showAddModal, setShowAddModal] = useState(false);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
-  const [isPending, startTransition] = useTransition();
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const canMutate = userRole === "FINANCE_DIRECTOR" || userRole === "FINANCE_TEAM";
 
   const modalCardId = activeModal?.cardId ?? null;
   const modalCard = modalCardId ? (cards.find((c) => c.id === modalCardId) ?? null) : null;
 
-  function handleToggle(cardId: string) {
-    startTransition(async () => {
-      await toggleCard(cardId);
-    });
+  function handleEditClose(saved: boolean) {
+    setActiveModal(null);
+    if (saved) {
+      setSuccessMsg("Card updated successfully.");
+      setTimeout(() => setSuccessMsg(null), 3000);
+    }
   }
 
   return (
@@ -366,6 +456,13 @@ export function CardManager({ cards, currentMonth, currentYear, userRole }: Prop
           </Button>
         )}
       </div>
+
+      {/* Success banner */}
+      {successMsg && (
+        <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800">
+          {successMsg}
+        </div>
+      )}
 
       {/* Cards grid */}
       {cards.length === 0 ? (
@@ -436,7 +533,7 @@ export function CardManager({ cards, currentMonth, currentYear, userRole }: Prop
                     </Button>
                   </div>
                 )}
-                {/* Statement + toggle row */}
+                {/* Statement + edit row */}
                 <div className="flex items-center gap-2 flex-wrap">
                   <Link href={`/finance/cards/${card.id}`}>
                     <Button variant="outline" className="text-sm">
@@ -446,15 +543,10 @@ export function CardManager({ cards, currentMonth, currentYear, userRole }: Prop
                   {canMutate && (
                     <Button
                       variant="outline"
-                      disabled={isPending}
-                      onClick={() => handleToggle(card.id)}
-                      className={
-                        card.isActive
-                          ? "text-sm border-red-200 text-red-600 hover:bg-red-50"
-                          : "text-sm border-green-200 text-green-700 hover:bg-green-50"
-                      }
+                      className="text-sm"
+                      onClick={() => setActiveModal({ type: "edit-card", cardId: card.id })}
                     >
-                      {card.isActive ? "Deactivate" : "Reactivate"}
+                      Edit Card
                     </Button>
                   )}
                 </div>
@@ -489,6 +581,12 @@ export function CardManager({ cards, currentMonth, currentYear, userRole }: Prop
           month={currentMonth}
           year={currentYear}
           onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal?.type === "edit-card" && modalCard && (
+        <EditCardModal
+          card={modalCard}
+          onClose={handleEditClose}
         />
       )}
     </div>

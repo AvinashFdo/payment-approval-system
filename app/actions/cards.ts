@@ -219,6 +219,50 @@ export async function addBankRepayment(
   }
 }
 
+// ── Update Card ───────────────────────────────────────────────────────────────
+
+const updateCardSchema = z.object({
+  bankName: z.string().trim().min(1, "Bank name is required"),
+  last4: z.string().regex(/^\d{4}$/, "Last 4 digits must be exactly 4 numeric characters"),
+  cardHolder: z.string().trim().min(1, "Cardholder name is required"),
+  expiryMonth: z.coerce.number().int().min(1).max(12).optional(),
+  expiryYear: z.coerce.number().int().min(1000).max(9999).optional(),
+  isActive: z.string().transform((v) => v === "true"),
+});
+
+export async function updateCard(cardId: string, formData: FormData): Promise<CardResult> {
+  try {
+    await requireFinanceRole();
+    const parsed = updateCardSchema.safeParse({
+      bankName: formData.get("bankName"),
+      last4: formData.get("last4"),
+      cardHolder: formData.get("cardHolder"),
+      expiryMonth: formData.get("expiryMonth") || undefined,
+      expiryYear: formData.get("expiryYear") || undefined,
+      isActive: formData.get("isActive") ?? "false",
+    });
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+
+    await db.creditCard.update({
+      where: { id: cardId },
+      data: {
+        bankName: parsed.data.bankName,
+        last4: parsed.data.last4,
+        cardHolder: parsed.data.cardHolder,
+        expiryMonth: parsed.data.expiryMonth ?? null,
+        expiryYear: parsed.data.expiryYear ?? null,
+        isActive: parsed.data.isActive,
+      },
+    });
+
+    revalidatePath("/finance/cards");
+    revalidatePath(`/finance/cards/${cardId}`);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Unknown error" };
+  }
+}
+
 // ── Adjust Payment Entry (true value from bank statement) ─────────────────────
 
 export async function adjustPaymentEntry(
