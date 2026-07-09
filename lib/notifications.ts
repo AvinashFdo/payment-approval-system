@@ -4,11 +4,12 @@ export async function createNotification(
   userId: string,
   title: string,
   message: string,
-  requestId?: string
+  requestId?: string,
+  link?: string,
 ): Promise<void> {
   try {
     await db.notification.create({
-      data: { userId, title, message, requestId: requestId ?? null },
+      data: { userId, title, message, requestId: requestId ?? null, link: link ?? null },
     });
   } catch (err) {
     console.error("Failed to create notification:", err);
@@ -19,7 +20,8 @@ export async function createNotificationForMany(
   userIds: string[],
   title: string,
   message: string,
-  requestId?: string
+  requestId?: string,
+  link?: string,
 ): Promise<void> {
   if (userIds.length === 0) return;
   try {
@@ -29,6 +31,7 @@ export async function createNotificationForMany(
         title,
         message,
         requestId: requestId ?? null,
+        link: link ?? null,
       })),
     });
   } catch (err) {

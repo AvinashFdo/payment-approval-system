@@ -1,4 +1,5 @@
 import { Sidebar } from "@/components/sidebar";
+import { DEV_LOGIN_ENABLED } from "@/auth";
 import type { Role } from "@prisma/client";
 
 interface AppShellProps {
@@ -15,7 +16,7 @@ export function AppShell({ user, children }: AppShellProps) {
   return (
     <div style={{ background: "#f8fafc" }}>
       {/* Sidebar is always position:fixed - see sidebar.tsx */}
-      <Sidebar user={user} />
+      <Sidebar user={user} devLoginEnabled={DEV_LOGIN_ENABLED} />
       {/*
         Content shifts right by --sidebar-w (set by Sidebar via JS, seeded by
         CSS media query in globals.css). Body scroll is used instead of an

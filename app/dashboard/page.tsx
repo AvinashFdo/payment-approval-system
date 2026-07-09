@@ -2,8 +2,10 @@ import Link from "next/link";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 import { StatusBadge } from "@/components/status-badge";
+import { RequestTypeBadge } from "@/components/request-type-badge";
+import { TableActionButton } from "@/components/table-action-button";
 import { DashboardCharts } from "./dashboard-charts";
-import { DashboardFilters, StatusFilter } from "./dashboard-filters";
+import { DashboardFilters, StatusFilter, TypeFilter } from "./dashboard-filters";
 import {
   getDashboardKpis,
   getStatusBreakdown,
@@ -13,7 +15,7 @@ import {
 } from "@/lib/data/dashboard";
 import { getDepartments } from "@/lib/data/departments";
 import { formatCurrency, formatDate, shortId, humanCompany, kpiFontClass } from "@/lib/format";
-import type { Company, RequestStatus } from "@prisma/client";
+import type { Company, RequestStatus, RequestType } from "@prisma/client";
 
 interface Props {
   searchParams: Promise<{
@@ -23,6 +25,7 @@ interface Props {
     company?:         string;
     department?:      string;
     status?:          string;
+    type?:            string;
     page?:            string;
     volumeCurrency?:  string;
   }>;
@@ -34,6 +37,12 @@ const VALID_STATUSES: RequestStatus[] = [
 ];
 function parseStatus(v: string | undefined): RequestStatus | undefined {
   if (v && VALID_STATUSES.includes(v as RequestStatus)) return v as RequestStatus;
+  return undefined;
+}
+
+const VALID_REQUEST_TYPES: RequestType[] = ["PAYMENT", "REIMBURSEMENT", "SUPPLIER_PAYMENT"];
+function parseType(v: string | undefined): RequestType | undefined {
+  if (v && VALID_REQUEST_TYPES.includes(v as RequestType)) return v as RequestType;
   return undefined;
 }
 
@@ -107,6 +116,7 @@ export default async function DashboardPage({ searchParams }: Props) {
     company:         companyParam         = "",
     department:      departmentParam      = "",
     status:          statusParam          = "",
+    type:            typeParam            = "",
     page:            pageParam            = "1",
     volumeCurrency:  volumeCurrencyParam  = "USD",
   } = await searchParams;
@@ -114,6 +124,7 @@ export default async function DashboardPage({ searchParams }: Props) {
   const companyFilter    = parseCompany(companyParam);
   const departmentFilter = departmentParam || undefined;
   const statusFilter     = parseStatus(statusParam);
+  const typeFilter       = parseType(typeParam);
   const periodRange      = getPeriodRange(periodParam, dateFromParam, dateToParam);
   const PAGE_SIZE        = 10;
   const currentPage      = Math.max(1, parseInt(pageParam, 10) || 1);
@@ -122,7 +133,7 @@ export default async function DashboardPage({ searchParams }: Props) {
     getDashboardKpis(companyFilter, departmentFilter, periodRange),
     getStatusBreakdown(companyFilter, departmentFilter, periodRange),
     getMonthlyVolume(companyFilter, departmentFilter, periodRange, volumeCurrencyParam),
-    getRecentRequests(companyFilter, departmentFilter, periodRange, statusFilter, currentPage, PAGE_SIZE),
+    getRecentRequests(companyFilter, departmentFilter, periodRange, statusFilter, currentPage, PAGE_SIZE, typeFilter),
     getDepartments(),
   ]);
 
@@ -135,18 +146,20 @@ export default async function DashboardPage({ searchParams }: Props) {
   const periodSubtitle = formatPeriodSubtitle(periodParam, periodRange.start, periodRange.end);
 
   const isFiltered = !!(
-    companyFilter || departmentFilter || statusFilter ||
+    companyFilter || departmentFilter || statusFilter || typeFilter ||
     (periodParam && periodParam !== "this_month") ||
     dateFromParam || dateToParam
   );
 
-  // Build current search params object for the status filter URL builder
+  // Build current search params object for the status/type filter URL builders
   const currentSearchParams: Record<string, string> = {};
   if (periodParam && periodParam !== "this_month") currentSearchParams.period = periodParam;
   if (dateFromParam) currentSearchParams.dateFrom = dateFromParam;
   if (dateToParam)   currentSearchParams.dateTo   = dateToParam;
   if (companyParam)  currentSearchParams.company  = companyParam;
   if (departmentParam) currentSearchParams.department = departmentParam;
+  if (statusParam)   currentSearchParams.status   = statusParam;
+  if (typeParam)      currentSearchParams.type     = typeParam;
 
   return (
     <AppShell user={user}>
@@ -242,81 +255,111 @@ export default async function DashboardPage({ searchParams }: Props) {
 
         {/* Requests table */}
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4 border-b border-gray-100">
             <div>
               <h2 className="text-sm font-semibold text-gray-700">Payment Requests</h2>
               <p className="text-xs text-gray-400 mt-0.5">
                 {requestsTotalCount} request{requestsTotalCount !== 1 ? "s" : ""} in period
               </p>
             </div>
-            <StatusFilter currentParams={currentSearchParams} statusParam={statusParam} />
+            <div className="flex flex-col sm:flex-row gap-2">
+              <StatusFilter currentParams={currentSearchParams} statusParam={statusParam} />
+              <TypeFilter currentParams={currentSearchParams} typeParam={typeParam} />
+            </div>
           </div>
 
-          <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[800px]">
-            <thead>
-              <tr className="border-b border-gray-100 bg-gray-50">
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">ID</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Requester</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Description</th>
-                <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide">Amount</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Assigned To</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Date</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {recentRequests.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-sm text-gray-400">
-                    No requests found for this period.
-                  </td>
-                </tr>
-              ) : (
-                recentRequests.map((req) => (
-                  <tr key={req.id} className="hover:bg-indigo-50/30 transition-colors">
-                    <td className="px-4 py-3">
-                      <p className="font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</p>
-                      {req.requestType === "REIMBURSEMENT" && (
-                        <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 mt-0.5">
-                          Reimbursement
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      <div className="font-medium text-gray-800">{req.requester.name}</div>
-                      <div className="text-gray-400">{humanCompany(req.requester.company)}</div>
-                    </td>
-                    <td className="px-4 py-3 max-w-[160px] truncate font-medium text-gray-900">
-                      {req.description}
-                    </td>
-                    <td className="px-4 py-3 text-right font-medium text-gray-900 tabular-nums">
-                      {formatCurrency(Number(req.amount), req.currency)}
-                    </td>
-                    <td className="px-4 py-3">
+          {recentRequests.length === 0 ? (
+            <div className="px-4 py-12 text-center text-sm text-gray-400">
+              No requests found for this period.
+            </div>
+          ) : (
+            <>
+              {/* Mobile: stacked cards */}
+              <div className="sm:hidden divide-y divide-gray-100">
+                {recentRequests.map((req) => (
+                  <div key={req.id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</p>
+                        <RequestTypeBadge requestType={req.requestType} />
+                      </div>
                       <StatusBadge status={req.status} totalCycles={req.totalCycles} currentCycle={req.currentCycle} />
-                    </td>
-                    <td className="px-4 py-3 text-xs text-gray-600">
-                      {req.assignedFinanceMember?.name ?? <span className="text-gray-300">-</span>}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
-                      {formatDate(req.createdAt)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Link
-                        href={`/requests/${req.id}`}
-                        className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
-                      >
-                        View →
-                      </Link>
-                    </td>
+                    </div>
+                    <p className="font-medium text-gray-900">{req.description}</p>
+                    <dl className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <dt className="text-gray-400 uppercase tracking-wide">Requester</dt>
+                        <dd className="text-gray-700 truncate">{req.requester.name}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-gray-400 uppercase tracking-wide">Amount</dt>
+                        <dd className="text-gray-900 font-medium">{formatCurrency(Number(req.amount), req.currency)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-gray-400 uppercase tracking-wide">Assigned To</dt>
+                        <dd className="text-gray-700 truncate">{req.assignedFinanceMember?.name ?? "-"}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-gray-400 uppercase tracking-wide">Date</dt>
+                        <dd className="text-gray-700">{formatDate(req.createdAt)}</dd>
+                      </div>
+                    </dl>
+                    <TableActionButton href={`/requests/${req.id}`} label="View →" fullWidth />
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop: table */}
+              <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-sm min-w-[800px]">
+                <thead>
+                  <tr className="border-b border-gray-100 bg-gray-50">
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">ID</th>
+                    <th className="px-4 py-3 min-w-[180px] text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Requester</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Description</th>
+                    <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide">Amount</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Assigned To</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Date</th>
+                    <th className="px-4 py-3 min-w-[110px]" />
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {recentRequests.map((req) => (
+                    <tr key={req.id} className="hover:bg-indigo-50/30 transition-colors">
+                      <td className="px-4 py-3">
+                        <p className="font-mono text-xs text-gray-500">{req.requestNumber || `#${shortId(req.id)}`}</p>
+                        <RequestTypeBadge requestType={req.requestType} />
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <div className="font-medium text-gray-800">{req.requester.name}</div>
+                        <div className="text-gray-400 whitespace-nowrap">{humanCompany(req.requester.company)}</div>
+                      </td>
+                      <td className="px-4 py-3 max-w-[160px] truncate font-medium text-gray-900">
+                        {req.description}
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium text-gray-900 tabular-nums">
+                        {formatCurrency(Number(req.amount), req.currency)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={req.status} totalCycles={req.totalCycles} currentCycle={req.currentCycle} />
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-600">
+                        {req.assignedFinanceMember?.name ?? <span className="text-gray-300">-</span>}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
+                        {formatDate(req.createdAt)}
+                      </td>
+                      <td className="px-4 py-3 text-right min-w-[110px]">
+                        <TableActionButton href={`/requests/${req.id}`} label="View →" />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Pagination */}
@@ -329,6 +372,7 @@ export default async function DashboardPage({ searchParams }: Props) {
           if (companyParam)   base.set("company",    companyParam);
           if (departmentParam) base.set("department", departmentParam);
           if (statusParam)    base.set("status",     statusParam);
+          if (typeParam)      base.set("type",       typeParam);
 
           function pageUrl(p: number) {
             const q = new URLSearchParams(base);

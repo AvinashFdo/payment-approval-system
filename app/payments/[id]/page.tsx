@@ -7,7 +7,7 @@ import { getPaymentForProcessing } from "@/lib/data/payments";
 import { PaymentForm } from "./payment-form";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { getCardMonthBalance } from "@/lib/card-balance";
-import { formatCurrency, formatDate, shortId, humanCompany, getCycleDueDate } from "@/lib/format";
+import { formatCurrency, formatDate, shortId, humanCompany, getCycleDueDate, downloadUrl } from "@/lib/format";
 
 interface Props { params: Promise<{ id: string }> }
 
@@ -132,8 +132,11 @@ export default async function PaymentDetailPage({ params }: Props) {
           </Card>
         )}
 
-        {/* Expense Receipt (submitted by requester) - reimbursements only */}
-        {isReimbursement && request.reimbursementReceipt && (
+        {/* Expense Receipt (submitted by requester)
+            LEGACY PATH - untouched: only renders when no Attachment rows exist for this
+            request (pre-multi-attachment requests). Do not modify the markup below; only
+            the surrounding condition may change. */}
+        {isReimbursement && request.reimbursementReceipt && (request.attachments?.length ?? 0) === 0 && (
           <Card>
             <CardHeader>
               <CardTitle className="text-sm uppercase tracking-wide text-gray-500 font-semibold">
@@ -153,6 +156,41 @@ export default async function PaymentDetailPage({ params }: Props) {
                 </svg>
                 <span className="font-medium">View Expense Receipt</span>
               </a>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Expense Receipts (submitted by requester) - reimbursements with multi-file Attachment rows */}
+        {isReimbursement && (request.attachments?.length ?? 0) > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm uppercase tracking-wide text-gray-500 font-semibold">
+                Expense Receipts (submitted by requester)
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 mb-3">
+                <p className="text-xs text-amber-700 font-medium">
+                  Review these receipts before processing the bank transfer.
+                </p>
+              </div>
+              <ul className="space-y-2">
+                {request.attachments.map((att) => (
+                  <li key={att.id}>
+                    <a
+                      href={downloadUrl(att.fileUrl, att.fileName)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 hover:bg-amber-100 transition-colors"
+                    >
+                      <svg className="h-5 w-5 shrink-0 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                      <span className="font-medium">{att.fileName}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </CardContent>
           </Card>
         )}
@@ -240,7 +278,7 @@ export default async function PaymentDetailPage({ params }: Props) {
                       <div className="flex items-center gap-2">
                         {cycle1Record?.fileUrl && (
                           <a
-                            href={cycle1Record.fileUrl}
+                            href={cycle1Record.fileName ? downloadUrl(cycle1Record.fileUrl, cycle1Record.fileName) : cycle1Record.fileUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"

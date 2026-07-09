@@ -1,0 +1,1108 @@
+"use server";
+
+import { db } from "@/lib/db";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
+import { revalidatePath } from "next/cache";
+import { Prisma, ApprovalStage } from "@prisma/client";
+import { z } from "zod";
+import { uploadAttachment, uploadSignature } from "@/lib/upload";
+import { getEntityForDepartment, getSpvExecApprover } from "@/lib/constants/departments";
+import { humanRole, formatCurrency } from "@/lib/format";
+import { generateVoucherNumber } from "@/lib/voucher";
+import { renderAndStoreVoucherPdf } from "@/lib/voucher-pdf";
+import { createNotification, createNotificationForMany } from "@/lib/notifications";
+import { sendEmail } from "@/lib/email";
+import { getS3ObjectBytes } from "@/lib/s3-upload";
+import {
+  spvCreatedToFinanceTeam,
+  spvVerifiedToExec,
+  spvApprovedToFD,
+  spvFDSignedToRequester,
+  spvFDSignedToFinanceTeam,
+  spvCompletedToRequester,
+  spvCompletedToFD,
+  spvRejectedToRequester,
+  spvChangesRequestedToRequester,
+  spvResubmittedToFinanceTeam,
+} from "@/lib/email-templates";
+
+// ── Signature image upload ────────────────────────────────────────────────────
+// Called from the SignatureCapture client component (UPLOAD mode). Returns the
+// servable url which is stored as the signatureValue.
+
+export type SignatureUploadResult =
+  | { ok: true; url: string }
+  | { ok: false; error: string };
+
+export async function uploadSignatureImage(formData: FormData): Promise<SignatureUploadResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+
+  const file = formData.get("signature");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, error: "No file provided." };
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    return { ok: false, error: "Signature image must be 2MB or smaller." };
+  }
+  if (!["image/png", "image/jpeg", "image/jpg"].includes(file.type)) {
+    return { ok: false, error: "Signature must be a PNG or JPG image." };
+  }
+
+  const { url } = await uploadSignature(file, session.user.id);
+  return { ok: true, url };
+}
+
+// ── Supplier Payment Voucher submission ───────────────────────────────────────
+
+const PAYMENT_METHODS = ["Cash", "Bank Transfer", "Cheque", "Petty Cash"] as const;
+
+const spvSchema = z.object({
+  voucherDate: z.string().min(1, "Date is required"),
+  paymentTypeMethod: z.enum(PAYMENT_METHODS, { message: "Select a payment type" }),
+  // Payee
+  payeeName: z.string().trim().min(1, "Payee name is required"),
+  vendorCode: z.string().trim().min(1, "Vendor code is required"),
+  payeeAddress: z.string().trim().min(1, "Address is required"),
+  // Payment
+  invoiceNo: z.string().trim().min(1, "Invoice number is required"),
+  invoiceDate: z.string().min(1, "Invoice date is required"),
+  description: z.string().trim().min(1, "Description is required"),
+  currency: z.string().min(1, "Currency is required"),
+  amount: z.string().min(1, "Amount is required").refine(
+    (v) => !isNaN(Number(v)) && Number(v) > 0,
+    "Must be a positive number"
+  ),
+  amountInWords: z.string().trim().min(1, "Amount in words is required"),
+  // Accounting
+  glAccount: z.string().trim().min(1, "GL account is required"),
+  costCentre: z.string().trim().min(1, "Cost centre is required"),
+  accountingDept: z.string().trim().min(1, "Department is required"),
+  projectCode: z.string().trim().min(1, "Project / activity code is required"),
+  // Bank details (optional)
+  payeeBankName: z.string().trim().optional(),
+  bankAccountName: z.string().trim().optional(),
+  bankAccountNumber: z.string().trim().optional(),
+  bankReferenceNumber: z.string().trim().optional(),
+  // Signature (Prepared By)
+  signatureType: z.enum(["TYPED", "UPLOADED"], { message: "Signature is required" }),
+  signatureValue: z.string().trim().min(1, "Signature is required"),
+  signedDate: z.string().min(1, "Signature date is required"),
+});
+
+export type CreateVoucherResult =
+  | { ok: true; id: string }
+  | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
+
+export async function createSupplierPaymentRequest(formData: FormData): Promise<CreateVoucherResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+
+  const parsed = spvSchema.safeParse({
+    voucherDate: formData.get("voucherDate"),
+    paymentTypeMethod: formData.get("paymentTypeMethod"),
+    payeeName: formData.get("payeeName"),
+    vendorCode: formData.get("vendorCode"),
+    payeeAddress: formData.get("payeeAddress"),
+    invoiceNo: formData.get("invoiceNo"),
+    invoiceDate: formData.get("invoiceDate"),
+    description: formData.get("description"),
+    currency: formData.get("currency"),
+    amount: formData.get("amount"),
+    amountInWords: formData.get("amountInWords"),
+    glAccount: formData.get("glAccount"),
+    costCentre: formData.get("costCentre"),
+    accountingDept: formData.get("accountingDept"),
+    projectCode: formData.get("projectCode"),
+    payeeBankName: formData.get("payeeBankName") || undefined,
+    bankAccountName: formData.get("bankAccountName") || undefined,
+    bankAccountNumber: formData.get("bankAccountNumber") || undefined,
+    bankReferenceNumber: formData.get("bankReferenceNumber") || undefined,
+    signatureType: formData.get("signatureType"),
+    signatureValue: formData.get("signatureValue"),
+    signedDate: formData.get("signedDate"),
+  });
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Please fix the errors below.",
+      fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]>,
+    };
+  }
+
+  const { user } = session;
+  const data = parsed.data;
+
+  const dbUser = await db.user.findUnique({ where: { id: user.id } });
+  if (!dbUser) return { ok: false, error: "User record not found." };
+  if (!dbUser.department) {
+    return { ok: false, error: "Your profile has no department assigned. Please contact Admin." };
+  }
+
+  // Entity + executive approver are derived from the requester's department
+  const entity = getEntityForDepartment(dbUser.department);
+  if (!entity) {
+    return { ok: false, error: "Your department is not mapped to an entity for supplier payments. Please contact Admin." };
+  }
+
+  const execRole = getSpvExecApprover(dbUser.department);
+  if (!execRole) {
+    return { ok: false, error: "No executive approver is mapped for your department. Please contact Admin." };
+  }
+
+  const exec = await db.user.findFirst({
+    where: { role: execRole, status: "ACTIVE" },
+    select: { id: true, email: true, name: true },
+    orderBy: { createdAt: "asc" },
+  });
+  if (!exec) {
+    return { ok: false, error: `No active ${humanRole(execRole)} found - contact Admin.` };
+  }
+
+  // Invoice attachment is required
+  const invoiceFile = formData.get("invoice");
+  if (!(invoiceFile instanceof File) || invoiceFile.size === 0) {
+    return { ok: false, error: "The invoice document is required." };
+  }
+
+  const voucherNumber = await generateVoucherNumber(entity);
+
+  const request = await db.paymentRequest.create({
+    data: {
+      requestNumber: voucherNumber,
+      requesterId: user.id,
+      company: dbUser.company,
+      department: dbUser.department,
+      requestType: "SUPPLIER_PAYMENT",
+      status: "SPV_AWAITING_VERIFICATION",
+      description: data.description,
+      vendor: null,
+      amount: new Prisma.Decimal(data.amount),
+      currency: data.currency,
+      billingCycle: "One-time",
+      // Voucher date doubles as the request's needed-by date (schema field is required)
+      neededByDate: new Date(data.voucherDate),
+      businessJustification: data.description,
+      assignedExecId: exec.id,
+      // SPV-specific fields
+      paymentTypeMethod: data.paymentTypeMethod,
+      payeeName: data.payeeName,
+      vendorCode: data.vendorCode,
+      payeeAddress: data.payeeAddress,
+      invoiceNo: data.invoiceNo,
+      invoiceDate: new Date(data.invoiceDate),
+      amountInWords: data.amountInWords,
+      glAccount: data.glAccount,
+      costCentre: data.costCentre,
+      accountingDept: data.accountingDept,
+      projectCode: data.projectCode,
+      payeeBankName: data.payeeBankName || null,
+      bankAccountName: data.bankAccountName || null,
+      bankAccountNumber: data.bankAccountNumber || null,
+      bankReferenceNumber: data.bankReferenceNumber || null,
+    },
+  });
+
+  await db.auditLog.create({
+    data: {
+      requestId: request.id,
+      actorId: user.id,
+      action: "REQUEST_CREATED",
+      metadata: { initialStatus: "SPV_AWAITING_VERIFICATION", entity, voucherNumber },
+    },
+  });
+
+  // Invoice (required) + optional supporting documents → Attachment records (tagged by type)
+  const supportingUploads = formData.getAll("supporting");
+  const supportingTypes = formData.getAll("supportingType");
+  const attachments: { file: File; docType: string }[] = [
+    { file: invoiceFile, docType: "Invoice" },
+    ...supportingUploads
+      .map((f, i) => ({ file: f, docType: (supportingTypes[i] as string) || "Other" }))
+      .filter((a): a is { file: File; docType: string } => a.file instanceof File && a.file.size > 0),
+  ];
+  for (const { file, docType } of attachments) {
+    const { url, fileName, fileSize } = await uploadAttachment(file, request.id);
+    await db.attachment.create({
+      data: { requestId: request.id, fileUrl: url, fileName, fileSize, docType },
+    });
+  }
+
+  // Prepared By signature
+  await db.voucherSignature.create({
+    data: {
+      paymentRequestId: request.id,
+      role: "PREPARED_BY",
+      signedById: user.id,
+      signatureType: data.signatureType,
+      signatureValue: data.signatureValue,
+      signedAt: new Date(data.signedDate),
+    },
+  });
+
+  // Persist the signature on the user's profile for reuse
+  await db.user.update({
+    where: { id: user.id },
+    data: data.signatureType === "TYPED"
+      ? { lastTypedSignature: data.signatureValue }
+      : { lastUploadedSignature: data.signatureValue },
+  });
+
+  // Notify Finance Team of new voucher awaiting verification
+  try {
+    const ftFilter = dbUser.company
+      ? { OR: [{ company: dbUser.company }, { role: "FINANCE_DIRECTOR" as const }] }
+      : {};
+    const ft = await db.user.findMany({
+      where: { role: "FINANCE_TEAM", status: "ACTIVE", ...ftFilter },
+      select: { id: true, email: true },
+    });
+    await createNotificationForMany(
+      ft.map((f) => f.id),
+      "New voucher awaiting verification",
+      `Voucher ${request.requestNumber} was submitted by ${user.name ?? user.email ?? ""} and needs your verification.`,
+      request.id,
+      `/requests/${request.id}`,
+    );
+    const ftEmails = ft.map((f) => f.email).filter(Boolean) as string[];
+    if (ftEmails.length > 0) {
+      const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/vouchers/${request.id}/process`;
+      const html = spvCreatedToFinanceTeam(
+        user.name ?? user.email ?? "",
+        request.requestNumber ?? request.id,
+        data.payeeName,
+        formatCurrency(Number(data.amount), data.currency),
+        viewUrl,
+      );
+      await sendEmail(ftEmails, `New Supplier Payment Voucher - ${request.requestNumber}`, html);
+    }
+  } catch (err) {
+    console.error("SPV create notification failed:", err);
+  }
+
+  revalidatePath("/requests");
+  revalidatePath("/requests/my");
+
+  return { ok: true, id: request.id };
+}
+
+// ── SPV signing stages (Finance verify → Exec approve → FD sign) ──────────────
+
+export type VoucherSignResult = { ok: true } | { ok: false; error: string };
+
+const signatureFields = {
+  signatureType: z.enum(["TYPED", "UPLOADED"], { message: "Signature is required" }),
+  signatureValue: z.string().trim().min(1, "Signature is required"),
+  signedDate: z.string().min(1, "Signature date is required"),
+};
+const signatureSchema = z.object(signatureFields);
+
+type SignaturePayload = z.infer<typeof signatureSchema>;
+
+// Creates the VoucherSignature row and persists the signer's reusable signature.
+// The @@unique([paymentRequestId, role]) constraint guards against double-signing.
+async function recordVoucherSignature(
+  requestId: string,
+  role: "VERIFIED_BY" | "APPROVED_BY" | "RECEIVED_BY",
+  signerId: string,
+  sig: SignaturePayload,
+): Promise<VoucherSignResult> {
+  try {
+    await db.voucherSignature.create({
+      data: {
+        paymentRequestId: requestId,
+        role,
+        signedById: signerId,
+        signatureType: sig.signatureType,
+        signatureValue: sig.signatureValue,
+        signedAt: new Date(sig.signedDate),
+      },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return { ok: false, error: "This stage has already been signed." };
+    }
+    throw err;
+  }
+
+  await db.user.update({
+    where: { id: signerId },
+    data: sig.signatureType === "TYPED"
+      ? { lastTypedSignature: sig.signatureValue }
+      : { lastUploadedSignature: sig.signatureValue },
+  });
+
+  return { ok: true };
+}
+
+function revalidateVoucherViews(requestId: string) {
+  revalidatePath(`/requests/${requestId}`);
+  revalidatePath("/requests");
+  revalidatePath("/requests/my");
+  revalidatePath("/approvals");
+}
+
+// STEP 2 — Finance Team verification + signing (SPV_AWAITING_VERIFICATION → SPV_AWAITING_APPROVAL)
+const verifySchema = z.object({
+  paymentReference: z.string().trim().min(1, "Payment reference is required"),
+  postingDate: z.string().min(1, "Posting date is required"),
+  processedByName: z.string().trim().min(1, "Processed by is required"),
+  ...signatureFields,
+});
+
+export async function verifyAndSignVoucher(requestId: string, formData: FormData): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  if (user.role !== "FINANCE_TEAM") return { ok: false, error: "Not authorised for this stage." };
+
+  const parsed = verifySchema.safeParse({
+    paymentReference: formData.get("paymentReference"),
+    postingDate: formData.get("postingDate"),
+    processedByName: formData.get("processedByName"),
+    signatureType: formData.get("signatureType"),
+    signatureValue: formData.get("signatureValue"),
+    signedDate: formData.get("signedDate"),
+  });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Please complete all required fields." };
+  }
+  const data = parsed.data;
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    include: { requester: { select: { role: true, company: true, name: true, email: true } } },
+  });
+  if (!request) return { ok: false, error: "Voucher not found." };
+  if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
+  if (request.status !== "SPV_AWAITING_VERIFICATION") return { ok: false, error: "This voucher is not awaiting verification." };
+
+  // Entity guard: FT can only verify their own entity's vouchers (FD-submitted vouchers have no company)
+  const requesterIsFD = request.requester.role === "FINANCE_DIRECTOR";
+  if (!requesterIsFD && user.company && request.requester.company !== user.company) {
+    return { ok: false, error: "This voucher belongs to another entity." };
+  }
+
+  const sigResult = await recordVoucherSignature(requestId, "VERIFIED_BY", user.id, data);
+  if (!sigResult.ok) return sigResult;
+
+  await db.paymentRequest.update({
+    where: { id: requestId },
+    data: {
+      paymentReference: data.paymentReference,
+      postingDate: new Date(data.postingDate),
+      processedByName: data.processedByName,
+      status: "SPV_AWAITING_APPROVAL",
+    },
+  });
+
+  await db.auditLog.create({
+    data: {
+      requestId,
+      actorId: user.id,
+      action: "SPV_VERIFIED",
+      metadata: { newStatus: "SPV_AWAITING_APPROVAL" },
+    },
+  });
+
+  // Notify the assigned executive that the voucher awaits their approval
+  try {
+    if (request.assignedExecId) {
+      await createNotification(
+        request.assignedExecId,
+        "Voucher awaiting your approval",
+        `Voucher ${request.requestNumber} has been verified and needs your signature.`,
+        requestId,
+        `/requests/${requestId}`,
+      );
+    }
+    if (request.assignedExecId) {
+      const exec = await db.user.findUnique({
+        where: { id: request.assignedExecId },
+        select: { email: true, name: true },
+      });
+      if (exec?.email) {
+        const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+        const html = spvVerifiedToExec(
+          exec.name ?? exec.email,
+          request.requester.name ?? request.requester.email ?? "",
+          request.requestNumber ?? requestId,
+          request.payeeName ?? "-",
+          formatCurrency(Number(request.amount), request.currency),
+          viewUrl,
+        );
+        await sendEmail(exec.email, `Supplier Payment Voucher - Awaiting Your Approval - ${request.requestNumber}`, html);
+      }
+    }
+  } catch (err) {
+    console.error("SPV verify notification failed:", err);
+  }
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
+}
+
+// STEP 3 — Executive approval + signing (SPV_AWAITING_APPROVAL → SPV_AWAITING_FD)
+const EXEC_SIGN_ROLES = ["CEO", "COO", "CHAIRMAN"];
+
+export async function approveAndSignVoucher(requestId: string, formData: FormData): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  if (!EXEC_SIGN_ROLES.includes(user.role)) return { ok: false, error: "Not authorised for this stage." };
+
+  const parsed = signatureSchema.safeParse({
+    signatureType: formData.get("signatureType"),
+    signatureValue: formData.get("signatureValue"),
+    signedDate: formData.get("signedDate"),
+  });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Signature is required." };
+  }
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    include: { requester: { select: { name: true, email: true } } },
+  });
+  if (!request) return { ok: false, error: "Voucher not found." };
+  if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
+  if (request.status !== "SPV_AWAITING_APPROVAL") return { ok: false, error: "This voucher is not awaiting approval." };
+  if (request.assignedExecId !== user.id) return { ok: false, error: "You are not the assigned approver for this voucher." };
+
+  const sigResult = await recordVoucherSignature(requestId, "APPROVED_BY", user.id, parsed.data);
+  if (!sigResult.ok) return sigResult;
+
+  await db.paymentRequest.update({
+    where: { id: requestId },
+    data: { status: "SPV_AWAITING_FD" },
+  });
+
+  await db.auditLog.create({
+    data: {
+      requestId,
+      actorId: user.id,
+      action: "SPV_APPROVED",
+      metadata: { newStatus: "SPV_AWAITING_FD" },
+    },
+  });
+
+  // Notify Finance Directors that the voucher awaits their signature
+  try {
+    const fds = await db.user.findMany({ where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" }, select: { id: true, email: true } });
+    await createNotificationForMany(
+      fds.map((f) => f.id),
+      "Voucher awaiting Finance Director signature",
+      `Voucher ${request.requestNumber} has been approved and needs your signature.`,
+      requestId,
+      `/requests/${requestId}`,
+    );
+    const fdEmails = fds.map((f) => f.email).filter(Boolean) as string[];
+    if (fdEmails.length > 0) {
+      const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+      const html = spvApprovedToFD(
+        request.requester.name ?? request.requester.email ?? "",
+        user.name ?? user.email ?? "",
+        request.requestNumber ?? requestId,
+        request.payeeName ?? "-",
+        formatCurrency(Number(request.amount), request.currency),
+        viewUrl,
+      );
+      await sendEmail(fdEmails, `Supplier Payment Voucher - Finance Director Signature Required - ${request.requestNumber}`, html);
+    }
+  } catch (err) {
+    console.error("SPV approve notification failed:", err);
+  }
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
+}
+
+// STEP 4 — Finance Director signing (SPV_AWAITING_FD → PENDING_PAYMENT)
+export async function fdSignVoucher(requestId: string, formData: FormData): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  if (user.role !== "FINANCE_DIRECTOR") return { ok: false, error: "Not authorised for this stage." };
+
+  const parsed = signatureSchema.safeParse({
+    signatureType: formData.get("signatureType"),
+    signatureValue: formData.get("signatureValue"),
+    signedDate: formData.get("signedDate"),
+  });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Signature is required." };
+  }
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    include: { requester: { select: { email: true, name: true } } },
+  });
+  if (!request) return { ok: false, error: "Voucher not found." };
+  if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
+  if (request.status !== "SPV_AWAITING_FD") return { ok: false, error: "This voucher is not awaiting Finance Director signature." };
+
+  const sigResult = await recordVoucherSignature(requestId, "RECEIVED_BY", user.id, parsed.data);
+  if (!sigResult.ok) return sigResult;
+
+  await db.paymentRequest.update({
+    where: { id: requestId },
+    data: { status: "PENDING_PAYMENT" },
+  });
+
+  await db.auditLog.create({
+    data: {
+      requestId,
+      actorId: user.id,
+      action: "SPV_FD_SIGNED",
+      metadata: { newStatus: "PENDING_PAYMENT" },
+    },
+  });
+
+  // Generate the final signed voucher PDF (all four signatures now present).
+  // Non-blocking: a failure here must not undo the status transition - it can be retried
+  // from the processing page (regenerateVoucherPdf).
+  try {
+    await renderAndStoreVoucherPdf(requestId);
+  } catch (err) {
+    console.error("Voucher PDF generation failed at FD signing:", err);
+  }
+
+  // Notify requester that the voucher is fully authorised and moving to payment
+  try {
+    await createNotification(
+      request.requesterId,
+      "Voucher fully authorised",
+      `Voucher ${request.requestNumber} has all signatures and is now pending payment.`,
+      requestId,
+      `/requests/${requestId}`,
+    );
+    const ftFilter = request.company
+      ? { OR: [{ company: request.company }, { role: "FINANCE_DIRECTOR" as const }] }
+      : {};
+    const ft = await db.user.findMany({
+      where: { role: "FINANCE_TEAM", status: "ACTIVE", ...ftFilter },
+      select: { id: true, email: true },
+    });
+    if (ft.length > 0) {
+      await createNotificationForMany(
+        ft.map((f) => f.id),
+        "Voucher ready for payment",
+        `Voucher ${request.requestNumber} is fully signed and ready for payment processing.`,
+        requestId,
+        `/vouchers/${requestId}/process`,
+      );
+    }
+
+    const voucherNumber = request.requestNumber ?? requestId;
+    const payeeName = request.payeeName ?? "-";
+    const amountStr = formatCurrency(Number(request.amount), request.currency);
+    const requesterViewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+    const ftViewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/vouchers/${requestId}/process`;
+
+    // Email to requester
+    if (request.requester.email) {
+      const html = spvFDSignedToRequester(
+        request.requester.name ?? request.requester.email,
+        voucherNumber,
+        payeeName,
+        amountStr,
+        requesterViewUrl,
+      );
+      await sendEmail(request.requester.email, `Supplier Payment Voucher Fully Authorised - ${voucherNumber}`, html);
+    }
+
+    // Email to Finance Team — attach the signed PDF if available
+    const ftEmails = ft.map((f) => f.email).filter(Boolean) as string[];
+    if (ftEmails.length > 0) {
+      // Fetch the freshly generated PDF
+      const updated = await db.paymentRequest.findUnique({
+        where: { id: requestId },
+        select: { voucherPdfUrl: true },
+      });
+      let pdfAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
+      if (updated?.voucherPdfUrl && process.env.S3_ACCESS_KEY_ID) {
+        try {
+          const key = updated.voucherPdfUrl.replace(/^\/api\/uploads\//, "");
+          const bytes = await getS3ObjectBytes(key);
+          pdfAttachment = { filename: `${voucherNumber}.pdf`, content: bytes, contentType: "application/pdf" };
+        } catch (pdfErr) {
+          console.error("SPV FD-sign: failed to fetch PDF for attachment:", pdfErr);
+        }
+      }
+      const html = spvFDSignedToFinanceTeam(
+        request.requester.name ?? request.requester.email ?? "",
+        voucherNumber,
+        payeeName,
+        amountStr,
+        ftViewUrl,
+      );
+      await sendEmail(
+        ftEmails,
+        `Supplier Payment Voucher Ready for Payment - ${voucherNumber}`,
+        html,
+        pdfAttachment ? [pdfAttachment] : undefined,
+      );
+    }
+  } catch (err) {
+    console.error("SPV FD-sign notification failed:", err);
+  }
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
+}
+
+// STEP 3/4 — Finance Team completes payment (PENDING_PAYMENT → COMPLETED)
+// Supplier payments never touch the card ledger: no CardBalanceEntry is created.
+export async function completeVoucherPayment(requestId: string, formData: FormData): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  if (user.role !== "FINANCE_TEAM") return { ok: false, error: "Not authorised for this stage." };
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    include: { requester: { select: { id: true, role: true, company: true, email: true, name: true } } },
+  });
+  if (!request) return { ok: false, error: "Voucher not found." };
+  if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
+  if (request.status !== "PENDING_PAYMENT") return { ok: false, error: "This voucher is not pending payment." };
+
+  const requesterIsFD = request.requester.role === "FINANCE_DIRECTOR";
+  if (!requesterIsFD && user.company && request.requester.company !== user.company) {
+    return { ok: false, error: "This voucher belongs to another entity." };
+  }
+
+  // Proof of payment is required
+  const file = formData.get("proof");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, error: "Proof of payment is required." };
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    return { ok: false, error: "File must be 10 MB or smaller." };
+  }
+
+  const { url, fileName, fileSize } = await uploadAttachment(file, requestId);
+  await db.attachment.create({
+    data: { requestId, fileUrl: url, fileName, fileSize, docType: "Proof of Payment" },
+  });
+
+  await db.paymentRequest.update({
+    where: { id: requestId },
+    data: { status: "COMPLETED" },
+  });
+
+  await db.auditLog.create({
+    data: {
+      requestId,
+      actorId: user.id,
+      action: "SPV_PAYMENT_COMPLETED",
+      metadata: { newStatus: "COMPLETED" },
+    },
+  });
+
+  try {
+    await createNotification(
+      request.requesterId,
+      "Voucher payment completed",
+      `Voucher ${request.requestNumber} has been paid and completed.`,
+      requestId,
+      `/requests/${requestId}`,
+    );
+    const voucherNumber = request.requestNumber ?? requestId;
+    const payeeName = request.payeeName ?? "-";
+    const amountStr = formatCurrency(Number(request.amount), request.currency);
+    const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+
+    if (request.requester.email) {
+      const html = spvCompletedToRequester(voucherNumber, payeeName, amountStr, viewUrl);
+      await sendEmail(request.requester.email, `Supplier Payment Voucher Payment Completed - ${voucherNumber}`, html);
+    }
+
+    const fds = await db.user.findMany({
+      where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" },
+      select: { id: true, email: true },
+    });
+    const fdEmails = fds.map((f) => f.email).filter(Boolean) as string[];
+    if (fdEmails.length > 0) {
+      const html = spvCompletedToFD(
+        request.requester.name ?? request.requester.email ?? "",
+        user.name ?? user.email ?? "",
+        voucherNumber,
+        payeeName,
+        amountStr,
+        viewUrl,
+      );
+      await sendEmail(fdEmails, `Supplier Payment Voucher Payment Completed - ${voucherNumber}`, html);
+    }
+    await createNotificationForMany(
+      fds.map((f) => f.id),
+      "Supplier Payment Voucher completed",
+      `Voucher ${voucherNumber} for ${payeeName} has been processed and completed.`,
+      requestId,
+      `/requests/${requestId}`,
+    );
+  } catch (err) {
+    console.error("SPV completion notification failed:", err);
+  }
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
+}
+
+// STEP 5 — On-demand PDF (re)generation, for when generation failed at FD signing.
+export async function regenerateVoucherPdf(requestId: string): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  if (user.role !== "FINANCE_TEAM") return { ok: false, error: "Not authorised." };
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    select: { requestType: true, status: true },
+  });
+  if (!request) return { ok: false, error: "Voucher not found." };
+  if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
+  if (request.status !== "PENDING_PAYMENT" && request.status !== "COMPLETED") {
+    return { ok: false, error: "Voucher is not ready for PDF generation." };
+  }
+
+  const url = await renderAndStoreVoucherPdf(requestId);
+  if (!url) return { ok: false, error: "PDF generation failed. Please try again." };
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
+}
+
+// ── Reject / Request Changes (signing stages) ─────────────────────────────────
+// Reason is stored the same way the other request types store it: an Approval row
+// with a decision + comment (the acting role maps onto the closest ApprovalStage
+// for storage only; SPV never renders the standard ApprovalTimeline).
+
+// Maps the acting user's role to an ApprovalStage value for the Approval row.
+function spvActingStage(role: string): ApprovalStage {
+  if (role === "FINANCE_DIRECTOR") return ApprovalStage.FINANCE_DIRECTOR;
+  if (role === "CEO" || role === "COO" || role === "CHAIRMAN") return ApprovalStage.EXEC;
+  return ApprovalStage.LINE_MANAGER; // FINANCE_TEAM verification (stand-in; not shown for SPV)
+}
+
+// Confirms the current user is the acting signer for the voucher's current stage.
+// Returns the loaded request + resolved role flags, or an error.
+async function loadActingVoucher(requestId: string, userId: string, userRole: string, userCompany: string | null) {
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    include: { requester: { select: { role: true, company: true, email: true, name: true } } },
+  });
+  if (!request) return { ok: false as const, error: "Voucher not found." };
+  if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false as const, error: "Not a supplier payment voucher." };
+
+  const isFTStage =
+    userRole === "FINANCE_TEAM" && request.status === "SPV_AWAITING_VERIFICATION" &&
+    (request.requester.role === "FINANCE_DIRECTOR" || !userCompany || request.requester.company === userCompany);
+  const isExecStage =
+    (userRole === "CEO" || userRole === "COO" || userRole === "CHAIRMAN") &&
+    request.status === "SPV_AWAITING_APPROVAL" && request.assignedExecId === userId;
+  const isFDStage = userRole === "FINANCE_DIRECTOR" && request.status === "SPV_AWAITING_FD";
+
+  return { ok: true as const, request, isFTStage, isExecStage, isFDStage };
+}
+
+export async function rejectVoucher(requestId: string, reason: string): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  if (!reason.trim()) return { ok: false, error: "Please provide a reason for rejection." };
+
+  const loaded = await loadActingVoucher(requestId, user.id, user.role, user.company ?? null);
+  if (!loaded.ok) return { ok: false, error: loaded.error };
+  const { request, isExecStage, isFDStage } = loaded;
+
+  // Reject is only available to the Exec (at approval) or the FD (at FD signing)
+  if (!isExecStage && !isFDStage) return { ok: false, error: "Not authorised to reject at this stage." };
+
+  await db.approval.create({
+    data: {
+      requestId,
+      approverId: user.id,
+      stage: spvActingStage(user.role),
+      decision: "REJECTED",
+      comment: reason.trim(),
+    },
+  });
+
+  await db.paymentRequest.update({ where: { id: requestId }, data: { status: "REJECTED" } });
+
+  await db.auditLog.create({
+    data: { requestId, actorId: user.id, action: "SPV_REJECTED", metadata: { newStatus: "REJECTED", reason: reason.trim() } },
+  });
+
+  try {
+    await createNotification(
+      request.requesterId,
+      "Voucher rejected",
+      `Voucher ${request.requestNumber} was rejected. Reason: ${reason.trim()}`,
+      requestId,
+      `/requests/${requestId}`,
+    );
+    if (request.requester.email) {
+      const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+      const html = spvRejectedToRequester(
+        request.requestNumber ?? requestId,
+        request.payeeName ?? "-",
+        user.name ?? user.email ?? "",
+        reason.trim(),
+        viewUrl,
+      );
+      await sendEmail(request.requester.email, `Supplier Payment Voucher Rejected - ${request.requestNumber}`, html);
+    }
+  } catch (err) {
+    console.error("SPV reject notification failed:", err);
+  }
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
+}
+
+export async function requestVoucherChanges(requestId: string, reason: string): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  if (!reason.trim()) return { ok: false, error: "Please provide a reason for the requested changes." };
+
+  const loaded = await loadActingVoucher(requestId, user.id, user.role, user.company ?? null);
+  if (!loaded.ok) return { ok: false, error: loaded.error };
+  const { request, isFTStage, isExecStage, isFDStage } = loaded;
+
+  // Request Changes is available to FT (verification), Exec (approval) and FD (signing)
+  if (!isFTStage && !isExecStage && !isFDStage) return { ok: false, error: "Not authorised to request changes at this stage." };
+
+  await db.approval.create({
+    data: {
+      requestId,
+      approverId: user.id,
+      stage: spvActingStage(user.role),
+      decision: "CHANGES_REQUESTED",
+      comment: reason.trim(),
+    },
+  });
+
+  // Clear ALL signatures and the Finance Use Only fields — the voucher restarts
+  // from the top when the requester resubmits (no changesRequestedByStage routing).
+  await db.voucherSignature.deleteMany({ where: { paymentRequestId: requestId } });
+  await db.paymentRequest.update({
+    where: { id: requestId },
+    data: {
+      status: "CHANGES_REQUESTED",
+      changesRequestedByStage: null,
+      paymentReference: null,
+      postingDate: null,
+      processedByName: null,
+    },
+  });
+
+  await db.auditLog.create({
+    data: { requestId, actorId: user.id, action: "SPV_CHANGES_REQUESTED", metadata: { newStatus: "CHANGES_REQUESTED", reason: reason.trim() } },
+  });
+
+  try {
+    await createNotification(
+      request.requesterId,
+      "Changes requested on your voucher",
+      `Voucher ${request.requestNumber} needs changes. Reason: ${reason.trim()}`,
+      requestId,
+      `/requests/${requestId}`,
+    );
+    if (request.requester.email) {
+      const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+      const html = spvChangesRequestedToRequester(
+        request.requestNumber ?? requestId,
+        request.payeeName ?? "-",
+        user.name ?? user.email ?? "",
+        user.role,
+        reason.trim(),
+        viewUrl,
+      );
+      await sendEmail(request.requester.email, `Changes Requested on Supplier Payment Voucher - ${request.requestNumber}`, html);
+    }
+  } catch (err) {
+    console.error("SPV request-changes notification failed:", err);
+  }
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
+}
+
+// ── Resubmit after changes (requester edits + re-signs) ───────────────────────
+// Restarts the whole chain from SPV_AWAITING_VERIFICATION. Keeps the same voucher number.
+export async function resubmitSupplierPaymentRequest(requestId: string, formData: FormData): Promise<CreateVoucherResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  const existing = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    include: { attachments: { select: { id: true, docType: true } } },
+  });
+  if (!existing) return { ok: false, error: "Voucher not found." };
+  if (existing.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
+  if (existing.requesterId !== user.id) return { ok: false, error: "You are not the requester." };
+  if (existing.status !== "CHANGES_REQUESTED") return { ok: false, error: "This voucher is not open for editing." };
+
+  const parsed = spvSchema.safeParse({
+    voucherDate: formData.get("voucherDate"),
+    paymentTypeMethod: formData.get("paymentTypeMethod"),
+    payeeName: formData.get("payeeName"),
+    vendorCode: formData.get("vendorCode"),
+    payeeAddress: formData.get("payeeAddress"),
+    invoiceNo: formData.get("invoiceNo"),
+    invoiceDate: formData.get("invoiceDate"),
+    description: formData.get("description"),
+    currency: formData.get("currency"),
+    amount: formData.get("amount"),
+    amountInWords: formData.get("amountInWords"),
+    glAccount: formData.get("glAccount"),
+    costCentre: formData.get("costCentre"),
+    accountingDept: formData.get("accountingDept"),
+    projectCode: formData.get("projectCode"),
+    payeeBankName: formData.get("payeeBankName") || undefined,
+    bankAccountName: formData.get("bankAccountName") || undefined,
+    bankAccountNumber: formData.get("bankAccountNumber") || undefined,
+    bankReferenceNumber: formData.get("bankReferenceNumber") || undefined,
+    signatureType: formData.get("signatureType"),
+    signatureValue: formData.get("signatureValue"),
+    signedDate: formData.get("signedDate"),
+  });
+  if (!parsed.success) {
+    return { ok: false, error: "Please fix the errors below.", fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]> };
+  }
+  const data = parsed.data;
+
+  // Attachment reconciliation: removals + additions, invoice must survive
+  const removeIds = formData.getAll("removeAttachmentId").map(String).filter(Boolean);
+  const newInvoice = formData.get("invoice");
+  const newInvoiceProvided = newInvoice instanceof File && newInvoice.size > 0;
+  const keptInvoiceCount = existing.attachments.filter(
+    (a) => a.docType === "Invoice" && !removeIds.includes(a.id),
+  ).length;
+  if (keptInvoiceCount === 0 && !newInvoiceProvided) {
+    return { ok: false, error: "The invoice document is required." };
+  }
+
+  // Apply removals (only attachments belonging to this request)
+  if (removeIds.length > 0) {
+    await db.attachment.deleteMany({ where: { id: { in: removeIds }, requestId } });
+  }
+
+  // Add new invoice (if provided) + supporting documents
+  if (newInvoiceProvided) {
+    const { url, fileName, fileSize } = await uploadAttachment(newInvoice, requestId);
+    await db.attachment.create({ data: { requestId, fileUrl: url, fileName, fileSize, docType: "Invoice" } });
+  }
+  const supportingUploads = formData.getAll("supporting");
+  const supportingTypes = formData.getAll("supportingType");
+  for (let i = 0; i < supportingUploads.length; i++) {
+    const f = supportingUploads[i];
+    if (f instanceof File && f.size > 0) {
+      const { url, fileName, fileSize } = await uploadAttachment(f, requestId);
+      await db.attachment.create({ data: { requestId, fileUrl: url, fileName, fileSize, docType: (supportingTypes[i] as string) || "Other" } });
+    }
+  }
+
+  // Update all voucher fields, restart the chain
+  await db.paymentRequest.update({
+    where: { id: requestId },
+    data: {
+      status: "SPV_AWAITING_VERIFICATION",
+      changesRequestedByStage: null,
+      description: data.description,
+      amount: new Prisma.Decimal(data.amount),
+      currency: data.currency,
+      businessJustification: data.description,
+      neededByDate: new Date(data.voucherDate),
+      paymentTypeMethod: data.paymentTypeMethod,
+      payeeName: data.payeeName,
+      vendorCode: data.vendorCode,
+      payeeAddress: data.payeeAddress,
+      invoiceNo: data.invoiceNo,
+      invoiceDate: new Date(data.invoiceDate),
+      amountInWords: data.amountInWords,
+      glAccount: data.glAccount,
+      costCentre: data.costCentre,
+      accountingDept: data.accountingDept,
+      projectCode: data.projectCode,
+      payeeBankName: data.payeeBankName || null,
+      bankAccountName: data.bankAccountName || null,
+      bankAccountNumber: data.bankAccountNumber || null,
+      bankReferenceNumber: data.bankReferenceNumber || null,
+      // Finance Use Only stays cleared until Finance re-verifies
+      paymentReference: null,
+      postingDate: null,
+      processedByName: null,
+    },
+  });
+
+  // Fresh Prepared By signature (old ones were wiped at request-changes)
+  await db.voucherSignature.create({
+    data: {
+      paymentRequestId: requestId,
+      role: "PREPARED_BY",
+      signedById: user.id,
+      signatureType: data.signatureType,
+      signatureValue: data.signatureValue,
+      signedAt: new Date(data.signedDate),
+    },
+  });
+  await db.user.update({
+    where: { id: user.id },
+    data: data.signatureType === "TYPED"
+      ? { lastTypedSignature: data.signatureValue }
+      : { lastUploadedSignature: data.signatureValue },
+  });
+
+  await db.auditLog.create({
+    data: { requestId, actorId: user.id, action: "SPV_RESUBMITTED", metadata: { newStatus: "SPV_AWAITING_VERIFICATION" } },
+  });
+
+  // Notify the entity's Finance Team that a resubmitted voucher awaits verification
+  try {
+    const ftFilter = existing.company
+      ? { OR: [{ company: existing.company }, { role: "FINANCE_DIRECTOR" as const }] }
+      : {};
+    const ft = await db.user.findMany({
+      where: { role: "FINANCE_TEAM", status: "ACTIVE", ...ftFilter },
+      select: { id: true, email: true },
+    });
+    await createNotificationForMany(
+      ft.map((f) => f.id),
+      "Voucher resubmitted for verification",
+      `Voucher ${existing.requestNumber} was updated and resubmitted.`,
+      requestId,
+      `/requests/${requestId}`,
+    );
+    const ftEmails = ft.map((f) => f.email).filter(Boolean) as string[];
+    if (ftEmails.length > 0) {
+      const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/vouchers/${requestId}/process`;
+      const html = spvResubmittedToFinanceTeam(
+        user.name ?? user.email ?? "",
+        existing.requestNumber ?? requestId,
+        existing.payeeName ?? "-",
+        formatCurrency(Number(existing.amount), existing.currency),
+        viewUrl,
+      );
+      await sendEmail(ftEmails, `Supplier Payment Voucher Resubmitted - ${existing.requestNumber}`, html);
+    }
+  } catch (err) {
+    console.error("SPV resubmit notification failed:", err);
+  }
+
+  revalidateVoucherViews(requestId);
+  return { ok: true, id: requestId };
+}

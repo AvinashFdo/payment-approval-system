@@ -184,7 +184,8 @@ export async function completePayment(
         request.requester.id,
         "Recurring Payment Set Up",
         `Cycle 1 of ${totalCycles} for ${request.description} has been processed. ${totalCycles - 1} cycle(s) auto-scheduled.`,
-        requestId
+        requestId,
+        `/requests/${requestId}`
       );
 
       const fds = await db.user.findMany({
@@ -212,7 +213,8 @@ export async function completePayment(
         fds.map((u) => u.id),
         "Recurring Payment Set Up",
         `${financeTeamName} completed Cycle 1 of ${totalCycles} for ${request.description}`,
-        requestId
+        requestId,
+        `/requests/${requestId}`
       );
     } catch (emailError) {
       console.error("Email notification failed:", emailError);
@@ -284,7 +286,8 @@ export async function completePayment(
       isReimbursement
         ? `Your expense reimbursement for ${request.description} has been processed`
         : `Your payment request for ${request.description} has been processed`,
-      requestId
+      requestId,
+      `/requests/${requestId}`
     );
 
     const fds = await db.user.findMany({
@@ -311,7 +314,8 @@ export async function completePayment(
       fds.map((u) => u.id),
       isReimbursement ? "Reimbursement Processed" : "Payment Completed",
       `${financeTeamName} has ${isReimbursement ? 'processed reimbursement' : 'completed payment'} for ${request.description}`,
-      requestId
+      requestId,
+      `/requests/${requestId}`
     );
   } catch (emailError) {
     console.error("Email notification failed:", emailError);

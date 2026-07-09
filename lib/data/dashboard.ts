@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import type { Company, RequestStatus } from "@prisma/client";
+import type { Company, RequestStatus, RequestType } from "@prisma/client";
 import {
   startOfMonth, endOfMonth, startOfDay, endOfDay,
   startOfYear, subMonths, addDays, differenceInDays, format,
@@ -249,13 +249,15 @@ export async function getRecentRequests(
   status?: RequestStatus,
   page: number = 1,
   pageSize: number = 10,
+  type?: RequestType,
 ) {
   const co         = buildWhere(company, department);
   const dateFilter = periodRange
     ? { createdAt: { gte: periodRange.start, lte: periodRange.end } }
     : {};
   const statusFilter = status ? { status } : {};
-  const where = { ...co, ...dateFilter, ...statusFilter };
+  const typeFilter   = type ? { requestType: type } : {};
+  const where = { ...co, ...dateFilter, ...statusFilter, ...typeFilter };
   const resolvedWhere = Object.keys(where).length > 0 ? where : {};
 
   const [requests, totalCount] = await Promise.all([

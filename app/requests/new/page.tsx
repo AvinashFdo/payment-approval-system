@@ -3,9 +3,21 @@ import { AppShell } from "@/components/app-shell";
 import { db } from "@/lib/db";
 import { getLineManagers, getFinanceTeamMembers, getExecUsers } from "@/lib/data/users";
 import { getCardMonthBalance } from "@/lib/card-balance";
+import { getSpvExecApprover } from "@/lib/constants/departments";
 import { RequestForm } from "./request-form";
+import type { RequestTypeChoice } from "./request-type-selector";
 
-export default async function NewRequestPage() {
+interface PageProps {
+  searchParams?: Promise<{ type?: string }>;
+}
+
+export default async function NewRequestPage({ searchParams }: PageProps) {
+  const params = await searchParams;
+  const typeParam = params?.type;
+  const initialType: RequestTypeChoice =
+    typeParam === "reimbursement" ? "REIMBURSEMENT" :
+    typeParam === "supplier"      ? "SUPPLIER_PAYMENT" :
+    "PAYMENT";
   const session = await requireActiveUser();
   const { user } = session;
 
@@ -22,6 +34,8 @@ export default async function NewRequestPage() {
       select: {
         department: true,
         lineManager: { select: { id: true, name: true, role: true } },
+        lastTypedSignature: true,
+        lastUploadedSignature: true,
       },
     }),
     getLineManagers(),
@@ -36,6 +50,16 @@ export default async function NewRequestPage() {
       ? db.creditCard.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" } })
       : Promise.resolve([]),
   ]);
+
+  // Resolve the SPV approving executive name for the voucher route stepper
+  const spvExecRole = currentUser?.department ? getSpvExecApprover(currentUser.department) : null;
+  const spvExec = spvExecRole
+    ? await db.user.findFirst({
+        where: { role: spvExecRole, status: "ACTIVE" },
+        orderBy: { createdAt: "asc" },
+        select: { name: true },
+      })
+    : null;
 
   const activeCards = await Promise.all(
     rawActiveCards.map(async (card) => {
@@ -77,6 +101,10 @@ export default async function NewRequestPage() {
           budgetSources={budgetSources}
           activeCards={activeCards}
           userName={user.name ?? user.email ?? ""}
+          previousTypedSignature={currentUser?.lastTypedSignature ?? null}
+          previousUploadedSignature={currentUser?.lastUploadedSignature ?? null}
+          spvExecName={spvExec?.name ?? null}
+          initialType={initialType}
         />
       </main>
     </AppShell>

@@ -3,7 +3,11 @@ import { notFound } from "next/navigation";
 import { requireActiveUser } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 import { StatusBadge } from "@/components/status-badge";
+import { RequestTypeBadge } from "@/components/request-type-badge";
 import { ApprovalTimeline } from "@/components/approval-timeline";
+import { SpvProgress } from "@/components/spv-detail";
+import { SpvVoucherView } from "@/components/spv-voucher-view";
+import { SpvDecisionActions } from "@/components/spv-decision-actions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getRequestById } from "@/lib/data/requests";
 import { WithdrawButton } from "./withdraw-button";
@@ -11,7 +15,7 @@ import { CancelRecurringButton } from "./cancel-recurring-button";
 import { db } from "@/lib/db";
 import {
   formatCurrency, formatDate, formatDateTime,
-  shortId, humanCompany, getCycleDueDate,
+  shortId, humanCompany, getCycleDueDate, downloadUrl,
 } from "@/lib/format";
 
 interface Props { params: Promise<{ id: string }> }
@@ -27,6 +31,13 @@ const ACTION_LABEL: Record<string, string> = {
   PAYMENT_COMPLETED:          "Payment completed",
   CYCLE_COMPLETED:            "Payment cycle completed",
   APPROVAL_CHANGES_REQUESTED: "Changes requested",
+  SPV_VERIFIED:               "Verified by Finance Team",
+  SPV_APPROVED:               "Approved by Executive",
+  SPV_FD_SIGNED:              "Signed by Finance Director",
+  SPV_PAYMENT_COMPLETED:      "Payment completed",
+  SPV_REJECTED:               "Voucher rejected",
+  SPV_CHANGES_REQUESTED:      "Changes requested",
+  SPV_RESUBMITTED:            "Voucher edited and resubmitted",
 };
 
 export default async function RequestDetailPage({ params }: Props) {
@@ -48,11 +59,13 @@ export default async function RequestDetailPage({ params }: Props) {
   const actorMap = Object.fromEntries(actors.map((a) => [a.id, a.name]));
 
   const isReimbursement = request.requestType === "REIMBURSEMENT";
+  const isSpv = request.requestType === "SUPPLIER_PAYMENT";
 
   // Fetch future auto-scheduled balance entries so FD can see remaining cycle count
   const showCancelButton =
     user.role === "FINANCE_DIRECTOR" &&
     !isReimbursement &&
+    !isSpv &&
     (request.totalCycles ?? 0) > 1 &&
     request.status === "COMPLETED";
 
@@ -80,6 +93,65 @@ export default async function RequestDetailPage({ params }: Props) {
   const isRequester = request.requesterId === user.id;
   const canEdit = isRequester && (request.status === "LM_REVIEW" || request.status === "CHANGES_REQUESTED");
   const canWithdraw = isRequester && ["LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "CHANGES_REQUESTED"].includes(request.status);
+
+  // ── SPV signing: determine if the current user must act at this stage ──────────
+  const requesterIsFD = request.requester.role === "FINANCE_DIRECTOR";
+  const ftEntityMatch = requesterIsFD || !user.company || request.requester.company === user.company;
+  let spvSignStage: "VERIFY" | "APPROVE" | "FD" | null = null;
+  if (isSpv) {
+    if (user.role === "FINANCE_TEAM" && request.status === "SPV_AWAITING_VERIFICATION" && ftEntityMatch) {
+      spvSignStage = "VERIFY";
+    } else if (EXEC_ROLES.includes(user.role) && request.status === "SPV_AWAITING_APPROVAL" && request.assignedExecId === user.id) {
+      spvSignStage = "APPROVE";
+    } else if (user.role === "FINANCE_DIRECTOR" && request.status === "SPV_AWAITING_FD") {
+      spvSignStage = "FD";
+    }
+  }
+  const mySignatures = spvSignStage
+    ? await db.user.findUnique({
+        where: { id: user.id },
+        select: { lastTypedSignature: true, lastUploadedSignature: true },
+      })
+    : null;
+
+  // Serializable voucher payload for the SPV client view
+  const spvVoucher = isSpv
+    ? {
+        id: request.id,
+        requestNumber: request.requestNumber || `#${shortId(request.id)}`,
+        company: humanCompany(request.company),
+        paymentTypeMethod: request.paymentTypeMethod,
+        voucherDateISO: request.neededByDate.toISOString(),
+        payeeName: request.payeeName,
+        vendorCode: request.vendorCode,
+        payeeAddress: request.payeeAddress,
+        invoiceNo: request.invoiceNo,
+        invoiceDateISO: request.invoiceDate ? request.invoiceDate.toISOString() : null,
+        description: request.description,
+        currency: request.currency,
+        amount: Number(request.amount),
+        amountInWords: request.amountInWords,
+        glAccount: request.glAccount,
+        costCentre: request.costCentre,
+        accountingDept: request.accountingDept,
+        projectCode: request.projectCode,
+        payeeBankName: request.payeeBankName,
+        bankAccountName: request.bankAccountName,
+        bankAccountNumber: request.bankAccountNumber,
+        bankReferenceNumber: request.bankReferenceNumber,
+        paymentReference: request.paymentReference,
+        postingDateISO: request.postingDate ? request.postingDate.toISOString() : null,
+        processedByName: request.processedByName,
+        voucherPdfUrl: request.voucherPdfUrl,
+      }
+    : null;
+  const spvSignatures = request.voucherSignatures.map((s) => ({
+    role: s.role,
+    signatureType: s.signatureType,
+    signatureValue: s.signatureValue,
+    signedAt: s.signedAt,
+    signedBy: s.signedBy ? { id: s.signedBy.id, name: s.signedBy.name } : null,
+  }));
 
   return (
     <AppShell user={user}>
@@ -115,6 +187,36 @@ export default async function RequestDetailPage({ params }: Props) {
           );
         })()}
 
+        {/* Rejected banner (SPV) */}
+        {isSpv && request.status === "REJECTED" && (() => {
+          const rejection = [...request.approvals]
+            .reverse()
+            .find((a: (typeof request.approvals)[number]) => a.decision === "REJECTED");
+          return (
+            <div className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-4">
+              <div className="flex items-start gap-3">
+                <span className="text-red-500 text-lg leading-5 shrink-0">⚠</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-red-800">Voucher Rejected</p>
+                  {rejection && (
+                    <>
+                      <p className="text-sm text-red-700 mt-0.5">
+                        <span className="font-medium">{rejection.approver.name}</span> rejected this voucher
+                        on {formatDate(rejection.createdAt)}.
+                      </p>
+                      {rejection.comment && (
+                        <p className="mt-1.5 text-sm text-red-800 bg-red-100 rounded px-2.5 py-1.5 italic">
+                          &ldquo;{rejection.comment}&rdquo;
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Breadcrumb + header */}
         <div className="mb-6">
           <Link href="/requests" className="text-sm text-indigo-600 hover:text-indigo-800">
@@ -127,11 +229,7 @@ export default async function RequestDetailPage({ params }: Props) {
                   Request {request.requestNumber || `#${shortId(request.id)}`}
                 </h1>
                 <StatusBadge status={request.status} />
-                {isReimbursement && (
-                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
-                    Expense Reimbursement
-                  </span>
-                )}
+                <RequestTypeBadge requestType={request.requestType} variant="header" />
               </div>
               <p className="text-sm text-gray-500 mt-0.5">
                 Submitted by <span className="font-medium">{request.requester.name}</span> · {formatDate(request.createdAt)}
@@ -175,9 +273,22 @@ export default async function RequestDetailPage({ params }: Props) {
 
           {/* ── Left: details ─────────────────────────────────────────────── */}
           <div className="col-span-1 lg:col-span-2 space-y-6">
+            {isSpv && spvVoucher ? (
+              /* SPV: voucher sections + in-place signing (Approval & Authorization) */
+              <SpvVoucherView
+                voucher={spvVoucher}
+                signatures={spvSignatures}
+                signStage={spvSignStage}
+                userName={user.name ?? user.email ?? ""}
+                previousTyped={mySignatures?.lastTypedSignature ?? null}
+                previousUploaded={mySignatures?.lastUploadedSignature ?? null}
+              />
+            ) : (
             <Card>
               <CardHeader>
-                <CardTitle>{isReimbursement ? "Reimbursement Information" : "Request Information"}</CardTitle>
+                <CardTitle>
+                  {isReimbursement ? "Reimbursement Information" : "Request Information"}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
@@ -250,9 +361,13 @@ export default async function RequestDetailPage({ params }: Props) {
                 )}
               </CardContent>
             </Card>
+            )}
 
-            {/* Expense Receipt (reimbursements - uploaded by requester at submission) */}
-            {isReimbursement && request.reimbursementReceipt && (
+            {/* Expense Receipt (reimbursements - uploaded by requester at submission)
+                LEGACY PATH - untouched: only renders when no Attachment rows exist for this
+                request (pre-multi-attachment requests, e.g. REQ-2026-0003/0004). Do not modify
+                the markup below; only the surrounding condition may change. */}
+            {isReimbursement && request.reimbursementReceipt && (request.attachments?.length ?? 0) === 0 && (
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -283,8 +398,43 @@ export default async function RequestDetailPage({ params }: Props) {
               </Card>
             )}
 
+            {/* Expense Receipts (reimbursements with multi-file Attachment rows) */}
+            {isReimbursement && (request.attachments?.length ?? 0) > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <svg className="h-4 w-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Expense Receipts (submitted by requester)
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ul className="space-y-2">
+                    {request.attachments.map((att) => (
+                      <li key={att.id}>
+                        <a
+                          href={downloadUrl(att.fileUrl, att.fileName)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 text-sm text-amber-700 hover:text-amber-900"
+                        >
+                          <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                              d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                          </svg>
+                          {att.fileName}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )}
+
             {/* Budget Source (set by requester at submission - hidden for reimbursements) */}
-            {!isReimbursement && (request.budgetSource || request.budgetJustification) && (
+            {!isReimbursement && !isSpv && (request.budgetSource || request.budgetJustification) && (
               <Card>
                 <CardHeader><CardTitle>Budget Source</CardTitle></CardHeader>
                 <CardContent>
@@ -315,7 +465,7 @@ export default async function RequestDetailPage({ params }: Props) {
             )}
 
             {/* Payment Cycles (recurring requests only) */}
-            {!isReimbursement && (request.totalCycles ?? 1) > 1 && (
+            {!isReimbursement && !isSpv && (request.totalCycles ?? 1) > 1 && (
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -366,7 +516,7 @@ export default async function RequestDetailPage({ params }: Props) {
                             <td className="py-2">
                               {!isCancelled && cycle1Record?.fileUrl && cycle1Record?.fileName ? (
                                 <a
-                                  href={cycle1Record.fileUrl}
+                                  href={downloadUrl(cycle1Record.fileUrl, cycle1Record.fileName)}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="text-indigo-600 hover:text-indigo-800 text-xs font-medium"
@@ -455,24 +605,38 @@ export default async function RequestDetailPage({ params }: Props) {
             <Card>
               <CardHeader><CardTitle>Approval Progress</CardTitle></CardHeader>
               <CardContent>
-                <ApprovalTimeline
-                  status={request.status}
-                  requesterRole={request.requester.role}
-                  approvals={request.approvals.map((a: (typeof request.approvals)[number]) => ({
-                    stage: a.stage,
-                    decision: a.decision,
-                    comment: a.comment,
-                    createdAt: a.createdAt,
-                    approver: { name: a.approver.name },
-                  }))}
-                  requesterName={request.requester.name}
-                  createdAt={request.createdAt}
-                  assignedFinanceMember={request.assignedFinanceMember}
-                  assignedExec={request.assignedExec}
-                  changesRequestedByStage={request.changesRequestedByStage}
-                />
+                {isSpv ? (
+                  <SpvProgress
+                    status={request.status}
+                    requesterName={request.requester.name}
+                    assignedExecName={request.assignedExec?.name}
+                    signatures={request.voucherSignatures}
+                  />
+                ) : (
+                  <ApprovalTimeline
+                    status={request.status}
+                    requesterRole={request.requester.role}
+                    approvals={request.approvals.map((a: (typeof request.approvals)[number]) => ({
+                      stage: a.stage,
+                      decision: a.decision,
+                      comment: a.comment,
+                      createdAt: a.createdAt,
+                      approver: { name: a.approver.name },
+                    }))}
+                    requesterName={request.requester.name}
+                    createdAt={request.createdAt}
+                    assignedFinanceMember={request.assignedFinanceMember}
+                    assignedExec={request.assignedExec}
+                    changesRequestedByStage={request.changesRequestedByStage}
+                  />
+                )}
               </CardContent>
             </Card>
+
+            {/* SPV reject / request-changes — acting role only, below the route/progress panel */}
+            {spvSignStage && (
+              <SpvDecisionActions requestId={request.id} stage={spvSignStage} />
+            )}
 
             {/* Receipt (COMPLETED requests) */}
             {request.receipt && (
@@ -487,7 +651,7 @@ export default async function RequestDetailPage({ params }: Props) {
                 </CardHeader>
                 <CardContent>
                   <a
-                    href={request.receipt.fileUrl}
+                    href={downloadUrl(request.receipt.fileUrl, request.receipt.fileName)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 hover:bg-green-100 transition-colors"
@@ -510,8 +674,8 @@ export default async function RequestDetailPage({ params }: Props) {
               </Card>
             )}
 
-            {/* Attachments */}
-            {(request.attachments?.length ?? 0) > 0 && (
+            {/* Attachments (PAYMENT requests only - REIMBURSEMENT uses the Expense Receipts section above) */}
+            {!isReimbursement && (request.attachments?.length ?? 0) > 0 && (
               <Card>
                 <CardHeader><CardTitle>Attachments</CardTitle></CardHeader>
                 <CardContent>
@@ -519,16 +683,24 @@ export default async function RequestDetailPage({ params }: Props) {
                     {request.attachments.map((att) => (
                       <li key={att.id}>
                         <a
-                          href={att.fileUrl}
+                          href={downloadUrl(att.fileUrl, att.fileName)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="flex items-center gap-2 text-sm text-indigo-600 hover:text-indigo-800"
                         >
-                          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                               d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                           </svg>
-                          {att.fileName}
+                          {att.docType ? (
+                            <span>
+                              <span className="font-medium text-gray-700">{att.docType}</span>
+                              <span className="text-gray-400"> - </span>
+                              {att.fileName}
+                            </span>
+                          ) : (
+                            att.fileName
+                          )}
                         </a>
                       </li>
                     ))}

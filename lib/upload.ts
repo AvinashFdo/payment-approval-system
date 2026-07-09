@@ -67,3 +67,30 @@ export async function uploadAttachment(file: File, requestId: string): Promise<U
   const key = buildKey("attachments", requestId, file.name);
   return isS3Configured() ? saveToS3(file, key) : saveLocally(file, key);
 }
+
+// Signature images live under signatures/{userId}/... (no request id yet at signing time)
+export async function uploadSignature(file: File, userId: string): Promise<UploadResult> {
+  const key = buildKey("signatures", userId, file.name);
+  return isS3Configured() ? saveToS3(file, key) : saveLocally(file, key);
+}
+
+// Server-generated PDF (e.g. the final signed voucher) - stored under vouchers/{requestId}/...
+export async function uploadGeneratedPdf(buffer: Buffer, requestId: string, fileName: string): Promise<UploadResult> {
+  const key = buildKey("vouchers", requestId, fileName);
+  if (isS3Configured()) {
+    const lastSlash = key.lastIndexOf("/");
+    const folder = key.substring(0, lastSlash);
+    const name = key.substring(lastSlash + 1);
+    const s3Key = await uploadToS3(buffer, name, "application/pdf", folder);
+    return { url: `/api/uploads/${s3Key}`, fileName, fileSize: buffer.length };
+  }
+  const uploadsDir = getUploadsDir();
+  try {
+    await mkdir(uploadsDir, { recursive: true });
+  } catch {
+    // Directory may already exist
+  }
+  const localName = key.replace(/\//g, "-");
+  await writeFile(join(uploadsDir, localName), buffer);
+  return { url: `/api/uploads/${localName}`, fileName, fileSize: buffer.length };
+}

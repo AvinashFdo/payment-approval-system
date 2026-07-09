@@ -1,0 +1,112 @@
+"use client";
+
+import { useState, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import { completeVoucherPayment, regenerateVoucherPdf } from "@/app/actions/vouchers";
+import { downloadUrl } from "@/lib/format";
+
+interface Props {
+  requestId: string;
+  pdfUrl: string | null;
+  requestNumber: string;
+}
+
+export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber }: Props) {
+  const router = useRouter();
+  const [proof, setProof] = useState<File | null>(null);
+  const proofRef = useRef<HTMLInputElement>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function handleGenerate() {
+    setError(null);
+    setGenerating(true);
+    (async () => {
+      const result = await regenerateVoucherPdf(requestId);
+      if (result.ok) router.refresh();
+      else { setError(result.error); setGenerating(false); }
+    })();
+  }
+
+  function handleComplete() {
+    setError(null);
+    if (!proof) {
+      setError("Please upload proof of payment before marking this voucher as paid.");
+      return;
+    }
+    const fd = new FormData();
+    fd.append("proof", proof);
+    setSubmitting(true);
+    (async () => {
+      const result = await completeVoucherPayment(requestId, fd);
+      if (result.ok) router.push(`/requests/${requestId}`);
+      else { setError(result.error); setSubmitting(false); }
+    })();
+  }
+
+  return (
+    <Card className="border-indigo-200">
+      <CardHeader><CardTitle>Process Payment</CardTitle></CardHeader>
+      <CardContent className="space-y-5">
+        {/* Voucher PDF */}
+        <div>
+          <Label>Signed Voucher PDF</Label>
+          {pdfUrl ? (
+            <a
+              href={downloadUrl(pdfUrl, `${requestNumber}.pdf`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1.5 flex items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-800 hover:bg-teal-100 transition-colors"
+            >
+              <svg className="h-5 w-5 shrink-0 text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              View &amp; download voucher PDF →
+            </a>
+          ) : (
+            <div className="mt-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-4 py-3">
+              <p className="text-sm text-amber-800">The voucher PDF has not been generated yet.</p>
+              <Button type="button" onClick={handleGenerate} disabled={generating} className="mt-2 h-8 bg-indigo-600 text-xs text-white hover:bg-indigo-700">
+                {generating ? "Generating…" : "Generate voucher PDF"}
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* Proof of payment */}
+        <div className="space-y-1.5">
+          <Label>Proof of Payment <span className="text-red-500">*</span></Label>
+          <input
+            ref={proofRef}
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg"
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-gray-500 file:mr-3 file:border-0 file:bg-indigo-50 file:text-indigo-700 file:text-xs file:font-medium file:rounded file:px-2 file:py-1 cursor-pointer"
+            onChange={(e) => setProof(e.target.files?.[0] ?? null)}
+            disabled={submitting}
+          />
+          {proof ? (
+            <p className="text-xs text-green-600">{proof.name} selected</p>
+          ) : (
+            <p className="text-xs text-gray-400">Transfer confirmation, receipt or bank slip · PDF, JPG or PNG · max 10 MB</p>
+          )}
+        </div>
+
+        {error && <p className="text-sm text-red-600">{error}</p>}
+
+        <Button
+          type="button"
+          onClick={handleComplete}
+          disabled={submitting}
+          className="w-full bg-indigo-600 text-white hover:bg-indigo-700"
+        >
+          {submitting ? "Completing…" : "Mark as Paid & Complete"}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}

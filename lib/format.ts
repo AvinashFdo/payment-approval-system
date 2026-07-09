@@ -1,5 +1,30 @@
 import type { RequestStatus } from "@prisma/client";
 
+// ── Files ────────────────────────────────────────────────────────────────────
+
+// Appends ?filename=<original name> to a stored fileUrl so /api/uploads serves the
+// download under its original name instead of the timestamp-prefixed storage key.
+export function downloadUrl(fileUrl: string, fileName: string): string {
+  const sep = fileUrl.includes("?") ? "&" : "?";
+  return `${fileUrl}${sep}filename=${encodeURIComponent(fileName)}`;
+}
+
+// Restricts a raw Amount-input string to digits with at most one decimal point and up
+// to 2 decimal places. Never reformats/pads what the user has typed (no toFixed, no
+// forced trailing zeros) - it only strips characters that wouldn't be valid.
+export function sanitizeAmountInput(raw: string): string {
+  let val = raw.replace(/[^\d.]/g, "");
+  const firstDot = val.indexOf(".");
+  if (firstDot !== -1) {
+    val = val.slice(0, firstDot + 1) + val.slice(firstDot + 1).replace(/\./g, "");
+  }
+  const dotIdx = val.indexOf(".");
+  if (dotIdx !== -1 && val.length - dotIdx - 1 > 2) {
+    val = val.slice(0, dotIdx + 3);
+  }
+  return val;
+}
+
 // ── Currency ─────────────────────────────────────────────────────────────────
 
 export function formatCurrency(amount: number | string, currency: string): string {
@@ -47,6 +72,9 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   WITHDRAWN:          "Withdrawn",
   CHANGES_REQUESTED:  "Changes Requested",
   CANCELLED:          "Cancelled",
+  SPV_AWAITING_VERIFICATION: "Awaiting Verification",
+  SPV_AWAITING_APPROVAL:     "Awaiting Approval",
+  SPV_AWAITING_FD:           "Awaiting FD Signature",
 };
 
 export const STATUS_COLOR: Record<RequestStatus, string> = {
@@ -60,6 +88,9 @@ export const STATUS_COLOR: Record<RequestStatus, string> = {
   WITHDRAWN:          "bg-gray-100 text-gray-600",
   CHANGES_REQUESTED:  "bg-yellow-100 text-yellow-700",
   CANCELLED:          "bg-red-100 text-red-800",
+  SPV_AWAITING_VERIFICATION: "bg-teal-100 text-teal-700",
+  SPV_AWAITING_APPROVAL:     "bg-orange-100 text-orange-700",
+  SPV_AWAITING_FD:           "bg-purple-100 text-purple-700",
 };
 
 // ── Role labels ───────────────────────────────────────────────────────────────
@@ -147,8 +178,16 @@ export function addBusinessDays(date: Date, days: number): Date {
   return result;
 }
 
-export function getMinNeededByDate(): Date {
-  return addBusinessDays(new Date(), 3);
+// Returns "today + 3 calendar days" as a local "YYYY-MM-DD" string. Using local
+// getFullYear/getMonth/getDate (never toISOString/UTC) keeps this a pure calendar-date
+// calculation - no timezone conversion, no time-of-day component to drift the comparison.
+export function getMinNeededByDateString(): string {
+  const min = new Date();
+  min.setDate(min.getDate() + 3);
+  const y = min.getFullYear();
+  const m = String(min.getMonth() + 1).padStart(2, "0");
+  const d = String(min.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 export function getCycleDueDate(

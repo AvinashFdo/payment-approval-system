@@ -8,9 +8,10 @@ interface Props {
   search: string;
   company: string;
   status: string;
+  type?: string;
 }
 
-export function ExportPdfButton({ search, company, status }: Props) {
+export function ExportPdfButton({ search, company, status, type }: Props) {
   const [isPending, startTransition] = useTransition();
   const [showModal, setShowModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +20,7 @@ export function ExportPdfButton({ search, company, status }: Props) {
     setShowModal(false);
     setError(null);
     startTransition(async () => {
-      const result = await exportRequestsPdf({ search, company, status, month });
+      const result = await exportRequestsPdf({ search, company, status, type, month });
       if (!result.ok) {
         setError(result.error);
         return;

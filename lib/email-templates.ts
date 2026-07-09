@@ -436,3 +436,205 @@ export function recurringCycleReminderEmail(
     ${ctaButton("Process Payment →", requestUrl)}
   `);
 }
+
+// ── Supplier Payment Voucher (SPV) templates ───────────────────────────────────
+
+export function spvCreatedToFinanceTeam(
+  requesterName: string,
+  voucherNumber: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("New Supplier Payment Voucher - Verification Required")}
+    ${para(`<strong>${requesterName}</strong> has submitted a new supplier payment voucher that requires your verification.`)}
+    ${detailBox([
+      ["Voucher No.", voucherNumber],
+      ["Payee",      payeeName],
+      ["Amount",     amount],
+    ])}
+    ${ctaButton("Verify Voucher →", viewUrl)}
+  `);
+}
+
+export function spvVerifiedToExec(
+  execName: string,
+  requesterName: string,
+  voucherNumber: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Supplier Payment Voucher - Your Approval Required")}
+    ${para(`Hi <strong>${execName}</strong>, a supplier payment voucher from <strong>${requesterName}</strong> has been verified by the Finance Team and is now awaiting your signature.`)}
+    ${detailBox([
+      ["Voucher No.", voucherNumber],
+      ["Payee",      payeeName],
+      ["Amount",     amount],
+    ])}
+    ${ctaButton("Review and Sign →", viewUrl)}
+  `);
+}
+
+export function spvApprovedToFD(
+  requesterName: string,
+  execName: string,
+  voucherNumber: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Supplier Payment Voucher - Finance Director Signature Required")}
+    ${para(`A supplier payment voucher from <strong>${requesterName}</strong> has been approved by <strong>${execName}</strong> and is now awaiting your signature.`)}
+    ${detailBox([
+      ["Voucher No.",  voucherNumber],
+      ["Payee",        payeeName],
+      ["Amount",       amount],
+      ["Approved by",  execName],
+    ])}
+    ${ctaButton("Review and Sign →", viewUrl)}
+  `);
+}
+
+export function spvFDSignedToRequester(
+  requesterName: string,
+  voucherNumber: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Supplier Payment Voucher - Fully Authorised")}
+    ${para(`Hi <strong>${requesterName}</strong>, your supplier payment voucher has been signed by all parties and is now pending payment processing.`)}
+    ${detailBox([
+      ["Voucher No.", voucherNumber],
+      ["Payee",      payeeName],
+      ["Amount",     amount],
+    ])}
+    ${ctaButton("View Voucher →", viewUrl)}
+  `);
+}
+
+export function spvFDSignedToFinanceTeam(
+  requesterName: string,
+  voucherNumber: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Supplier Payment Voucher - Ready for Payment")}
+    ${para(`Supplier payment voucher from <strong>${requesterName}</strong> has been fully signed off and is ready for payment processing.`)}
+    ${detailBox([
+      ["Voucher No.", voucherNumber],
+      ["Payee",      payeeName],
+      ["Amount",     amount],
+    ])}
+    ${para("The signed voucher PDF is attached to this email.")}
+    ${ctaButton("Process Payment →", viewUrl)}
+  `);
+}
+
+export function spvCompletedToRequester(
+  voucherNumber: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Supplier Payment Voucher - Payment Completed")}
+    ${para("Your supplier payment voucher has been processed and the payment is complete.")}
+    ${detailBox([
+      ["Voucher No.", voucherNumber],
+      ["Payee",      payeeName],
+      ["Amount",     amount],
+    ])}
+    ${ctaButton("View Voucher →", viewUrl)}
+  `);
+}
+
+export function spvCompletedToFD(
+  requesterName: string,
+  ftName: string,
+  voucherNumber: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Supplier Payment Voucher - Payment Completed")}
+    ${para(`Supplier payment voucher from <strong>${requesterName}</strong> has been processed and completed by <strong>${ftName}</strong>.`)}
+    ${detailBox([
+      ["Voucher No.",  voucherNumber],
+      ["Payee",        payeeName],
+      ["Amount",       amount],
+      ["Processed by", ftName],
+    ])}
+    ${ctaButton("View Voucher →", viewUrl)}
+  `);
+}
+
+export function spvRejectedToRequester(
+  voucherNumber: string,
+  payeeName: string,
+  rejectorName: string,
+  reason: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Supplier Payment Voucher - Rejected")}
+    ${para(`Your supplier payment voucher has been rejected by <strong>${rejectorName}</strong>.`)}
+    ${detailBox([
+      ["Voucher No.", voucherNumber],
+      ["Payee",      payeeName],
+      ["Rejected by", rejectorName],
+      ["Reason",      reason],
+    ])}
+    ${ctaButton("View Voucher →", viewUrl)}
+  `);
+}
+
+export function spvChangesRequestedToRequester(
+  voucherNumber: string,
+  payeeName: string,
+  approverName: string,
+  approverRole: string,
+  reason: string,
+  viewUrl: string,
+): string {
+  const roleLabel = humanRole(approverRole);
+  return layout(`
+    ${heading("Changes Requested on Your Supplier Payment Voucher")}
+    ${para(`<strong>${approverName}</strong> (${roleLabel}) has reviewed your supplier payment voucher and is requesting changes before it can proceed.`)}
+    ${detailBox([
+      ["Voucher No.",  voucherNumber],
+      ["Payee",        payeeName],
+      ["Reviewed by",  `${approverName} - ${roleLabel}`],
+      ["Reason",       reason],
+    ])}
+    ${para("Please edit your voucher to address the feedback and resubmit.")}
+    ${ctaButton("Edit and Resubmit →", viewUrl)}
+  `);
+}
+
+export function spvResubmittedToFinanceTeam(
+  requesterName: string,
+  voucherNumber: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Supplier Payment Voucher Resubmitted - Verification Required")}
+    ${para(`<strong>${requesterName}</strong> has updated and resubmitted a supplier payment voucher. It is now ready for re-verification.`)}
+    ${detailBox([
+      ["Voucher No.", voucherNumber],
+      ["Payee",      payeeName],
+      ["Amount",     amount],
+    ])}
+    ${ctaButton("Verify Voucher →", viewUrl)}
+  `);
+}

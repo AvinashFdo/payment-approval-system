@@ -1,8 +1,37 @@
 import NextAuth, { NextAuthOptions } from "next-auth";
 import AzureADProvider from "next-auth/providers/azure-ad";
+import CredentialsProvider from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import { UserStatus } from "@prisma/client";
 import type { Role, Company } from "@prisma/client";
+
+// LOCAL DEMO ONLY. This must be false in every deployed environment.
+// Both conditions are required and ENABLE_DEV_LOGIN lives ONLY in .env.local.
+export const DEV_LOGIN_ENABLED =
+  process.env.NODE_ENV === "development" && process.env.ENABLE_DEV_LOGIN === "true";
+
+// Dev-only Credentials provider: passwordless sign-in as a pre-seeded @demo.local
+// account. Included in the providers array ONLY when DEV_LOGIN_ENABLED is true, so
+// production's provider set is exactly Azure AD (no behavioural change).
+const devCredentialsProvider = CredentialsProvider({
+  id: "credentials",
+  name: "Demo Login",
+  credentials: { email: { label: "Email", type: "text" } },
+  async authorize(credentials) {
+    if (!DEV_LOGIN_ENABLED) return null; // defence in depth
+    const email = credentials?.email?.toLowerCase().trim();
+    // Restrict to demo accounts — can never impersonate a real user, even locally
+    if (!email || !email.endsWith("@demo.local")) return null;
+
+    const user = await db.user.findUnique({
+      where: { email },
+      select: { id: true, email: true, name: true, status: true },
+    });
+    if (!user || user.status !== UserStatus.ACTIVE) return null;
+
+    return { id: user.id, email: user.email, name: user.name };
+  },
+});
 
 export const authOptions: NextAuthOptions = {
   // No PrismaAdapter — using JWT strategy, users managed manually in signIn callback
@@ -13,6 +42,8 @@ export const authOptions: NextAuthOptions = {
       tenantId: process.env.AZURE_AD_TENANT_ID!, // set to "common" in Amplify console
       allowDangerousEmailAccountLinking: true,
     }),
+    // Dev demo login — absent entirely in production
+    ...(DEV_LOGIN_ENABLED ? [devCredentialsProvider] : []),
   ],
   session: { strategy: "jwt" },
   secret: process.env.NEXTAUTH_SECRET,

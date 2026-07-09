@@ -18,7 +18,10 @@ const STATUS_COLOR: Record<string, string> = {
   REJECTED:          "#dc2626",
   WITHDRAWN:         "#9ca3af",
   CHANGES_REQUESTED: "#ca8a04",
-  CANCELLED:         "#991b1b",
+  CANCELLED:                 "#991b1b",
+  SPV_AWAITING_VERIFICATION: "#0d9488",
+  SPV_AWAITING_APPROVAL:     "#ea580c",
+  SPV_AWAITING_FD:           "#7c3aed",
 };
 
 const CURRENCIES = ["USD", "LKR", "AED"] as const;

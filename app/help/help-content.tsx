@@ -395,6 +395,10 @@ function FDApprovals() {
 
       <SectionHeader>How to Request Changes</SectionHeader>
       <p>Click <strong>Request Changes</strong> and enter your comment. The request moves to <StatusPill status="CHANGES_REQUESTED" /> and the requester is notified. When they resubmit, it returns directly to FD Review.</p>
+
+      <SectionHeader>Supplier Payment Vouchers - Your Role</SectionHeader>
+      <p>Supplier Payment Vouchers also appear in your Approvals queue at the <StatusPill status="SPV_AWAITING_FD" /> stage. Instead of a standard approval form, you will see the full voucher with the Finance Team and Executive signatures already in place. Add your <strong>Authorised By</strong> signature to complete the authorisation chain.</p>
+      <p className="mt-2">Once you sign, a PDF of the fully signed voucher is generated and emailed to the Finance Team for payment processing. The voucher moves to <StatusPill status="PENDING_PAYMENT" />.</p>
     </TabBody>
   );
 }
@@ -423,17 +427,20 @@ function FTQueue() {
   return (
     <TabBody>
       <SectionHeader>How to Find Payments Assigned to You</SectionHeader>
-      <p>Go to <strong>Payments</strong> in the sidebar. This shows all requests currently in <StatusPill status="PENDING_PAYMENT" /> that have been assigned to you by the Finance Director. You will also receive an email notification when a new payment is assigned.</p>
+      <p>Go to <strong>Payments</strong> in the sidebar. This shows all requests currently in <StatusPill status="PENDING_PAYMENT" /> status assigned to your company. Standard payment requests and Supplier Payment Vouchers both appear here. You will also receive an email notification when a new payment is assigned.</p>
 
       <SectionHeader>Understanding the Payment Queue</SectionHeader>
       <p>Each entry in the queue shows:</p>
       <ul className="list-disc list-inside space-y-1 pl-1">
-        <li>Request number, vendor, and description</li>
+        <li>Request number, vendor/payee, and description</li>
         <li>The payment amount and currency</li>
-        <li>The credit card assigned for this payment</li>
+        <li>The credit card assigned (for standard requests)</li>
         <li>The date the request was approved</li>
       </ul>
       <InfoBox>Payments are not sorted by any particular priority by default. Use the &quot;Needed By&quot; date on the request detail to prioritise urgent payments.</InfoBox>
+
+      <SectionHeader>Supplier Payment Vouchers in the Queue</SectionHeader>
+      <p>Supplier Payment Vouchers (SPVs) appear separately with a teal <strong>Supplier Payment Voucher</strong> badge. Clicking an SPV opens the voucher process page where you upload proof of payment and confirm the payment method details.</p>
     </TabBody>
   );
 }
@@ -487,6 +494,90 @@ function FTAdjustValues() {
 
       <SectionHeader>What Gets Recorded</SectionHeader>
       <p>The system records the adjusted amount, your name, and the date of adjustment. On the statement, the original amount is shown with a strikethrough and the adjusted amount is displayed. The PDF export includes a footnote listing all adjustments.</p>
+    </TabBody>
+  );
+}
+
+function FTSupplierVouchers() {
+  return (
+    <TabBody>
+      <SectionHeader>What is a Supplier Payment Voucher?</SectionHeader>
+      <p>A Supplier Payment Voucher (SPV) is an internal authorisation document used to pay a supplier or vendor directly - via cash, bank transfer, cheque, or petty cash. Unlike standard payment requests, SPVs are created and processed entirely by the Finance Team and require three signatures before payment can be made.</p>
+
+      <SectionHeader>SPV Approval Flow</SectionHeader>
+      <div className="my-4 overflow-x-auto pb-2">
+        <div className="flex items-center gap-1 min-w-max">
+          {[
+            { label: "Finance Team", sub: "Prepares & submits", color: "bg-teal-50 border-teal-300 text-teal-800" },
+            { label: "Finance Team", sub: "Verifies & signs", color: "bg-teal-50 border-teal-300 text-teal-800" },
+            { label: "Executive", sub: "Approves & signs", color: "bg-orange-50 border-orange-300 text-orange-800" },
+            { label: "Finance Director", sub: "Authorises & signs", color: "bg-purple-50 border-purple-300 text-purple-800" },
+            { label: "Finance Team", sub: "Processes payment", color: "bg-blue-50 border-blue-300 text-blue-800" },
+            { label: "Completed", sub: "Payment done", color: "bg-green-50 border-green-300 text-green-800" },
+          ].map((s, i, arr) => (
+            <div key={i} className="flex items-center gap-1">
+              <div className={`border rounded-lg px-3 py-2 text-center min-w-[96px] ${s.color}`}>
+                <p className="text-xs font-semibold">{s.label}</p>
+                <p className="text-[10px] opacity-70 mt-0.5 leading-tight">{s.sub}</p>
+              </div>
+              {i < arr.length - 1 && <span className="text-gray-400 font-bold text-lg leading-none">→</span>}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <SectionHeader>Step 1 - Creating a Supplier Payment Voucher</SectionHeader>
+      <ol className="list-decimal list-inside space-y-1.5 pl-1">
+        <li>Click <strong>New Request</strong> in the sidebar.</li>
+        <li>Select <strong>Supplier Payment Voucher</strong> from the request type selector.</li>
+        <li>Fill in all required fields: payee details, invoice information, payment type, accounting codes, and amount in words.</li>
+        <li>Optionally enter bank details if paying by bank transfer.</li>
+        <li>Add your <strong>Prepared By</strong> signature (typed or uploaded image).</li>
+        <li>Attach the <strong>invoice document</strong> (required) and any supporting documents.</li>
+        <li>Click <strong>Submit Voucher</strong>.</li>
+      </ol>
+      <InfoBox>The executive approver is automatically assigned based on your department. You do not need to select one manually.</InfoBox>
+
+      <SectionHeader>Step 2 - Verifying the Voucher</SectionHeader>
+      <p>After submission, the voucher enters <StatusPill status="SPV_AWAITING_VERIFICATION" />. A Finance Team member (which may be you or a colleague) must verify the voucher before it goes to the executive for approval.</p>
+      <ol className="list-decimal list-inside space-y-1.5 pl-1">
+        <li>Go to <strong>Payments</strong> in the sidebar and click the voucher.</li>
+        <li>Review all voucher details and the attached invoice.</li>
+        <li>Enter the <strong>Payment Reference</strong>, <strong>Posting Date</strong>, and <strong>Processed By</strong> name.</li>
+        <li>Add your <strong>Verified By</strong> signature.</li>
+        <li>Click <strong>Verify &amp; Sign</strong>.</li>
+      </ol>
+      <p className="mt-2">The voucher moves to <StatusPill status="SPV_AWAITING_APPROVAL" /> and the assigned Executive is notified by email.</p>
+
+      <SectionHeader>Step 3 - Executive Approval and FD Signature</SectionHeader>
+      <p>The Executive reviews and approves the voucher via the Approvals page. The Finance Director then reviews it and adds their authorisation signature. This generates the final signed PDF voucher.</p>
+      <p className="mt-2">Once the FD signs, you will receive an email with the signed PDF voucher attached. The voucher moves to <StatusPill status="PENDING_PAYMENT" />.</p>
+
+      <SectionHeader>Step 4 - Processing the Payment</SectionHeader>
+      <ol className="list-decimal list-inside space-y-1.5 pl-1">
+        <li>Go to <strong>Payments</strong> and click the voucher (it will show the teal <strong>Supplier Payment Voucher</strong> badge).</li>
+        <li>Review the signed voucher and payment details.</li>
+        <li>Upload proof of payment (bank receipt, transfer confirmation, etc.).</li>
+        <li>Click <strong>Mark as Complete</strong>.</li>
+      </ol>
+      <InfoBox>The signed PDF voucher is shown on the process page and can be downloaded before processing. Uploading proof of payment is required to complete the voucher.</InfoBox>
+
+      <SectionHeader>SPV Status Reference</SectionHeader>
+      <ul className="space-y-2 mt-2">
+        {([
+          ["SPV_AWAITING_VERIFICATION", "Submitted - a Finance Team member needs to verify and sign before it goes to the executive."],
+          ["SPV_AWAITING_APPROVAL",     "Verified - waiting for the Executive (CEO, COO, or Managing Director) to approve and sign."],
+          ["SPV_AWAITING_FD",           "Exec approved - waiting for the Finance Director to authorise and sign."],
+          ["PENDING_PAYMENT",           "Fully authorised - Finance Team processes the payment and uploads proof."],
+          ["COMPLETED",                 "Payment processed and confirmed."],
+          ["REJECTED",                  "Rejected at one of the approval stages. Check the timeline for the reason."],
+        ] as [keyof typeof STATUS_LABEL, string][]).map(([s, desc]) => (
+          <li key={s} className="flex flex-wrap items-start gap-2">
+            <StatusPill status={s} />
+            <span className="text-gray-600 text-xs leading-5">{desc}</span>
+          </li>
+        ))}
+      </ul>
     </TabBody>
   );
 }
@@ -652,6 +743,9 @@ function ExecReview() {
       <SectionHeader>How to Request Changes</SectionHeader>
       <p>Click <strong>Request Changes</strong> and provide a clear comment explaining what needs to be updated. The request moves to <StatusPill status="CHANGES_REQUESTED" /> and the requester is notified. When they resubmit, the request returns to Executive Review.</p>
       <InfoBox>Always write a clear, specific comment when rejecting or requesting changes so the requester understands what action to take.</InfoBox>
+
+      <SectionHeader>Supplier Payment Vouchers - Your Role</SectionHeader>
+      <p>Supplier Payment Vouchers also appear in your Approvals queue at the <StatusPill status="SPV_AWAITING_APPROVAL" /> stage. These are initiated by the Finance Team for direct supplier payments. Review the voucher details, the Finance Team&apos;s verification, and the attached invoice, then add your <strong>Approved By</strong> signature to forward it to the Finance Director for final authorisation.</p>
     </TabBody>
   );
 }
@@ -799,12 +893,14 @@ export function HelpContent({ user }: HelpContentProps) {
           <TabsList className="flex-wrap h-auto gap-1 mb-6">
             <TabsTrigger value="ft-queue">Payment Queue</TabsTrigger>
             <TabsTrigger value="ft-process">Processing Payments</TabsTrigger>
+            <TabsTrigger value="ft-spv">Supplier Payment Vouchers</TabsTrigger>
             <TabsTrigger value="ft-adjust">Adjusting True Values</TabsTrigger>
             <TabsTrigger value="ft-cards">Credit Cards</TabsTrigger>
             <TabsTrigger value="ft-budgets">Budget Sources</TabsTrigger>
           </TabsList>
           <TabsContent value="ft-queue"><FTQueue /></TabsContent>
           <TabsContent value="ft-process"><FTProcess /></TabsContent>
+          <TabsContent value="ft-spv"><FTSupplierVouchers /></TabsContent>
           <TabsContent value="ft-adjust"><FTAdjustValues /></TabsContent>
           <TabsContent value="ft-cards"><CreditCardsContent /></TabsContent>
           <TabsContent value="ft-budgets"><BudgetSourcesContent /></TabsContent>

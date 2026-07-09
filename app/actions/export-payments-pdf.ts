@@ -21,9 +21,10 @@ function typeLabel(
   billingCycle: string | null | undefined,
   totalCycles: number | null | undefined,
 ): string {
-  if (requestType === "REIMBURSEMENT") return "Reimbursement";
-  if (totalCycles && totalCycles > 1) return `Recurring (${billingCycle ?? "-"})`;
-  return "Payment";
+  if (requestType === "REIMBURSEMENT") return "Expense Reimbursement";
+  if (requestType === "SUPPLIER_PAYMENT") return "Supplier Payment";
+  if (totalCycles && totalCycles > 1) return `Payment Request (${billingCycle ?? "-"})`;
+  return "Payment Request";
 }
 
 function monthLabel(month: string | undefined): string {

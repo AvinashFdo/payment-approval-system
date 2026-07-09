@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { NotificationBell } from "@/components/notification-bell";
+import { NewRequestModal } from "@/components/new-request-modal";
 import type { Role } from "@prisma/client";
 import { signOut } from "next-auth/react";
 
@@ -69,6 +70,7 @@ const NAV_LINKS: Record<Role, NavLink[]> = {
   ],
   FINANCE_TEAM: [
     { href: "/requests/my",            label: "My Requests",    icon: FileText },
+    { href: "/approvals",              label: "Approvals",      icon: CheckSquare },
     { href: "/payments",               label: "Payments",       icon: Wallet },
     { href: "/finance/budget-sources", label: "Budget Sources", icon: Landmark },
     { href: "/finance/cards",          label: "Credit Cards",   icon: CreditCard },
@@ -152,13 +154,19 @@ interface SidebarProps {
     role: Role;
     company?: string | null;
   };
+  devLoginEnabled?: boolean;
 }
 
-export function Sidebar({ user }: SidebarProps) {
+export function Sidebar({ user, devLoginEnabled = false }: SidebarProps) {
+  // Demo users (only when dev-login is enabled) return to /dev-login on sign out
+  // for fast role-switching; real users keep the normal /login behaviour.
+  const isDemoUser = devLoginEnabled && (user.email?.toLowerCase().endsWith("@demo.local") ?? false);
+  const signOutCallbackUrl = isDemoUser ? "/dev-login" : "/login";
   // Desktop: collapsed/expanded state (persisted to localStorage)
   const [collapsed, setCollapsed] = useState(true);
   // Mobile: overlay open/closed
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [showNewRequestModal, setShowNewRequestModal] = useState(false);
   const pathname = usePathname();
 
   useEffect(() => {
@@ -254,6 +262,33 @@ export function Sidebar({ user }: SidebarProps) {
           {links.map((link) => {
             const active = isActive(pathname, link.href);
             const Icon = link.icon;
+
+            // "New Request" opens a type picker modal instead of navigating directly
+            if (link.href === "/requests/new") {
+              return (
+                <button
+                  key={link.href}
+                  type="button"
+                  title={!showLabels ? link.label : undefined}
+                  onClick={() => setShowNewRequestModal(true)}
+                  className={[
+                    "flex items-center rounded-lg text-sm font-medium transition-colors",
+                    showLabels ? "gap-3 px-2 py-2.5 w-full" : "w-10 h-10 justify-center mx-auto",
+                    active
+                      ? "bg-indigo-600 text-white"
+                      : "text-white/60 hover:text-white hover:bg-white/10",
+                  ].join(" ")}
+                >
+                  <Icon className="h-5 w-5 shrink-0" />
+                  {showLabels && (
+                    <span className="whitespace-nowrap overflow-hidden text-ellipsis">
+                      {link.label}
+                    </span>
+                  )}
+                </button>
+              );
+            }
+
             return (
               <Link
                 key={link.href}
@@ -261,7 +296,7 @@ export function Sidebar({ user }: SidebarProps) {
                 title={!showLabels ? link.label : undefined}
                 className={[
                   "flex items-center rounded-lg text-sm font-medium transition-colors",
-                  showLabels ? "gap-3 px-2 py-2.5" : "w-10 h-10 justify-center mx-auto",
+                  showLabels ? "gap-3 px-2 py-2.5 w-full" : "w-10 h-10 justify-center mx-auto",
                   active
                     ? "bg-indigo-600 text-white"
                     : "text-white/60 hover:text-white hover:bg-white/10",
@@ -285,7 +320,7 @@ export function Sidebar({ user }: SidebarProps) {
             title={!showLabels ? "Help" : undefined}
             className={[
               "flex items-center rounded-lg text-sm font-medium transition-colors",
-              showLabels ? "gap-3 px-2 py-2.5" : "w-10 h-10 justify-center mx-auto",
+              showLabels ? "gap-3 px-2 py-2.5 w-full" : "w-10 h-10 justify-center mx-auto",
               isActive(pathname, "/help")
                 ? "bg-indigo-600 text-white"
                 : "text-white/60 hover:text-white hover:bg-white/10",
@@ -330,7 +365,7 @@ export function Sidebar({ user }: SidebarProps) {
           <button
               type="button"
               title={!showLabels ? "Sign out" : undefined}
-              onClick={() => signOut({ callbackUrl: "/login" })}
+              onClick={() => signOut({ callbackUrl: signOutCallbackUrl })}
               className={[
                 "flex items-center gap-2 w-full rounded-lg px-2 py-1.5 text-xs font-medium",
                 "text-white/50 hover:text-white hover:bg-white/10 transition-colors",
@@ -362,6 +397,9 @@ export function Sidebar({ user }: SidebarProps) {
           <span>Close</span>
         </button>
       </aside>
+
+      {/* ── New Request type picker modal ─────────────────────────────── */}
+      <NewRequestModal open={showNewRequestModal} onClose={() => setShowNewRequestModal(false)} />
     </>
   );
 }

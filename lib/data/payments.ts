@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
-import { Prisma, Company } from "@prisma/client";
+import { Prisma, Company, RequestType } from "@prisma/client";
 
 const PAGE_SIZE = 5;
+const VALID_REQUEST_TYPES: RequestType[] = ["PAYMENT", "REIMBURSEMENT", "SUPPLIER_PAYMENT"];
 
 function buildSearchFilter(search?: string): Prisma.PaymentRequestWhereInput {
   if (!search) return {};
@@ -12,6 +13,12 @@ function buildSearchFilter(search?: string): Prisma.PaymentRequestWhereInput {
       { requester: { name: { contains: search, mode: "insensitive" } } },
     ],
   };
+}
+
+function buildTypeFilter(type?: string): Prisma.PaymentRequestWhereInput {
+  return type && (VALID_REQUEST_TYPES as string[]).includes(type)
+    ? { requestType: type as RequestType }
+    : {};
 }
 
 // Filter requests visible to a FT member of the given company.
@@ -26,12 +33,13 @@ function buildCompanyFilter(userCompany: string | null): Prisma.PaymentRequestWh
   return { requester: { OR: orConditions } };
 }
 
-export async function getAssignedPayments(userCompany: string | null, search?: string, page = 1) {
+export async function getAssignedPayments(userCompany: string | null, search?: string, page = 1, type?: string) {
   const where: Prisma.PaymentRequestWhereInput = {
     AND: [
       { status: "PENDING_PAYMENT" },
       buildCompanyFilter(userCompany),
       buildSearchFilter(search),
+      buildTypeFilter(type),
     ],
   };
 
@@ -61,6 +69,7 @@ export async function getPaymentForProcessing(id: string, userId: string, userCo
       assignedFinanceMember: { select: { id: true, name: true } },
       creditCard: true,
       receipt: true,
+      attachments: true,
       recurringCycles: {
         orderBy: { cycleNumber: "asc" },
       },
@@ -81,12 +90,13 @@ export async function getPaymentForProcessing(id: string, userId: string, userCo
   return request;
 }
 
-export async function getCompletedPayments(userCompany: string | null, search?: string, page = 1) {
+export async function getCompletedPayments(userCompany: string | null, search?: string, page = 1, type?: string) {
   const where: Prisma.PaymentRequestWhereInput = {
     AND: [
       { status: "COMPLETED" },
       buildCompanyFilter(userCompany),
       buildSearchFilter(search),
+      buildTypeFilter(type),
     ],
   };
 

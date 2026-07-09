@@ -13,12 +13,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatCurrency, getMinNeededByDate, humanRole } from "@/lib/format";
+import { formatCurrency, getMinNeededByDateString, humanRole, sanitizeAmountInput } from "@/lib/format";
 import type { Role } from "@prisma/client";
 import { DEPARTMENTS, getExecApproverForDepartment } from "@/lib/constants/departments";
 import { CreditCardDisplay } from "@/components/credit-card-display";
-import { CreditCard, Receipt } from "lucide-react";
+import { SpvForm } from "./spv-form";
+import { type RequestTypeChoice } from "./request-type-selector";
 
 const CURRENCIES = [
   { value: "USD", label: "USD - US Dollar" },
@@ -69,8 +71,8 @@ const schema = z.object({
     }
     if (!data.neededByDate) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Required", path: ["neededByDate"] });
-    } else if (new Date(data.neededByDate) < getMinNeededByDate()) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Needed by date must be at least 3 business days from today", path: ["neededByDate"] });
+    } else if (data.neededByDate < getMinNeededByDateString()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Needed by date must be at least 3 calendar days from today", path: ["neededByDate"] });
     }
     if (!data.budgetSourceId) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Please select a budget source", path: ["budgetSourceId"] });
     if (data.budgetSourceId === "NOT_BUDGETED" && !data.budgetJustification?.trim()) {
@@ -120,6 +122,10 @@ interface Props {
   budgetSources: BudgetSourceOption[];
   activeCards?: CardOption[];
   userName: string;
+  previousTypedSignature?: string | null;
+  previousUploadedSignature?: string | null;
+  spvExecName?: string | null;
+  initialType?: RequestTypeChoice;
 }
 
 // ── Module-level sub-components ───────────────────────────────────────────────
@@ -251,15 +257,17 @@ function CardPickerModal({
 export function RequestForm({
   userRole, userDepartment, userLineManager,
   lineManagers, financeTeamMembers, execUsers, budgetSources, activeCards = [], userName,
+  previousTypedSignature, previousUploadedSignature, spvExecName, initialType = "PAYMENT",
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const showSpv = initialType === "SUPPLIER_PAYMENT";
   const [serverError, setServerError] = useState<string | null>(null);
-  const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
+  const [attachments, setAttachments] = useState<File[]>([]);
   const attachmentRef = useRef<HTMLInputElement>(null);
   const [selectedCardId, setSelectedCardId] = useState<string>("");
   const [showCardPicker, setShowCardPicker] = useState(false);
-  const [expenseReceiptFile, setExpenseReceiptFile] = useState<File | null>(null);
+  const [expenseReceipts, setExpenseReceipts] = useState<File[]>([]);
   const expenseReceiptRef = useRef<HTMLInputElement>(null);
   const [reimbursementMethod, setReimbursementMethod] = useState<"BANK_TRANSFER" | "CREDIT_CARD">("BANK_TRANSFER");
 
@@ -279,9 +287,9 @@ export function RequestForm({
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      requestType: "PAYMENT",
+      requestType: initialType === "REIMBURSEMENT" ? "REIMBURSEMENT" : "PAYMENT",
       department: userDepartment ?? "",
-      currency: "USD",
+      currency: "LKR",
       billingCycle: "One-time",
       lineManagerId: userLineManager?.id ?? "",
     },
@@ -315,7 +323,7 @@ export function RequestForm({
       if (requestTypeValue === "REIMBURSEMENT") {
         setValue("currency", "LKR");
       } else {
-        setValue("currency", "USD");
+        setValue("currency", "LKR");
       }
     }
   }, [requestTypeValue, setValue]);
@@ -337,8 +345,8 @@ export function RequestForm({
     setServerError(null);
 
     if (isReimbursement) {
-      if (!expenseReceiptFile) {
-        setServerError("Please upload your expense receipt before submitting.");
+      if (expenseReceipts.length === 0) {
+        setServerError("Please upload at least one expense receipt.");
         return;
       }
       if (isFDRequester && !values.financeTeamMemberId) {
@@ -372,7 +380,7 @@ export function RequestForm({
         fd.append("reimbursementMethod", reimbursementMethod);
         if (reimbursementMethod === "CREDIT_CARD" && selectedCardId) fd.append("creditCardId", selectedCardId);
       }
-      fd.append("expenseReceipt", expenseReceiptFile);
+      expenseReceipts.forEach(f => fd.append("expenseReceipt", f));
       startTransition(async () => {
         const result = await createRequest(fd);
         if (result.ok) {
@@ -385,6 +393,10 @@ export function RequestForm({
     }
 
     // PAYMENT path
+    if (attachments.length === 0) {
+      setServerError("Please upload at least one quotation or invoice.");
+      return;
+    }
     if (isLMRequester && !values.execId) {
       setServerError("Executive approver could not be determined for your department. Please contact Admin.");
       return;
@@ -400,7 +412,7 @@ export function RequestForm({
       if (v !== undefined && v !== null) fd.append(k, String(v));
     });
     if (isFDRequester && selectedCardId) fd.append("creditCardId", selectedCardId);
-    if (selectedAttachment) fd.append("attachment", selectedAttachment);
+    attachments.forEach(f => fd.append("attachment", f));
     startTransition(async () => {
       const result = await createRequest(fd);
       if (result.ok) {
@@ -411,6 +423,19 @@ export function RequestForm({
     });
   }
 
+  // Supplier Payment Voucher is a separate form with its own submission flow
+  if (showSpv) {
+    return (
+      <SpvForm
+        userName={userName}
+        userDepartment={userDepartment}
+        spvExecName={spvExecName}
+        previousTypedSignature={previousTypedSignature}
+        previousUploadedSignature={previousUploadedSignature}
+      />
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -418,50 +443,8 @@ export function RequestForm({
         {/* ── Left: form fields ──────────────────────────────────────────── */}
         <div className="col-span-1 lg:col-span-2 space-y-6">
 
-          {/* Request Type Selector */}
-          <div>
-            <p className="text-sm font-medium text-gray-700 mb-3">What type of request is this?</p>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setValue("requestType", "PAYMENT", { shouldValidate: false })}
-                className={[
-                  "flex flex-col items-start gap-2 rounded-xl border-2 p-4 text-left transition-all",
-                  !isReimbursement
-                    ? "border-indigo-600 bg-indigo-50"
-                    : "border-gray-200 bg-white hover:border-gray-300",
-                ].join(" ")}
-              >
-                <div className={["flex items-center gap-2", !isReimbursement ? "text-indigo-700" : "text-gray-500"].join(" ")}>
-                  <CreditCard className="h-5 w-5 shrink-0" />
-                  <span className="font-semibold text-sm">Payment Request</span>
-                </div>
-                <p className={["text-xs leading-snug", !isReimbursement ? "text-indigo-600" : "text-gray-400"].join(" ")}>
-                  Request a payment to a vendor or service
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setValue("requestType", "REIMBURSEMENT", { shouldValidate: false })}
-                className={[
-                  "flex flex-col items-start gap-2 rounded-xl border-2 p-4 text-left transition-all",
-                  isReimbursement
-                    ? "border-amber-500 bg-amber-50"
-                    : "border-gray-200 bg-white hover:border-gray-300",
-                ].join(" ")}
-              >
-                <div className={["flex items-center gap-2", isReimbursement ? "text-amber-700" : "text-gray-500"].join(" ")}>
-                  <Receipt className="h-5 w-5 shrink-0" />
-                  <span className="font-semibold text-sm">Expense Reimbursement</span>
-                </div>
-                <p className={["text-xs leading-snug", isReimbursement ? "text-amber-600" : "text-gray-400"].join(" ")}>
-                  Reimburse a personal expense incurred for the company
-                </p>
-              </button>
-            </div>
-            {/* Hidden input to carry requestType in form data */}
-            <input type="hidden" {...register("requestType")} />
-          </div>
+          {/* Hidden input to carry requestType in form data */}
+          <input type="hidden" {...register("requestType")} />
 
           {/* Incomplete profile warning */}
           {showIncompleteWarning && (
@@ -509,13 +492,13 @@ export function RequestForm({
 
                 {/* Payment description */}
                 <Field label="Payment Description / Purpose" error={errors.description?.message}>
-                  <Input placeholder="e.g. Annual software license, office supplies, consulting fee" {...register("description")} />
+                  <Input placeholder="" {...register("description")} />
                 </Field>
 
                 {/* Row 2 - Vendor + LM / Exec / Finance Team */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Payee / Vendor" error={errors.vendor?.message}>
-                    <Input placeholder="e.g. Adobe Inc." {...register("vendor")} />
+                    <Input placeholder="" {...register("vendor")} />
                   </Field>
 
                   {isFDRequester ? (
@@ -619,19 +602,13 @@ export function RequestForm({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Amount" error={errors.amount?.message}>
                     <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
                       placeholder="0.00"
                       {...amountField}
-                      onBlur={(e) => {
-                        const val = parseFloat(e.target.value);
-                        if (!isNaN(val)) {
-                          const rounded = val.toFixed(2);
-                          e.target.value = rounded;
-                          setValue("amount", rounded, { shouldValidate: false });
-                        }
-                        void amountField.onBlur(e);
+                      onChange={(e) => {
+                        e.target.value = sanitizeAmountInput(e.target.value);
+                        void amountField.onChange(e);
                       }}
                     />
                   </Field>
@@ -698,31 +675,61 @@ export function RequestForm({
                   </Field>
                 )}
 
-                {/* Row 4 - Date + Attachment */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Field label="Needed By Date" error={errors.neededByDate?.message}>
-                    <Input
-                      type="date"
-                      min={getMinNeededByDate().toISOString().split("T")[0]}
-                      {...register("neededByDate")}
-                    />
-                  </Field>
-                  <div className="space-y-1.5">
-                    <Label>Quotation / Invoice</Label>
-                    <input
-                      ref={attachmentRef}
-                      type="file"
-                      accept=".pdf,.png,.jpg,.jpeg"
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-gray-500 file:mr-3 file:border-0 file:bg-indigo-50 file:text-indigo-700 file:text-xs file:font-medium file:rounded file:px-2 file:py-1 cursor-pointer"
-                      onChange={(e) => setSelectedAttachment(e.target.files?.[0] ?? null)}
+                {/* Needed By Date */}
+                <Field label="Needed By Date" error={errors.neededByDate?.message}>
+                  <Input
+                    type="date"
+                    min={getMinNeededByDateString()}
+                    {...register("neededByDate")}
+                  />
+                </Field>
+
+                {/* Attachments */}
+                <div className="space-y-2">
+                  <Label>Quotations / Invoices <span className="text-red-500">*</span></Label>
+                  {attachments.map((f, i) => (
+                    <div key={i} className="flex items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-700">
+                      <Paperclip className="h-4 w-4 shrink-0" />
+                      <span className="truncate flex-1">{f.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setAttachments(prev => prev.filter((_, idx) => idx !== i))}
+                        disabled={isPending}
+                        className="shrink-0 text-indigo-400 hover:text-red-500"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {attachments.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => attachmentRef.current?.click()}
                       disabled={isPending}
-                    />
-                    {selectedAttachment ? (
-                      <p className="text-xs text-green-600">{selectedAttachment.name} selected</p>
-                    ) : (
-                      <p className="text-xs text-gray-400">PDF, PNG or JPG · optional</p>
-                    )}
-                  </div>
+                      className="flex items-center gap-2 w-full rounded-md border border-dashed border-gray-300 bg-gray-50 px-3 py-2 text-sm text-gray-500 hover:border-indigo-400 hover:text-indigo-600 transition-colors disabled:opacity-50"
+                    >
+                      <span className="font-semibold">+</span>
+                      <span>Add quotation or invoice</span>
+                    </button>
+                  )}
+                  <input
+                    ref={attachmentRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,.png,.jpg,.jpeg,.zip,application/zip,application/x-zip-compressed"
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      if (files.length > 0) {
+                        setAttachments(prev => [...prev, ...files].slice(0, 10));
+                      }
+                      if (attachmentRef.current) attachmentRef.current.value = "";
+                    }}
+                    disabled={isPending}
+                  />
+                  {attachments.length >= 10 && (
+                    <p className="text-xs text-red-500">Maximum 10 attachments reached</p>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -910,7 +917,7 @@ export function RequestForm({
                 {/* Expense Description */}
                 <Field label="Expense Description" error={errors.description?.message}>
                   <Input
-                    placeholder="e.g. Uber to client meeting, Office supplies, Conference registration"
+                    placeholder=""
                     {...register("description")}
                   />
                 </Field>
@@ -927,68 +934,63 @@ export function RequestForm({
                   </Field>
                   <Field label="Amount" error={errors.amount?.message}>
                     <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
                       placeholder="0.00"
                       {...amountField}
-                      onBlur={(e) => {
-                        const val = parseFloat(e.target.value);
-                        if (!isNaN(val)) {
-                          const rounded = val.toFixed(2);
-                          e.target.value = rounded;
-                          setValue("amount", rounded, { shouldValidate: false });
-                        }
-                        void amountField.onBlur(e);
+                      onChange={(e) => {
+                        e.target.value = sanitizeAmountInput(e.target.value);
+                        void amountField.onChange(e);
                       }}
                     />
                   </Field>
                 </div>
 
                 {/* Expense Receipt Upload */}
-                <div className="space-y-1.5">
-                  <Label>
-                    Expense Receipt <span className="text-red-500">*</span>
-                  </Label>
-                  {expenseReceiptFile ? (
-                    <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-4 py-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <svg className="h-5 w-5 shrink-0 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-gray-900 truncate">{expenseReceiptFile.name}</p>
-                          <p className="text-xs text-gray-500">{(expenseReceiptFile.size / 1024).toFixed(1)} KB</p>
-                        </div>
-                      </div>
+                <div className="space-y-2">
+                  <Label>Expense Receipts <span className="text-red-500">*</span></Label>
+                  {expenseReceipts.map((f, i) => (
+                    <div key={i} className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
+                      <Paperclip className="h-4 w-4 shrink-0" />
+                      <span className="truncate flex-1">{f.name}</span>
                       <button
                         type="button"
-                        onClick={() => { setExpenseReceiptFile(null); if (expenseReceiptRef.current) expenseReceiptRef.current.value = ""; }}
-                        className="ml-3 shrink-0 text-xs text-gray-400 hover:text-red-500"
+                        onClick={() => setExpenseReceipts(prev => prev.filter((_, idx) => idx !== i))}
+                        disabled={isPending}
+                        className="shrink-0 text-amber-400 hover:text-red-500"
                       >
-                        Remove
+                        <X className="h-4 w-4" />
                       </button>
                     </div>
-                  ) : (
-                    <label className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-200 bg-gray-50 px-6 py-6 cursor-pointer hover:border-amber-400 hover:bg-amber-50/30 transition-colors">
-                      <svg className="h-8 w-8 text-gray-300 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                          d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-                      </svg>
-                      <p className="text-sm text-gray-500">
-                        <span className="font-medium text-amber-600">Click to upload</span> your receipt
-                      </p>
-                      <p className="text-xs text-gray-400 mt-1">PDF, JPG or PNG · max 10 MB · required</p>
-                      <input
-                        ref={expenseReceiptRef}
-                        type="file"
-                        accept=".pdf,.jpg,.jpeg,.png"
-                        className="sr-only"
-                        onChange={(e) => setExpenseReceiptFile(e.target.files?.[0] ?? null)}
-                        disabled={isPending}
-                      />
-                    </label>
+                  ))}
+                  {expenseReceipts.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => expenseReceiptRef.current?.click()}
+                      disabled={isPending}
+                      className="flex items-center gap-2 w-full rounded-md border border-dashed border-gray-300 bg-gray-50 px-3 py-2 text-sm text-gray-500 hover:border-amber-400 hover:text-amber-600 transition-colors disabled:opacity-50"
+                    >
+                      <span className="font-semibold">+</span>
+                      <span>Add expense receipt</span>
+                    </button>
+                  )}
+                  <input
+                    ref={expenseReceiptRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,.png,.jpg,.jpeg,.zip,application/zip,application/x-zip-compressed"
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      if (files.length > 0) {
+                        setExpenseReceipts(prev => [...prev, ...files].slice(0, 10));
+                      }
+                      if (expenseReceiptRef.current) expenseReceiptRef.current.value = "";
+                    }}
+                    disabled={isPending}
+                  />
+                  {expenseReceipts.length >= 10 && (
+                    <p className="text-xs text-red-500">Maximum 10 attachments reached</p>
                   )}
                 </div>
               </CardContent>
@@ -1120,7 +1122,7 @@ export function RequestForm({
                         ? new Date(watchedValues.expenseDate).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })
                         : "-",
                     },
-                    { label: "Receipt", value: expenseReceiptFile ? expenseReceiptFile.name : "Not uploaded" },
+                    { label: "Receipts", value: expenseReceipts.length > 0 ? `${expenseReceipts.length} file${expenseReceipts.length !== 1 ? "s" : ""}` : "Not uploaded" },
                   ].map(({ label, value }) => (
                     <div key={label} className="flex justify-between gap-2">
                       <dt className="text-gray-500 shrink-0">{label}</dt>

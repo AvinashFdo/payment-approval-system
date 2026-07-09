@@ -13,6 +13,16 @@ const VALID_STATUSES: RequestStatus[] = [
   "SUBMITTED", "LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "PENDING_PAYMENT",
   "COMPLETED", "REJECTED", "WITHDRAWN", "CHANGES_REQUESTED",
 ];
+const VALID_REQUEST_TYPES = ["PAYMENT", "REIMBURSEMENT", "SUPPLIER_PAYMENT"] as const;
+
+function typeFilterLabel(type: string): string {
+  switch (type) {
+    case "PAYMENT":           return "Payment Request";
+    case "REIMBURSEMENT":     return "Expense Reimbursement";
+    case "SUPPLIER_PAYMENT":  return "Supplier Payment";
+    default:                  return type;
+  }
+}
 
 function statusLabel(status: string): string {
   switch (status) {
@@ -35,11 +45,12 @@ function typeLabel(
   totalCycles: number | null | undefined,
   currentCycle: number | null | undefined,
 ): string {
-  if (requestType === "REIMBURSEMENT") return "Reimbursement";
+  if (requestType === "REIMBURSEMENT") return "Expense Reimbursement";
+  if (requestType === "SUPPLIER_PAYMENT") return "Supplier Payment";
   if (totalCycles && totalCycles > 1) {
-    return `Recurring (${billingCycle ?? "-"} · ${currentCycle ?? 1}/${totalCycles})`;
+    return `Payment Request (${billingCycle ?? "-"} · ${currentCycle ?? 1}/${totalCycles})`;
   }
-  return "Payment";
+  return "Payment Request";
 }
 
 function monthLabel(month: string | undefined): string {
@@ -52,6 +63,7 @@ export async function exportRequestsPdf(filters: {
   search?: string;
   company?: string;
   status?: string;
+  type?: string;
   month?: string;
 }): Promise<{ ok: true; base64: string } | { ok: false; error: string }> {
   const session = await getServerSession(authOptions);
@@ -67,6 +79,9 @@ export async function exportRequestsPdf(filters: {
   }
   if (filters.status && (VALID_STATUSES as string[]).includes(filters.status)) {
     conditions.push({ status: filters.status as RequestStatus });
+  }
+  if (filters.type && (VALID_REQUEST_TYPES as readonly string[]).includes(filters.type)) {
+    conditions.push({ requestType: filters.type as typeof VALID_REQUEST_TYPES[number] });
   }
   if (filters.search?.trim()) {
     conditions.push({
@@ -110,6 +125,7 @@ export async function exportRequestsPdf(filters: {
   filterParts.push(`Period: ${monthLabel(filters.month)}`);
   if (filters.company) filterParts.push(humanCompany(filters.company));
   if (filters.status) filterParts.push(statusLabel(filters.status));
+  if (filters.type) filterParts.push(typeFilterLabel(filters.type));
   if (filters.search?.trim()) filterParts.push(`"${filters.search}"`);
 
   doc.setFontSize(9);

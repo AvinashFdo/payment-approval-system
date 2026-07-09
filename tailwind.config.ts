@@ -17,6 +17,7 @@ const config: Config = {
     "bg-red-100",    "text-red-700",    "text-red-800",
     "bg-gray-100",   "text-gray-600",
     "bg-yellow-100", "text-yellow-700",
+    "bg-teal-100",   "text-teal-700",
     "border-t-amber-500",
     "border-t-orange-500",
     "border-t-purple-500",

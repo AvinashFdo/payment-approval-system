@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 import { StatusBadge } from "@/components/status-badge";
+import { RequestTypeBadge } from "@/components/request-type-badge";
 import { ApprovalTimeline } from "@/components/approval-timeline";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getRequestById } from "@/lib/data/requests";
@@ -11,7 +12,7 @@ import { getCardMonthBalance } from "@/lib/card-balance";
 import { db } from "@/lib/db";
 import { ApprovalActions } from "./approval-actions";
 import {
-  formatCurrency, formatDate, shortId, humanCompany,
+  formatCurrency, formatDate, shortId, humanCompany, downloadUrl,
 } from "@/lib/format";
 type ApprovalStage = "LINE_MANAGER" | "EXEC" | "FINANCE_DIRECTOR";
 
@@ -117,11 +118,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
                   Review Request {request.requestNumber || `#${shortId(request.id)}`}
                 </h1>
                 <StatusBadge status={request.status} />
-                {request.requestType === "REIMBURSEMENT" && (
-                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
-                    Expense Reimbursement
-                  </span>
-                )}
+                <RequestTypeBadge requestType={request.requestType} variant="header" />
               </div>
               <p className="text-sm text-gray-500 mt-0.5">
                 Submitted by <span className="font-medium">{request.requester.name}</span>{" "}
@@ -209,8 +206,11 @@ export default async function ApprovalDetailPage({ params }: Props) {
               </CardContent>
             </Card>
 
-            {/* Expense Receipt (submitted by requester) */}
-            {request.reimbursementReceipt && (
+            {/* Expense Receipt (submitted by requester)
+                LEGACY PATH - untouched: only renders when no Attachment rows exist for this
+                request (pre-multi-attachment requests, e.g. REQ-2026-0003/0004). Do not modify
+                the markup below; only the surrounding condition may change. */}
+            {request.reimbursementReceipt && (request.attachments?.length ?? 0) === 0 && (
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-amber-700">
@@ -232,8 +232,42 @@ export default async function ApprovalDetailPage({ params }: Props) {
               </Card>
             )}
 
-            {/* Attachments */}
-            {(request.attachments?.length ?? 0) > 0 && (
+            {/* Expense Receipts (submitted by requester) - reimbursements with multi-file Attachment rows */}
+            {isReimbursement && (request.attachments?.length ?? 0) > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-amber-700">
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Expense Receipts (submitted by requester)
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ul className="space-y-2">
+                    {request.attachments.map((att) => (
+                      <li key={att.id}>
+                        <a
+                          href={downloadUrl(att.fileUrl, att.fileName)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 text-sm text-amber-700 hover:text-amber-900"
+                        >
+                          <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                              d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                          </svg>
+                          {att.fileName}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Attachments (PAYMENT requests only - REIMBURSEMENT uses the Expense Receipts section above) */}
+            {!isReimbursement && (request.attachments?.length ?? 0) > 0 && (
               <Card>
                 <CardHeader><CardTitle>Attachments</CardTitle></CardHeader>
                 <CardContent>
@@ -241,7 +275,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
                     {request.attachments.map((att) => (
                       <li key={att.id}>
                         <a
-                          href={att.fileUrl}
+                          href={downloadUrl(att.fileUrl, att.fileName)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="flex items-center gap-2 text-sm text-indigo-600 hover:text-indigo-800"

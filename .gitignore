@@ -30,3 +30,6 @@ yarn-debug.log*
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local dev tooling
+.claude/launch.json

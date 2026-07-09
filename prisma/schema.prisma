@@ -41,6 +41,9 @@ enum RequestStatus {
   WITHDRAWN
   CHANGES_REQUESTED
   CANCELLED
+  SPV_AWAITING_VERIFICATION
+  SPV_AWAITING_APPROVAL
+  SPV_AWAITING_FD
 }
 
 enum ApprovalStage {
@@ -69,12 +72,17 @@ model User {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
+  // Signature reuse for Supplier Payment Vouchers
+  lastTypedSignature    String?
+  lastUploadedSignature String? // S3 key
+
   requestsMade         PaymentRequest[] @relation("Requester")
   approvalsGiven       Approval[]
   paymentsAssigned     PaymentRequest[] @relation("AssignedFinanceMember")
   execAssignedRequests PaymentRequest[] @relation("AssignedExec")
   receiptsUploaded     Receipt[]
   notifications        Notification[]
+  voucherSignatures    VoucherSignature[] @relation("VoucherSignatures")
 
   // NextAuth adapter fields
   accounts Account[]
@@ -149,14 +157,37 @@ model PaymentRequest {
   duration                Int?          // number of billing cycles (null = one-time)
   currentCycle            Int?          @default(1) // which cycle we're currently on
   totalCycles             Int?          // copy of duration, set at creation
+
+  // Supplier Payment Voucher (SPV) fields — null for PAYMENT / REIMBURSEMENT
+  paymentTypeMethod    String?   // Cash | Bank Transfer | Cheque | Petty Cash
+  payeeName            String?
+  vendorCode           String?
+  payeeAddress         String?
+  invoiceNo            String?
+  invoiceDate          DateTime?
+  amountInWords        String?
+  glAccount            String?
+  costCentre           String?
+  accountingDept       String?
+  projectCode          String?
+  payeeBankName        String?
+  bankAccountName      String?
+  bankAccountNumber    String?
+  bankReferenceNumber  String?
+  paymentReference     String?   // Finance Use Only
+  postingDate          DateTime? // Finance Use Only
+  processedByName      String?   // Finance Use Only
+  voucherPdfUrl        String?   // S3 key of generated final PDF
+
   createdAt               DateTime      @default(now())
   updatedAt               DateTime      @updatedAt
 
-  approvals       Approval[]
-  receipt         Receipt?
-  auditLogs       AuditLog[]
-  attachments     Attachment[]
-  recurringCycles RecurringCycle[]
+  approvals         Approval[]
+  receipt           Receipt?
+  auditLogs         AuditLog[]
+  attachments       Attachment[]
+  recurringCycles   RecurringCycle[]
+  voucherSignatures VoucherSignature[]
 }
 
 model Approval {
@@ -190,6 +221,7 @@ model Attachment {
   fileUrl    String
   fileName   String
   fileSize   Int
+  docType    String?        // SPV only: Invoice | Purchase Order | Goods Received Note | Receipt | Other (null for PAYMENT/REIMBURSEMENT)
   uploadedAt DateTime       @default(now())
 }
 
@@ -217,6 +249,7 @@ model Notification {
   title     String
   message   String
   requestId String?
+  link      String?
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
 }
@@ -270,6 +303,19 @@ model CardBalanceEntry {
 enum RequestType {
   PAYMENT
   REIMBURSEMENT
+  SUPPLIER_PAYMENT
+}
+
+enum VoucherSignatureRole {
+  PREPARED_BY
+  VERIFIED_BY
+  APPROVED_BY
+  RECEIVED_BY
+}
+
+enum SignatureType {
+  TYPED
+  UPLOADED
 }
 
 enum CardBalanceEntryType {
@@ -301,4 +347,19 @@ model RecurringCycle {
   updatedAt    DateTime       @updatedAt
 
   @@unique([requestId, cycleNumber])
+}
+
+model VoucherSignature {
+  id               String               @id @default(cuid())
+  paymentRequestId String
+  paymentRequest   PaymentRequest       @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  role             VoucherSignatureRole
+  signedById       String
+  signedBy         User                 @relation("VoucherSignatures", fields: [signedById], references: [id])
+  signatureType    SignatureType
+  signatureValue   String // typed string OR S3 key of uploaded image
+  signedAt         DateTime             @default(now())
+  createdAt        DateTime             @default(now())
+
+  @@unique([paymentRequestId, role]) // one signature per role per voucher
 }

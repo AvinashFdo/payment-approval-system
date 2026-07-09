@@ -34,10 +34,32 @@ export async function uploadToS3(
   return key;
 }
 
-export async function getS3SignedUrl(key: string): Promise<string> {
+export async function getS3ObjectBytes(key: string): Promise<Buffer> {
+  const res = await s3.send(
+    new GetObjectCommand({
+      Bucket: process.env.S3_BUCKET_NAME!,
+      Key: key,
+    })
+  );
+  const bytes = await res.Body!.transformToByteArray();
+  return Buffer.from(bytes);
+}
+
+// Builds a Content-Disposition header value that makes the browser download the file
+// under its original name instead of the timestamp-prefixed storage key. Strips quotes/
+// CR/LF from the ASCII fallback (header-injection safety) and adds the RFC 5987 UTF-8
+// form so non-ASCII original filenames still round-trip correctly.
+export function buildContentDisposition(originalFileName: string): string {
+  const asciiFallback = originalFileName.replace(/["\r\n]/g, "");
+  const encoded = encodeURIComponent(originalFileName);
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+}
+
+export async function getS3SignedUrl(key: string, downloadFileName?: string): Promise<string> {
   const command = new GetObjectCommand({
     Bucket: process.env.S3_BUCKET_NAME!,
     Key: key,
+    ...(downloadFileName ? { ResponseContentDisposition: buildContentDisposition(downloadFileName) } : {}),
   });
   return getSignedUrl(s3, command, { expiresIn: 3600 });
 }

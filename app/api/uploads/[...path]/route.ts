@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises";
 import { join, extname } from "path";
 import { NextResponse } from "next/server";
-import { getS3SignedUrl } from "@/lib/s3-upload";
+import { getS3SignedUrl, buildContentDisposition } from "@/lib/s3-upload";
 
 // Serves uploaded files.
 // S3 configured → reconstruct the S3 key, generate a signed URL, redirect.
@@ -19,6 +19,7 @@ const MIME: Record<string, string> = {
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xls":  "application/vnd.ms-excel",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".zip":  "application/zip",
 };
 
 function isS3Configured(): boolean {
@@ -30,16 +31,20 @@ function isS3Configured(): boolean {
 }
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path } = await params;
+  // Optional ?filename=Original+Name.pdf - the original (non-timestamp-prefixed) name to
+  // download as. The storage key itself is never changed; this only affects the
+  // Content-Disposition header set on the response.
+  const downloadFileName = new URL(req.url).searchParams.get("filename") ?? undefined;
 
   if (isS3Configured()) {
     // path segments form the S3 key: ['receipts', 'reqId', 'timestamp-file.pdf']
     const key = path.join("/");
     try {
-      const signedUrl = await getS3SignedUrl(key);
+      const signedUrl = await getS3SignedUrl(key, downloadFileName);
       return NextResponse.redirect(signedUrl);
     } catch {
       return new NextResponse("Not found", { status: 404 });
@@ -58,7 +63,10 @@ export async function GET(
     const ext = extname(fileName).toLowerCase();
     const contentType = MIME[ext] ?? "application/octet-stream";
     return new NextResponse(buffer, {
-      headers: { "Content-Type": contentType },
+      headers: {
+        "Content-Type": contentType,
+        ...(downloadFileName ? { "Content-Disposition": buildContentDisposition(downloadFileName) } : {}),
+      },
     });
   } catch {
     return new NextResponse("Not found", { status: 404 });

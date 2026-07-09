@@ -20,7 +20,8 @@ import {
 import { getExchangeRate } from "@/lib/exchange-rate";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
 import { generateApprovalPdf } from "@/lib/generate-approval-pdf";
-import { getMinNeededByDate } from "@/lib/format";
+import { getMinNeededByDateString } from "@/lib/format";
+import { generateEntityRequestNumber, resolveEntityFromCompany } from "@/lib/voucher";
 
 const EXEC_ROLES: Role[] = ["CEO", "COO", "CHAIRMAN"];
 
@@ -59,8 +60,8 @@ const schema = z.object({
     }
     if (!data.neededByDate?.trim()) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Date is required", path: ["neededByDate"] });
-    } else if (new Date(data.neededByDate) < getMinNeededByDate()) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Needed by date must be at least 3 business days from today", path: ["neededByDate"] });
+    } else if (data.neededByDate < getMinNeededByDateString()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Needed by date must be at least 3 calendar days from today", path: ["neededByDate"] });
     }
     if (!data.budgetSourceId?.trim()) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Please select a budget source", path: ["budgetSourceId"] });
@@ -182,15 +183,42 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     }
   }
 
+  // Pre-validate file counts before creating request
+  let attachmentFiles: File[] = [];
+  let receiptFiles: File[] = [];
+  if (!isReimbursement) {
+    attachmentFiles = formData.getAll("attachment").filter(
+      (f): f is File => f instanceof File && f.size > 0
+    );
+    if (attachmentFiles.length === 0) {
+      return { ok: false, error: "Please upload at least one quotation or invoice." };
+    }
+    if (attachmentFiles.length > 10) {
+      return { ok: false, error: "Maximum 10 attachments allowed." };
+    }
+  } else {
+    receiptFiles = formData.getAll("expenseReceipt").filter(
+      (f): f is File => f instanceof File && f.size > 0
+    );
+    if (receiptFiles.length === 0) {
+      return { ok: false, error: "Please upload at least one expense receipt." };
+    }
+    if (receiptFiles.length > 10) {
+      return { ok: false, error: "Maximum 10 receipts allowed." };
+    }
+  }
+
   const status = await getInitialStatus(user.role, data.lineManagerId);
 
-  // Generate REQ-YYYY-NNNN sequential number
-  const currentYear = new Date().getFullYear();
-  const yearStart = new Date(`${currentYear}-01-01T00:00:00.000Z`);
-  const countThisYear = await db.paymentRequest.count({
-    where: { createdAt: { gte: yearStart } },
-  });
-  const requestNumber = `REQ-${currentYear}-${String(countThisYear + 1).padStart(4, "0")}`;
+  // Generate entity-prefixed, type-coded, monthly-reset request number for this
+  // NEW request (e.g. NEG-PMT-2607-0001, NC-RMB-2607-0001). Existing requests
+  // created before this scheme (e.g. REQ-2026-0003, REQ-2026-0004) keep their
+  // original REQ-YYYY-NNNN numbers forever - this only affects generation for
+  // requests created from now on. The legacy REQ-YYYY-NNNN generation logic
+  // itself is not used by any code path anymore, but nothing about existing
+  // rows or their stored requestNumber values is touched.
+  const entity = resolveEntityFromCompany(dbUser.company);
+  const requestNumber = await generateEntityRequestNumber(entity, isReimbursement ? "RMB" : "PMT");
 
   // Derive reimbursement defaults
   const resolvedVendor = isReimbursement ? null : (data.vendor ?? null);
@@ -253,22 +281,27 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     },
   });
 
-  // Expense receipt upload (reimbursements - submitted by requester)
+  // Expense receipt uploads (reimbursements — pre-validated above)
   if (isReimbursement) {
-    const expenseReceiptFile = formData.get("expenseReceipt");
-    if (expenseReceiptFile instanceof File && expenseReceiptFile.size > 0) {
-      const { url } = await uploadAttachment(expenseReceiptFile, request.id);
+    let firstReceiptUrl: string | null = null;
+    for (const file of receiptFiles) {
+      const { url, fileName, fileSize } = await uploadAttachment(file, request.id);
+      await db.attachment.create({
+        data: { requestId: request.id, fileUrl: url, fileName, fileSize },
+      });
+      if (!firstReceiptUrl) firstReceiptUrl = url;
+    }
+    if (firstReceiptUrl) {
       await db.paymentRequest.update({
         where: { id: request.id },
-        data: { reimbursementReceipt: url },
+        data: { reimbursementReceipt: firstReceiptUrl },
       });
     }
   }
 
-  // Optional quotation / invoice attachment (payment requests)
-  const attachmentFile = formData.get("attachment");
-  if (attachmentFile instanceof File && attachmentFile.size > 0) {
-    const { url, fileName, fileSize } = await uploadAttachment(attachmentFile, request.id);
+  // Attachment uploads (payment requests — pre-validated above)
+  for (const file of attachmentFiles) {
+    const { url, fileName, fileSize } = await uploadAttachment(file, request.id);
     await db.attachment.create({
       data: { requestId: request.id, fileUrl: url, fileName, fileSize },
     });
@@ -371,7 +404,8 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
           data.financeTeamMemberId,
           isReimbursement ? "Reimbursement Request Assigned" : "Payment Request Assigned",
           `You have been assigned to process ${isReimbursement ? 'reimbursement' : 'payment'} for ${data.description} - ${amountStr}`,
-          request.id
+          request.id,
+          `/payments/${request.id}`
         );
       } catch (notifError) {
         console.error("Finance Team notification failed for FD self-request:", notifError);
@@ -402,7 +436,8 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         data.lineManagerId,
         "New Request Awaiting Approval",
         `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} - ${amountStr}`,
-        request.id
+        request.id,
+        `/approvals/${request.id}`
       );
     } else if (status === RequestStatus.EXEC_REVIEW && data.execId) {
       const exec = await db.user.findUnique({
@@ -420,7 +455,8 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         data.execId,
         "Executive Approval Required",
         `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} - ${amountStr}`,
-        request.id
+        request.id,
+        `/approvals/${request.id}`
       );
     } else if (status === RequestStatus.FD_REVIEW) {
       const fds = await db.user.findMany({
@@ -439,7 +475,8 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         fds.map((u) => u.id),
         isReimbursement ? "Expense Reimbursement - Approval Required" : "Finance Director Approval Required",
         `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} - ${amountStr}`,
-        request.id
+        request.id,
+        `/approvals/${request.id}`
       );
     }
   } catch (emailError) {
@@ -473,10 +510,10 @@ const updateSchema = z.object({
       path: ["budgetJustification"],
     });
   }
-  if (new Date(data.neededByDate) < getMinNeededByDate()) {
+  if (data.neededByDate < getMinNeededByDateString()) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "Needed by date must be at least 3 business days from today",
+      message: "Needed by date must be at least 3 calendar days from today",
       path: ["neededByDate"],
     });
   }
@@ -532,8 +569,35 @@ export async function updateRequest(
     }
   }
 
+  // Pre-read file change lists (used below for both types)
+  const removedAttachmentIds = formData.getAll("removedAttachmentId")
+    .filter((v): v is string => typeof v === "string" && v.length > 0);
+  const newAttachmentFiles = formData.getAll("file").filter(
+    (f): f is File => f instanceof File && f.size > 0
+  );
+  // REIMBURSEMENT-specific legacy receipt state (populated inside the isReimbursement block)
+  let hasLegacyReceipt = false;
+  let legacyReceiptUrl: string | null = null;
+  const removeLegacyReceipt = formData.get("removeLegacyReceipt") === "1";
+
   if (isReimbursement) {
     // ── Reimbursement edit path ───────────────────────────────────────────────
+    const currentReceiptCount = await db.attachment.count({ where: { requestId } });
+    if (currentReceiptCount === 0) {
+      const reqData = await db.paymentRequest.findUnique({ where: { id: requestId }, select: { reimbursementReceipt: true } });
+      legacyReceiptUrl = reqData?.reimbursementReceipt ?? null;
+      hasLegacyReceipt = !!legacyReceiptUrl;
+    }
+    const projectedReceiptCount = currentReceiptCount - removedAttachmentIds.length
+      + (hasLegacyReceipt && !removeLegacyReceipt ? 1 : 0)
+      + newAttachmentFiles.length;
+    if (projectedReceiptCount === 0) {
+      return { ok: false, error: "At least one expense receipt is required." };
+    }
+    if (projectedReceiptCount > 10) {
+      return { ok: false, error: "Maximum 10 receipts allowed." };
+    }
+
     const parsed = reimbursementUpdateSchema.safeParse({
       description: formData.get("description"),
       amount: formData.get("amount"),
@@ -578,6 +642,15 @@ export async function updateRequest(
     ]);
   } else {
     // ── Payment edit path ─────────────────────────────────────────────────────
+    const currentAttachCount = await db.attachment.count({ where: { requestId } });
+    const projectedCount = currentAttachCount - removedAttachmentIds.length + newAttachmentFiles.length;
+    if (projectedCount === 0) {
+      return { ok: false, error: "At least one quotation or invoice is required." };
+    }
+    if (projectedCount > 10) {
+      return { ok: false, error: "Maximum 10 attachments allowed." };
+    }
+
     const parsed = updateSchema.safeParse({
       description: formData.get("description"),
       vendor: formData.get("vendor"),
@@ -636,23 +709,37 @@ export async function updateRequest(
     ]);
   }
 
-  // Handle file replacement (separate from transaction — S3 upload)
-  const file = formData.get("file");
-  if (file instanceof File && file.size > 0) {
-    try {
-      if (isReimbursement) {
-        const { url } = await uploadAttachment(file, requestId);
-        await db.paymentRequest.update({ where: { id: requestId }, data: { reimbursementReceipt: url } });
-      } else {
-        const { url, fileName, fileSize } = await uploadAttachment(file, requestId);
-        await db.$transaction([
-          db.attachment.deleteMany({ where: { requestId } }),
-          db.attachment.create({ data: { requestId, fileUrl: url, fileName, fileSize } }),
-        ]);
+  // Handle file updates (separate from transaction — S3 upload)
+  try {
+    if (isReimbursement) {
+      // Migrate legacy receipt (stored only in reimbursementReceipt) to an Attachment row if kept
+      if (hasLegacyReceipt && legacyReceiptUrl && !removeLegacyReceipt) {
+        const legacyName = legacyReceiptUrl.split("/").pop()?.split("?")[0] ?? "receipt";
+        await db.attachment.create({ data: { requestId, fileUrl: legacyReceiptUrl, fileName: legacyName, fileSize: 0 } });
       }
-    } catch (uploadErr) {
-      console.error("File upload failed during request update:", uploadErr);
+      // Delete removed Attachment rows
+      if (removedAttachmentIds.length > 0) {
+        await db.attachment.deleteMany({ where: { requestId, id: { in: removedAttachmentIds } } });
+      }
+      // Upload new receipt files
+      for (const file of newAttachmentFiles) {
+        const { url, fileName, fileSize } = await uploadAttachment(file, requestId);
+        await db.attachment.create({ data: { requestId, fileUrl: url, fileName, fileSize } });
+      }
+      // Always keep reimbursementReceipt pointing to the first remaining attachment
+      const firstAttachment = await db.attachment.findFirst({ where: { requestId }, orderBy: { uploadedAt: "asc" } });
+      await db.paymentRequest.update({ where: { id: requestId }, data: { reimbursementReceipt: firstAttachment?.fileUrl ?? null } });
+    } else {
+      if (removedAttachmentIds.length > 0) {
+        await db.attachment.deleteMany({ where: { requestId, id: { in: removedAttachmentIds } } });
+      }
+      for (const file of newAttachmentFiles) {
+        const { url, fileName, fileSize } = await uploadAttachment(file, requestId);
+        await db.attachment.create({ data: { requestId, fileUrl: url, fileName, fileSize } });
+      }
     }
+  } catch (uploadErr) {
+    console.error("File upload failed during request update:", uploadErr);
   }
 
   revalidatePath(`/requests/${requestId}`);
@@ -690,7 +777,7 @@ export async function updateRequest(
           }
           if (lm?.id) {
             await createNotification(lm.id, "Request Resubmitted",
-              `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId);
+              `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId, `/approvals/${requestId}`);
           }
         } else if (newStatus === RequestStatus.EXEC_REVIEW && dbRequest.assignedExecId) {
           const exec = await db.user.findUnique({
@@ -703,7 +790,7 @@ export async function updateRequest(
           }
           if (exec?.id) {
             await createNotification(exec.id, "Request Resubmitted",
-              `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId);
+              `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId, `/approvals/${requestId}`);
           }
         } else if (newStatus === RequestStatus.FD_REVIEW) {
           const fds = await db.user.findMany({
@@ -715,7 +802,7 @@ export async function updateRequest(
               requestResubmittedToApprover(dbRequest.requester.name, dbRequest.description, amountStr, dbRequest.requestNumber, requestUrl, isReimbursement));
           }
           await createNotificationForMany(fds.map((u) => u.id), "Request Resubmitted",
-            `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId);
+            `${dbRequest.requester.name} resubmitted their request for ${dbRequest.description} with your requested changes.`, requestId, `/approvals/${requestId}`);
         }
       }
     } catch (err) {
@@ -820,7 +907,8 @@ export async function cancelRecurringPayment(
         request.assignedFinanceMemberId,
         "Recurring Payment Cancelled",
         `The recurring payment for ${request.description} has been cancelled by the Finance Director after ${completedCycles} cycle${completedCycles !== 1 ? "s" : ""}. No further payments required.`,
-        requestId
+        requestId,
+        `/requests/${requestId}`
       );
     }
 

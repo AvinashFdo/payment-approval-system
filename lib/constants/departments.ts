@@ -24,3 +24,32 @@ export type Department = (typeof DEPARTMENTS)[number];
 export function getExecApproverForDepartment(department: string): ExecApproverRole | null {
   return DEPARTMENT_CONFIG.find((d) => d.name === department)?.execApprover ?? null;
 }
+
+// --- Supplier Payment Voucher (SPV) mappings ---
+// SPV uses a SEPARATE exec mapping from the standard approval chain.
+// Note: NGES Consultancy routes to CEO here (NOT Managing Director); MD is never used for SPV.
+
+type SpvExecRole = "CEO" | "COO";
+type Entity = "NEG" | "NC";
+
+const SPV_EXEC_CONFIG: Record<string, SpvExecRole> = {
+  "NGES Consultancy":        "CEO",
+  "NGES Development":        "CEO",
+  "NGES Marketing":          "CEO",
+  "L3 - Pathway Programme":  "CEO",
+  "Partnerships":            "CEO",
+  "NGES Finance":            "CEO",
+  "NEXT Finance":            "COO",
+  "NEXT Campus Development": "COO",
+  "NEXT Campus Marketing":   "COO",
+};
+
+export function getSpvExecApprover(department: string): SpvExecRole | null {
+  return SPV_EXEC_CONFIG[department] ?? null;
+}
+
+export function getEntityForDepartment(department: string): Entity | null {
+  const exec = SPV_EXEC_CONFIG[department];
+  if (!exec) return null;
+  return exec === "CEO" ? "NEG" : "NC";
+}

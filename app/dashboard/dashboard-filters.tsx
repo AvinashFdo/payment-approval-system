@@ -163,9 +163,45 @@ export function StatusFilter({ currentParams, statusParam }: StatusFilterProps) 
     <select
       value={statusParam}
       onChange={(e) => { window.location.href = buildUrl(e.target.value); }}
-      className="h-8 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      className="h-8 w-full sm:w-auto rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
     >
       {STATUS_TABLE_OPTIONS.map((o) => (
+        <option key={o.value} value={o.value}>{o.label}</option>
+      ))}
+    </select>
+  );
+}
+
+// ── Type filter - rendered inline in the Requests table header, next to StatusFilter ──
+
+const TYPE_TABLE_OPTIONS = [
+  { value: "",                  label: "All Types" },
+  { value: "PAYMENT",           label: "Payment Request" },
+  { value: "REIMBURSEMENT",     label: "Expense Reimbursement" },
+  { value: "SUPPLIER_PAYMENT",  label: "Supplier Payment" },
+];
+
+interface TypeFilterProps {
+  currentParams: Record<string, string>;
+  typeParam:     string;
+}
+
+export function TypeFilter({ currentParams, typeParam }: TypeFilterProps) {
+  function buildUrl(type: string) {
+    const params = new URLSearchParams(currentParams);
+    if (type) params.set("type", type);
+    else params.delete("type");
+    const qs = params.toString();
+    return `/dashboard${qs ? `?${qs}` : ""}`;
+  }
+
+  return (
+    <select
+      value={typeParam}
+      onChange={(e) => { window.location.href = buildUrl(e.target.value); }}
+      className="h-8 w-full sm:w-auto rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+    >
+      {TYPE_TABLE_OPTIONS.map((o) => (
         <option key={o.value} value={o.value}>{o.label}</option>
       ))}
     </select>

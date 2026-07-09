@@ -16,6 +16,7 @@ interface Notification {
   title: string;
   message: string;
   requestId: string | null;
+  link?: string | null;
   read: boolean;
   createdAt: string;
 }
@@ -140,7 +141,8 @@ export function NotificationsClient({
       setUnreadCount((c) => Math.max(0, c - 1));
       router.refresh();
     }
-    if (n.requestId) router.push(`/requests/${n.requestId}`);
+    const dest = n.link ?? (n.requestId ? `/requests/${n.requestId}` : null);
+    if (dest) router.push(dest);
   }
 
   // Group notifications by date

@@ -17,6 +17,7 @@ export default withAuth(
 
 export const config = {
   matcher: [
-    "/((?!api/auth|login|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    // dev-login is public route-wise; the page itself 404s unless dev-login is enabled
+    "/((?!api/auth|login|dev-login|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

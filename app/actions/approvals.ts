@@ -230,7 +230,8 @@ export async function submitApproval(
           assignedExecId,
           "Executive Approval Required",
           `${request.requester.name}'s request for ${request.description} needs your sign-off`,
-          requestId
+          requestId,
+          `/approvals/${requestId}`
         );
       } else if (decision === ApprovalDecision.REJECTED) {
         await sendEmail(
@@ -249,7 +250,8 @@ export async function submitApproval(
           request.requester.id,
           "Request Rejected",
           `Your request for ${request.description} was rejected by ${approverName}`,
-          requestId
+          requestId,
+          `/requests/${requestId}`
         );
       }
     } else if (stage === ApprovalStage.EXEC) {
@@ -277,7 +279,8 @@ export async function submitApproval(
           fds.map((u) => u.id),
           "Executive Approved - Your Review Required",
           `${request.requester.name}'s request for ${request.description} was approved by ${approverName}`,
-          requestId
+          requestId,
+          `/approvals/${requestId}`
         );
       } else if (decision === ApprovalDecision.REJECTED) {
         await sendEmail(
@@ -296,14 +299,16 @@ export async function submitApproval(
           request.requester.id,
           "Request Rejected by Executive",
           `Your request for ${request.description} was rejected by ${approverName}`,
-          requestId
+          requestId,
+          `/requests/${requestId}`
         );
         if (request.requester.lineManagerId) {
           await createNotification(
             request.requester.lineManagerId,
             "Request Rejected by Executive",
             `${request.requester.name}'s request for ${request.description} was rejected`,
-            requestId
+            requestId,
+            `/requests/${requestId}`
           );
         }
       }
@@ -348,7 +353,8 @@ export async function submitApproval(
           assignedFinanceMemberId,
           isReimbursement ? "Reimbursement Request Assigned" : "Payment Request Assigned",
           `You have been assigned to process ${isReimbursement ? 'reimbursement' : 'payment'} for ${request.description} - ${amountStr}`,
-          requestId
+          requestId,
+          `/payments/${requestId}`
         );
       } else if (decision === ApprovalDecision.REJECTED) {
         const emailRecipients: string[] = [request.requester.email];
@@ -378,7 +384,8 @@ export async function submitApproval(
             uid,
             "Request Rejected by Finance Director",
             `${uid === request.requester.id ? "Your" : `${request.requester.name}'s`} request for ${request.description} was rejected by ${approverName}`,
-            requestId
+            requestId,
+            `/requests/${requestId}`
           );
         }
       }
@@ -402,7 +409,8 @@ export async function submitApproval(
         request.requester.id,
         "Changes Requested",
         `${approverName} has requested changes on your request for ${request.description}. Please review and resubmit.`,
-        requestId
+        requestId,
+        `/requests/${requestId}`
       );
     }
   } catch (emailError) {

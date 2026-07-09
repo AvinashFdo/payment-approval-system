@@ -1,5 +1,13 @@
 import { db } from "@/lib/db";
-import type { Prisma, Role, RequestStatus } from "@prisma/client";
+import type { Prisma, Role, RequestStatus, RequestType, Company } from "@prisma/client";
+
+const VALID_REQUEST_TYPES: RequestType[] = ["PAYMENT", "REIMBURSEMENT", "SUPPLIER_PAYMENT"];
+
+function typeFilter(type?: string): Prisma.PaymentRequestWhereInput {
+  return type && (VALID_REQUEST_TYPES as string[]).includes(type)
+    ? { requestType: type as RequestType }
+    : {};
+}
 
 // ── Shared include shape ───────────────────────────────────────────────────────
 
@@ -29,6 +37,10 @@ export const REQUEST_INCLUDE = {
   attachments: true,
   auditLogs: { orderBy: { createdAt: "asc" as const } },
   recurringCycles: { orderBy: { cycleNumber: "asc" as const } },
+  voucherSignatures: {
+    include: { signedBy: { select: { id: true, name: true } } },
+    orderBy: { signedAt: "asc" as const },
+  },
 } satisfies Prisma.PaymentRequestInclude;
 
 export type RequestWithDetails = Prisma.PaymentRequestGetPayload<{
@@ -119,6 +131,7 @@ export async function getRequestById(
     return null;
   if (
     role === "FINANCE_TEAM" &&
+    request.requestType !== "SUPPLIER_PAYMENT" && // finance staff may view supplier payment vouchers
     request.requesterId !== userId &&
     request.assignedFinanceMemberId !== userId
   )
@@ -163,14 +176,15 @@ async function paginatedQuery(
 
 export async function getMyRequests(
   userId: string,
-  opts: { search?: string; page?: number; pageSize?: number; status?: string } = {}
+  opts: { search?: string; page?: number; pageSize?: number; status?: string; type?: string } = {}
 ) {
-  const { search = "", page = 1, pageSize = 10, status } = opts;
+  const { search = "", page = 1, pageSize = 10, status, type } = opts;
   const conditions: Prisma.PaymentRequestWhereInput[] = [{ requesterId: userId }];
   if (search) conditions.push(buildSearchFilter(search));
   if (status && (VALID_STATUSES as string[]).includes(status)) {
     conditions.push({ status: status as RequestStatus });
   }
+  if (type) conditions.push(typeFilter(type));
   return paginatedQuery({ AND: conditions }, page, pageSize);
 }
 
@@ -178,16 +192,15 @@ export async function getMyRequests(
 
 export async function getTeamRequests(
   userId: string,
-  opts: { search?: string; page?: number; pageSize?: number } = {}
+  opts: { search?: string; page?: number; pageSize?: number; type?: string } = {}
 ) {
-  const { search = "", page = 1, pageSize = 10 } = opts;
-  const base: Prisma.PaymentRequestWhereInput = {
-    OR: [{ requesterId: userId }, { requester: { lineManagerId: userId } }],
-  };
-  const where: Prisma.PaymentRequestWhereInput = search
-    ? { AND: [base, buildSearchFilter(search)] }
-    : base;
-  return paginatedQuery(where, page, pageSize);
+  const { search = "", page = 1, pageSize = 10, type } = opts;
+  const conditions: Prisma.PaymentRequestWhereInput[] = [
+    { OR: [{ requesterId: userId }, { requester: { lineManagerId: userId } }] },
+  ];
+  if (search) conditions.push(buildSearchFilter(search));
+  if (type) conditions.push(typeFilter(type));
+  return paginatedQuery({ AND: conditions }, page, pageSize);
 }
 
 // ── All Requests (ADMIN + FD with company/status filters) ─────────────────────
@@ -203,8 +216,9 @@ export async function getAllRequestsAdmin(opts: {
   search?: string;
   page?: number;
   pageSize?: number;
+  type?: string;
 } = {}) {
-  const { company, status, search = "", page = 1, pageSize = 10 } = opts;
+  const { company, status, search = "", page = 1, pageSize = 10, type } = opts;
   const conditions: Prisma.PaymentRequestWhereInput[] = [];
   if (company && (VALID_COMPANIES as readonly string[]).includes(company)) {
     conditions.push({ company: company as typeof VALID_COMPANIES[number] });
@@ -213,23 +227,51 @@ export async function getAllRequestsAdmin(opts: {
     conditions.push({ status: status as RequestStatus });
   }
   if (search) conditions.push(buildSearchFilter(search));
+  if (type) conditions.push(typeFilter(type));
   const where: Prisma.PaymentRequestWhereInput = conditions.length > 0 ? { AND: conditions } : {};
   return paginatedQuery(where, page, pageSize);
 }
 
 // ── Pending approvals ─────────────────────────────────────────────────────────
 
-export async function getPendingApprovals(userId: string, role: Role) {
+export async function getPendingApprovals(userId: string, role: Role, company?: string | null, type?: string) {
   let where: Prisma.PaymentRequestWhereInput = {};
 
   if (role === "LINE_MANAGER") {
     where = { status: "LM_REVIEW", requester: { lineManagerId: userId } };
   } else if (role === "FINANCE_DIRECTOR") {
-    where = { status: "FD_REVIEW" };
+    // Standard FD approvals + SPV vouchers awaiting the FD signature (FD is global)
+    where = {
+      OR: [
+        { status: "FD_REVIEW" },
+        { status: "SPV_AWAITING_FD", requestType: "SUPPLIER_PAYMENT" },
+      ],
+    };
   } else if (role === "CEO" || role === "COO" || role === "CHAIRMAN") {
-    where = { status: "EXEC_REVIEW", assignedExecId: userId };
+    // Standard exec approvals + SPV vouchers awaiting this exec's signature
+    where = {
+      OR: [
+        { status: "EXEC_REVIEW", assignedExecId: userId },
+        { status: "SPV_AWAITING_APPROVAL", requestType: "SUPPLIER_PAYMENT", assignedExecId: userId },
+      ],
+    };
+  } else if (role === "FINANCE_TEAM") {
+    // SPV vouchers awaiting Finance verification for this member's entity.
+    // FD-submitted vouchers (requester has no company) are visible to both entities' FT.
+    const requesterFilter: Prisma.UserWhereInput = company
+      ? { OR: [{ company: company as Company }, { role: "FINANCE_DIRECTOR" }] }
+      : {};
+    where = {
+      status: "SPV_AWAITING_VERIFICATION",
+      requestType: "SUPPLIER_PAYMENT",
+      requester: requesterFilter,
+    };
   } else {
     return [];
+  }
+
+  if (type) {
+    where = { AND: [where, typeFilter(type)] };
   }
 
   return db.paymentRequest.findMany({
@@ -239,6 +281,7 @@ export async function getPendingApprovals(userId: string, role: Role) {
       requestNumber: true,
       description: true,
       vendor: true,
+      payeeName: true,
       amount: true,
       currency: true,
       status: true,

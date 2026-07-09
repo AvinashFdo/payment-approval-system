@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Paperclip, X } from "lucide-react";
-import { getMinNeededByDate } from "@/lib/format";
+import { getMinNeededByDateString, sanitizeAmountInput } from "@/lib/format";
 
 const CURRENCIES = [
   { value: "USD", label: "USD - US Dollar" },
@@ -66,8 +66,8 @@ function makeSchema(isReimbursement: boolean) {
       }
       if (!data.neededByDate?.trim()) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Required", path: ["neededByDate"] });
-      } else if (new Date(data.neededByDate) < getMinNeededByDate()) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Needed by date must be at least 3 business days from today", path: ["neededByDate"] });
+      } else if (data.neededByDate < getMinNeededByDateString()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Needed by date must be at least 3 calendar days from today", path: ["neededByDate"] });
       }
       if (!data.budgetSourceId?.trim()) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Please select a budget source", path: ["budgetSourceId"] });
@@ -106,35 +106,48 @@ interface Props {
   isReimbursement: boolean;
   budgetSources: BudgetSourceOption[];
   defaultValues: Partial<FormValues>;
-  currentAttachment?: { url: string; name: string };
+  currentAttachments?: { id: string; url: string; name: string }[];
   currentReceiptUrl?: string;
   assignedExecName?: string | null;
 }
 
-export function EditRequestForm({ requestId, isResubmit, isReimbursement, budgetSources, defaultValues, currentAttachment, currentReceiptUrl, assignedExecName }: Props) {
+export function EditRequestForm({ requestId, isResubmit, isReimbursement, budgetSources, defaultValues, currentAttachments, currentReceiptUrl, assignedExecName }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [serverError, setServerError] = useState<string | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [legacyReceiptRemoved, setLegacyReceiptRemoved] = useState(false);
+  const [removedAttachmentIds, setRemovedAttachmentIds] = useState<string[]>([]);
+  const [newFiles, setNewFiles] = useState<File[]>([]);
+  const attachFileRef = useRef<HTMLInputElement>(null);
 
   const schema = makeSchema(isReimbursement);
 
-  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<FormValues>({
+  const existingAttachments = (currentAttachments ?? []).filter(a => !removedAttachmentIds.includes(a.id));
+  const totalAttachCount = existingAttachments.length + newFiles.length;
+  // REIMBURSEMENT: count includes legacy receipt (if present and not removed) + attachment rows + new files
+  const hasLegacyReceiptDisplay = !!currentReceiptUrl && !legacyReceiptRemoved;
+  const totalReceiptCount = existingAttachments.length + (hasLegacyReceiptDisplay ? 1 : 0) + newFiles.length;
+
+  const { register, handleSubmit, watch, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues,
   });
 
+  const amountField = register("amount");
   const watchedBudgetSourceId = watch("budgetSourceId");
   const watchedBillingCycle = watch("billingCycle");
   const isRecurring = !isReimbursement && watchedBillingCycle && watchedBillingCycle !== "One-time";
 
-  const currentReceiptName = currentReceiptUrl
-    ? (currentReceiptUrl.split("/").pop()?.split("?")[0] ?? "existing receipt")
-    : undefined;
-
   function onSubmit(values: FormValues) {
     setServerError(null);
+    if (!isReimbursement && totalAttachCount === 0) {
+      setServerError("Please upload at least one quotation or invoice.");
+      return;
+    }
+    if (isReimbursement && totalReceiptCount === 0) {
+      setServerError("Please upload at least one expense receipt.");
+      return;
+    }
     const fd = new FormData();
     // Always include common fields
     fd.append("description", values.description);
@@ -143,6 +156,10 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
     if (isReimbursement) {
       // Reimbursement-only fields
       if (values.expenseDate) fd.append("expenseDate", values.expenseDate);
+      // Signal legacy receipt removal to server
+      if (legacyReceiptRemoved) fd.append("removeLegacyReceipt", "1");
+      removedAttachmentIds.forEach(id => fd.append("removedAttachmentId", id));
+      newFiles.forEach(f => fd.append("file", f));
     } else {
       // Payment-only fields
       if (values.vendor)                fd.append("vendor", values.vendor);
@@ -152,8 +169,9 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
       if (values.neededByDate)          fd.append("neededByDate", values.neededByDate);
       if (values.budgetSourceId)        fd.append("budgetSourceId", values.budgetSourceId);
       if (values.budgetJustification)   fd.append("budgetJustification", values.budgetJustification);
+      removedAttachmentIds.forEach(id => fd.append("removedAttachmentId", id));
+      newFiles.forEach(f => fd.append("file", f));
     }
-    if (selectedFile) fd.append("file", selectedFile);
     startTransition(async () => {
       const result = await updateRequest(requestId, fd);
       if (result.ok) {
@@ -179,14 +197,13 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
           <div className="grid grid-cols-2 gap-4">
             <Field label="Amount" error={errors.amount?.message}>
               <Input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 placeholder="0.00"
-                {...register("amount")}
-                onBlur={(e) => {
-                  const v = parseFloat(e.target.value);
-                  if (!isNaN(v)) setValue("amount", v.toFixed(2));
+                {...amountField}
+                onChange={(e) => {
+                  e.target.value = sanitizeAmountInput(e.target.value);
+                  void amountField.onChange(e);
                 }}
               />
             </Field>
@@ -243,7 +260,7 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
               <Field label="Needed By Date" error={errors.neededByDate?.message}>
                 <Input
                   type="date"
-                  min={getMinNeededByDate().toISOString().split("T")[0]}
+                  min={getMinNeededByDateString()}
                   className="max-w-[200px]"
                   {...register("neededByDate")}
                 />
@@ -284,46 +301,146 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
             </div>
           )}
 
-          {/* File replacement */}
-          <div className="space-y-1.5">
-            <Label>{isReimbursement ? "Replace Expense Receipt" : "Replace Quotation / Invoice"}</Label>
-            {!selectedFile && (isReimbursement ? currentReceiptName : currentAttachment?.name) && (
-              <div className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
-                <Paperclip className="h-4 w-4 shrink-0" />
-                <span className="truncate">{isReimbursement ? currentReceiptName : currentAttachment?.name}</span>
-              </div>
-            )}
-            {selectedFile ? (
-              <div className="flex items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-700">
-                <Paperclip className="h-4 w-4 shrink-0" />
-                <span className="truncate flex-1">{selectedFile.name}</span>
-                <button
+          {/* File section */}
+          {isReimbursement ? (
+            /* REIMBURSEMENT: multi-file receipts (with legacy receipt support) */
+            <div className="space-y-2">
+              <Label>Expense Receipts <span className="text-red-500">*</span></Label>
+              {/* Legacy receipt (stored in reimbursementReceipt, no Attachment row yet) */}
+              {hasLegacyReceiptDisplay && currentReceiptUrl && (
+                <div className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
+                  <Paperclip className="h-4 w-4 shrink-0 text-gray-400" />
+                  <span className="truncate flex-1">
+                    {currentReceiptUrl.split("/").pop()?.split("?")[0] ?? "existing receipt"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLegacyReceiptRemoved(true)}
+                    className="shrink-0 text-gray-400 hover:text-red-500"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+              {/* Existing Attachment rows */}
+              {existingAttachments.map((a) => (
+                <div key={a.id} className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
+                  <Paperclip className="h-4 w-4 shrink-0 text-gray-400" />
+                  <span className="truncate flex-1">{a.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRemovedAttachmentIds(ids => [...ids, a.id])}
+                    className="shrink-0 text-gray-400 hover:text-red-500"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+              {/* New files staged for upload */}
+              {newFiles.map((f, i) => (
+                <div key={i} className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
+                  <Paperclip className="h-4 w-4 shrink-0" />
+                  <span className="truncate flex-1">{f.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setNewFiles(files => files.filter((_, idx) => idx !== i))}
+                    className="shrink-0 text-amber-400 hover:text-red-500"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+              {totalReceiptCount < 10 && (
+                <Button
                   type="button"
-                  onClick={() => { setSelectedFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }}
-                  className="shrink-0 text-indigo-400 hover:text-indigo-600"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => attachFileRef.current?.click()}
+                  className="text-xs"
                 >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => fileInputRef.current?.click()}
-                className="text-xs"
-              >
-                {isReimbursement ? (currentReceiptName ? "Replace file" : "Upload receipt") : (currentAttachment?.name ? "Replace file" : "Upload file")}
-              </Button>
-            )}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp"
-              className="hidden"
-              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-            />
-          </div>
+                  + Add receipt
+                </Button>
+              )}
+              <input
+                ref={attachFileRef}
+                type="file"
+                multiple
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.zip,application/zip,application/x-zip-compressed"
+                className="hidden"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  if (files.length > 0) {
+                    const room = 10 - (existingAttachments.length + (hasLegacyReceiptDisplay ? 1 : 0) + newFiles.length);
+                    if (room > 0) setNewFiles(prev => [...prev, ...files.slice(0, room)]);
+                  }
+                  if (attachFileRef.current) attachFileRef.current.value = "";
+                }}
+              />
+              {totalReceiptCount >= 10 && (
+                <p className="text-xs text-red-500">Maximum 10 attachments reached</p>
+              )}
+            </div>
+          ) : (
+            /* PAYMENT: multi-file list */
+            <div className="space-y-2">
+              <Label>Quotations / Invoices <span className="text-red-500">*</span></Label>
+              {existingAttachments.map((a) => (
+                <div key={a.id} className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
+                  <Paperclip className="h-4 w-4 shrink-0 text-gray-400" />
+                  <span className="truncate flex-1">{a.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRemovedAttachmentIds(ids => [...ids, a.id])}
+                    className="shrink-0 text-gray-400 hover:text-red-500"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+              {newFiles.map((f, i) => (
+                <div key={i} className="flex items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-700">
+                  <Paperclip className="h-4 w-4 shrink-0" />
+                  <span className="truncate flex-1">{f.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setNewFiles(files => files.filter((_, idx) => idx !== i))}
+                    className="shrink-0 text-indigo-400 hover:text-red-500"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+              {totalAttachCount < 10 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => attachFileRef.current?.click()}
+                  className="text-xs"
+                >
+                  + Add file
+                </Button>
+              )}
+              <input
+                ref={attachFileRef}
+                type="file"
+                multiple
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.zip,application/zip,application/x-zip-compressed"
+                className="hidden"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  if (files.length > 0) {
+                    const room = 10 - (existingAttachments.length + newFiles.length);
+                    if (room > 0) setNewFiles(prev => [...prev, ...files.slice(0, room)]);
+                  }
+                  if (attachFileRef.current) attachFileRef.current.value = "";
+                }}
+              />
+              {totalAttachCount >= 10 && (
+                <p className="text-xs text-red-500">Maximum 10 attachments reached</p>
+              )}
+            </div>
+          )}
 
           {serverError && (
             <div className="rounded-lg bg-red-50 border border-red-100 p-3">
