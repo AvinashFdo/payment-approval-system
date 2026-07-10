@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveUser } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
@@ -70,10 +69,7 @@ export default async function EditRequestPage({ params }: Props) {
       <AppShell user={user}>
         <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="mb-6">
-            <Link href={`/requests/${id}`} className="text-sm text-indigo-600 hover:text-indigo-800">
-              ← Back to Voucher {request.requestNumber || `#${shortId(id)}`}
-            </Link>
-            <h1 className="mt-3 text-2xl font-bold text-gray-900">Edit &amp; Resubmit Voucher</h1>
+            <h1 className="text-2xl font-bold text-gray-900">Edit &amp; Resubmit Voucher</h1>
             <p className="text-sm text-gray-500 mt-0.5">
               Editing <span className="font-medium">{request.requestNumber || `#${shortId(id)}`}</span>.
               Resubmitting restarts the voucher from Finance verification.
@@ -157,10 +153,7 @@ export default async function EditRequestPage({ params }: Props) {
     <AppShell user={user}>
       <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-6">
-          <Link href={`/requests/${id}`} className="text-sm text-indigo-600 hover:text-indigo-800">
-            ← Back to Request {request.requestNumber || `#${shortId(id)}`}
-          </Link>
-          <h1 className="mt-3 text-2xl font-bold text-gray-900">
+          <h1 className="text-2xl font-bold text-gray-900">
             {isChangesRequested
               ? `Edit & Resubmit ${isReimbursement ? "Reimbursement" : "Request"}`
               : `Edit ${isReimbursement ? "Reimbursement" : "Request"}`}

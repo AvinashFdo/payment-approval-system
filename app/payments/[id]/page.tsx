@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
@@ -34,12 +33,9 @@ export default async function PaymentDetailPage({ params }: Props) {
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
-        {/* Breadcrumb */}
+        {/* Header */}
         <div>
-          <Link href="/payments" className="text-sm text-indigo-600 hover:text-indigo-800">
-            ← Payment Queue
-          </Link>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold text-gray-900">
               {isReimbursement
                 ? `Process Reimbursement ${request.requestNumber || `#${shortId(request.id)}`}`
@@ -92,7 +88,7 @@ export default async function PaymentDetailPage({ params }: Props) {
               ))}
             </dl>
             {request.businessJustification && (
-              <div className="mt-5 pt-5 border-t border-gray-100">
+              <div className="mt-5 pt-5 border-t border-gray-200">
                 <dt className="text-xs font-medium uppercase tracking-wide text-gray-400 mb-2">
                   Business Justification
                 </dt>

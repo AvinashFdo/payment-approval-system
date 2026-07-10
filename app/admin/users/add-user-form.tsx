@@ -53,7 +53,7 @@ export function AddUserForm() {
 
       <form ref={formRef} onSubmit={handleSubmit}>
         {/* Field row */}
-        <div className="flex flex-col sm:flex-row gap-4 items-end">
+        <div className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-end">
 
           {/* Full Name */}
           <div className="flex-1 min-w-0">
@@ -81,7 +81,7 @@ export function AddUserForm() {
               <select
                 name="domain"
                 disabled={isPending}
-                className="min-w-[220px] shrink-0 rounded-l-none rounded-r-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 disabled:opacity-50 disabled:bg-gray-50"
+                className="w-[110px] shrink-0 truncate rounded-l-none rounded-r-md border border-gray-300 bg-white px-2 py-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 disabled:opacity-50 disabled:bg-gray-50 sm:w-auto sm:min-w-[220px] sm:px-3 sm:text-sm"
               >
                 {DOMAINS.map((d) => (
                   <option key={d} value={d}>{d}</option>

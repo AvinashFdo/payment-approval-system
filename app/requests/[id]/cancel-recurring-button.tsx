@@ -108,7 +108,7 @@ export function CancelRecurringButton({
             </div>
 
             {/* Footer */}
-            <div className="flex justify-end gap-3 border-t border-gray-100 px-6 py-4">
+            <div className="flex justify-end gap-3 border-t border-gray-200 px-6 py-4">
               <button
                 onClick={() => setShowModal(false)}
                 disabled={isPending}

@@ -115,7 +115,7 @@ export const SIGNATURE_BLOCKS: { role: VoucherSignatureRole; label: string; sub:
 export function SignatureValueMark({ signatureType, signatureValue }: { signatureType: SignatureType; signatureValue: string }) {
   if (signatureType === "UPLOADED") {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={signatureValue} alt="Signature" className="max-h-12 object-contain" />;
+    return <img src={signatureValue} alt="Signature" className="max-h-16 max-w-full object-contain" />;
   }
   return (
     <span style={{ fontFamily: CURSIVE_FONT }} className="text-2xl text-gray-800 leading-none">
@@ -132,7 +132,7 @@ export function SignatureBlockShell({
     <div
       className={cn(
         "rounded-lg border p-4 flex flex-col",
-        filled ? "border-gray-200 bg-white" : "border-dashed border-gray-200 bg-gray-50"
+        filled ? "border-gray-300 bg-white shadow-sm" : "border-dashed border-gray-200 bg-gray-50"
       )}
     >
       <div className="mb-3">
@@ -159,10 +159,10 @@ export function PendingSignatureBody({ label }: { label: string }) {
 export function SignedSignatureBody({ sig }: { sig: VoucherSig }) {
   return (
     <div className="flex flex-1 flex-col justify-end">
-      <div className="flex min-h-[3.5rem] items-end">
+      <div className="flex min-h-[4.5rem] items-end">
         <SignatureValueMark signatureType={sig.signatureType} signatureValue={sig.signatureValue} />
       </div>
-      <div className="mt-2 border-t border-gray-100 pt-2">
+      <div className="mt-2 border-t border-gray-200 pt-2">
         <p className="text-xs font-medium text-gray-700 truncate">{sig.signedBy?.name ?? "-"}</p>
         <p className="text-xs text-gray-400">{formatDate(sig.signedAt)}</p>
       </div>

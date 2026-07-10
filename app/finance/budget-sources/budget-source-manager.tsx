@@ -88,7 +88,7 @@ export function BudgetSourceManager({ initialSources }: Props) {
         </CardHeader>
 
         {showForm && (
-          <CardContent className="border-t border-gray-100 pt-4">
+          <CardContent className="border-t border-gray-200 pt-4">
             <form onSubmit={handleCreate} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="bs-name">Name <span className="text-red-500">*</span></Label>
@@ -137,7 +137,7 @@ export function BudgetSourceManager({ initialSources }: Props) {
         )}
 
         {success && !showForm && (
-          <CardContent className="border-t border-gray-100 pt-3 pb-3">
+          <CardContent className="border-t border-gray-200 pt-3 pb-3">
             <p className="text-sm text-green-700">{success}</p>
           </CardContent>
         )}

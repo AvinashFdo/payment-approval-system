@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireActiveUser } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
@@ -79,12 +78,9 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
   return (
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {/* Breadcrumb */}
+        {/* Header */}
         <div>
-          <Link href="/finance/cards" className="text-sm text-indigo-600 hover:text-indigo-800">
-            ← Credit Cards
-          </Link>
-          <h1 className="mt-3 text-2xl font-bold text-gray-900">
+          <h1 className="text-2xl font-bold text-gray-900">
             Card **** {card.last4} - {card.cardHolder}
           </h1>
         </div>

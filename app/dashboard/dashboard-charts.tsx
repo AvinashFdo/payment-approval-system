@@ -74,7 +74,7 @@ export function DashboardCharts({ statusData, volumeData, total, granularity, vo
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* ── Donut: status breakdown ─────────────────────────────────────── */}
-      <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+      <div className="bg-white rounded-xl border border-gray-300 p-6 shadow-sm">
         <h2 className="text-sm font-semibold text-gray-700 mb-1">Request Status Breakdown</h2>
         <p className="text-xs text-gray-400 mb-4">All requests by current status</p>
 
@@ -127,7 +127,7 @@ export function DashboardCharts({ statusData, volumeData, total, granularity, vo
       </div>
 
       {/* ── Line: volume chart ──────────────────────────────────────────── */}
-      <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+      <div className="bg-white rounded-xl border border-gray-300 p-6 shadow-sm">
         {/* Title row with currency pill toggle */}
         <div className="flex items-start justify-between gap-3 mb-1">
           <h2 className="text-sm font-semibold text-gray-700">

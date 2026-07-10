@@ -1,6 +1,7 @@
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import { uploadToS3 } from "./s3-upload";
+import { cropSignatureWhitespace } from "./image-crop";
 
 export interface UploadResult {
   url: string;
@@ -71,7 +72,22 @@ export async function uploadAttachment(file: File, requestId: string): Promise<U
 // Signature images live under signatures/{userId}/... (no request id yet at signing time)
 export async function uploadSignature(file: File, userId: string): Promise<UploadResult> {
   const key = buildKey("signatures", userId, file.name);
-  return isS3Configured() ? saveToS3(file, key) : saveLocally(file, key);
+  const croppedFile = await cropSignatureFile(file);
+  return isS3Configured() ? saveToS3(croppedFile, key) : saveLocally(croppedFile, key);
+}
+
+// Trims excess whitespace/transparent margin around the signature mark so it isn't
+// tiny inside its display box. Falls back to the original file on any failure - never
+// blocks the upload on a cropping error.
+async function cropSignatureFile(file: File): Promise<File> {
+  try {
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const cropped = await cropSignatureWhitespace(buffer);
+    if (!cropped) return file;
+    return new File([new Uint8Array(cropped)], file.name, { type: file.type });
+  } catch {
+    return file;
+  }
 }
 
 // Server-generated PDF (e.g. the final signed voucher) - stored under vouchers/{requestId}/...

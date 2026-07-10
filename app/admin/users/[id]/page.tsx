@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
@@ -29,12 +28,9 @@ export default async function AdminUserEditPage({ params }: Props) {
     <AppShell user={adminUser}>
       <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
 
-        {/* Breadcrumb */}
+        {/* Header */}
         <div className="mb-6">
-          <Link href="/admin/users" className="text-sm text-indigo-600 hover:text-indigo-800">
-            ← User Management
-          </Link>
-          <h1 className="mt-3 text-2xl font-bold text-gray-900">Edit User</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Edit User</h1>
           <p className="text-sm text-gray-500 mt-0.5">
             Update role, department, line manager, and account status.
           </p>

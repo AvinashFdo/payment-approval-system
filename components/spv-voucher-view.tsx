@@ -85,7 +85,7 @@ function fmtDate(iso: string | null): string {
 
 function Group({ title, first, children }: { title: string; first?: boolean; children: React.ReactNode }) {
   return (
-    <div className={first ? "" : "mt-6 border-t border-gray-100 pt-6"}>
+    <div className={first ? "" : "mt-6 border-t border-gray-200 pt-6"}>
       <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-gray-700">{title}</h3>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">{children}</dl>
     </div>
@@ -222,7 +222,7 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
 
           {/* Finance Use Only - editable in place for FT at verification, else read-only */}
           {(editingFinanceUse || hasFinanceUseOnly) && (
-            <div className="mt-6 border-t border-gray-100 pt-6">
+            <div className="mt-6 border-t border-gray-200 pt-6">
               <div className="mb-4 flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-700">Finance Use Only</h3>
                 {editingFinanceUse && (
@@ -277,10 +277,10 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
                   <SignatureBlockShell key={role} label={label} sub={sub} filled>
                     {signature ? (
                       <div className="flex flex-1 flex-col justify-end">
-                        <div className="flex min-h-[3.5rem] items-end">
+                        <div className="flex min-h-[4.5rem] items-end">
                           <SignatureValueMark signatureType={signature.signatureType} signatureValue={signature.signatureValue} />
                         </div>
-                        <div className="mt-2 border-t border-gray-100 pt-2">
+                        <div className="mt-2 border-t border-gray-200 pt-2">
                           <p className="text-xs font-medium text-gray-700 truncate">{userName}</p>
                           <p className="text-xs text-gray-400">{signature.signedDate}</p>
                           <button
@@ -327,7 +327,7 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
 
           {/* Submit action for the acting role */}
           {signStage && (
-            <div className="border-t border-gray-100 pt-4">
+            <div className="border-t border-gray-200 pt-4">
               {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
               <Button
                 type="button"

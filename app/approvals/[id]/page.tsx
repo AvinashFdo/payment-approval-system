@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
@@ -106,12 +105,8 @@ export default async function ApprovalDetailPage({ params }: Props) {
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
 
-        {/* Breadcrumb + header */}
-        <div className="mb-6">
-          <Link href="/approvals" className="text-sm text-indigo-600 hover:text-indigo-800">
-            ← Back to Approvals
-          </Link>
-          <div className="mt-3 flex items-center justify-between flex-wrap gap-3">
+        {/* Header */}
+        <div className="mb-6 flex items-center justify-between flex-wrap gap-3">
             <div>
               <div className="flex items-center gap-3">
                 <h1 className="text-2xl font-bold text-gray-900">
@@ -125,7 +120,6 @@ export default async function ApprovalDetailPage({ params }: Props) {
                 · {humanCompany(request.requester.company)} · {formatDate(request.createdAt)}
               </p>
             </div>
-          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -164,13 +158,13 @@ export default async function ApprovalDetailPage({ params }: Props) {
 
                 {/* Expense Date (reimbursements only) */}
                 {request.requestType === "REIMBURSEMENT" && request.expenseDate && (
-                  <div className="mt-4 pt-4 border-t border-gray-100">
+                  <div className="mt-4 pt-4 border-t border-gray-200">
                     <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Expense Date</dt>
                     <dd className="text-gray-900 font-medium text-sm">{formatDate(request.expenseDate)}</dd>
                   </div>
                 )}
 
-                <div className="mt-5 pt-5 border-t border-gray-100">
+                <div className="mt-5 pt-5 border-t border-gray-200">
                   <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">
                     Business Justification
                   </dt>
@@ -181,7 +175,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
 
                 {/* Budget Source - hidden for reimbursements */}
                 {request.requestType !== "REIMBURSEMENT" && (request.budgetSource || request.budgetJustification) && (
-                  <div className="mt-5 pt-5 border-t border-gray-100 space-y-2">
+                  <div className="mt-5 pt-5 border-t border-gray-200 space-y-2">
                     <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide">
                       Budget Source
                     </dt>

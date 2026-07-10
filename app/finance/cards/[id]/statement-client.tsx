@@ -464,7 +464,7 @@ export function CardStatement({
       </div>
 
       {/* Statement table */}
-      <div className="rounded-xl border border-gray-200 overflow-hidden">
+      <div className="rounded-xl border border-gray-300 shadow-sm overflow-hidden">
         <table className="w-full text-sm" id="statement-table">
           <thead>
             <tr className="bg-gray-50 border-b border-gray-200">

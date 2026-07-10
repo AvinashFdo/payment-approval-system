@@ -25,6 +25,25 @@ function isS3Configured(): boolean {
   return !!(process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY && process.env.S3_BUCKET_NAME);
 }
 
+// Cursive font for TYPED signatures, matching the UI's signature style (the UI itself falls
+// back to a system font stack - 'Segoe Script'/'Brush Script MT'/'Snell Roundhand' - which
+// can't be embedded/redistributed; Dancing Script is a freely-licensed (SIL OFL) Google Font
+// used as the closest embeddable equivalent). Cached across calls within the same process.
+const CURSIVE_FONT_NAME = "DancingScript";
+const CURSIVE_FONT_FILE = "DancingScript-Regular.ttf";
+let cursiveFontBase64Cache: string | null = null;
+
+async function loadCursiveFontBase64(): Promise<string | null> {
+  if (cursiveFontBase64Cache !== null) return cursiveFontBase64Cache || null;
+  try {
+    const buffer = await readFile(join(process.cwd(), "fonts", CURSIVE_FONT_FILE));
+    cursiveFontBase64Cache = buffer.toString("base64");
+  } catch {
+    cursiveFontBase64Cache = ""; // failed to load - callers fall back to the built-in italic serif
+  }
+  return cursiveFontBase64Cache || null;
+}
+
 // Reads the bytes behind a stored /api/uploads/<key> url (S3 or local filesystem)
 async function readUploadBytes(url: string): Promise<{ dataUrl: string; format: "PNG" | "JPEG" } | null> {
   try {
@@ -106,6 +125,13 @@ export async function generateVoucherPdf(requestId: string): Promise<Buffer> {
 
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
+
+  const cursiveFontBase64 = await loadCursiveFontBase64();
+  const hasCursiveFont = !!cursiveFontBase64;
+  if (hasCursiveFont) {
+    doc.addFileToVFS(CURSIVE_FONT_FILE, cursiveFontBase64!);
+    doc.addFont(CURSIVE_FONT_FILE, CURSIVE_FONT_NAME, "normal");
+  }
 
   // Entity name (fall back to department mapping when the requester has no company)
   const entityName =
@@ -280,7 +306,7 @@ export async function generateVoucherPdf(requestId: string): Promise<Buffer> {
         try {
           const props = doc.getImageProperties(img.dataUrl);
           const maxW = innerW;
-          const maxH = 11;
+          const maxH = 15;
           const ratio = Math.min(maxW / props.width, maxH / props.height);
           const w = props.width * ratio;
           const h = props.height * ratio;
@@ -289,10 +315,14 @@ export async function generateVoucherPdf(requestId: string): Promise<Buffer> {
           // fall through to name only
         }
       } else {
-        // Typed signature - italic serif face, shrunk to fit the column width
-        doc.setFont("times", "italic");
+        // Typed signature - cursive font matching the UI's signature style, shrunk to fit
+        if (hasCursiveFont) {
+          doc.setFont(CURSIVE_FONT_NAME, "normal");
+        } else {
+          doc.setFont("times", "italic"); // fallback if the font file failed to load
+        }
         doc.setTextColor(...GRAY_DARK);
-        const sigSize = fitFontSize(doc, sig.signatureValue, innerW, 13, 8);
+        const sigSize = fitFontSize(doc, sig.signatureValue, innerW, 16, 9);
         doc.setFontSize(sigSize);
         doc.text(sig.signatureValue, x + pad, by + 21);
       }

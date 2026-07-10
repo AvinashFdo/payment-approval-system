@@ -474,7 +474,7 @@ export function CardManager({ cards, currentMonth, currentYear, userRole }: Prop
           {cards.map((card) => (
             <div
               key={card.id}
-              className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-4 min-w-0"
+              className="bg-white rounded-2xl border border-gray-300 shadow-sm p-6 space-y-4 min-w-0"
             >
               {/* Virtual card - links to statement */}
               <Link href={`/finance/cards/${card.id}`} className="block hover:opacity-90 transition-opacity">
@@ -494,7 +494,7 @@ export function CardManager({ cards, currentMonth, currentYear, userRole }: Prop
               </Link>
 
               {/* Actions */}
-              <div className="flex flex-col gap-2 pt-1 border-t border-gray-100">
+              <div className="flex flex-col gap-2 pt-1 border-t border-gray-200">
                 {/* Balance management row — finance roles only */}
                 {canMutate && (
                   <div className="flex items-center gap-2 flex-wrap">

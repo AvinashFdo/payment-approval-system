@@ -45,14 +45,17 @@ export async function getS3ObjectBytes(key: string): Promise<Buffer> {
   return Buffer.from(bytes);
 }
 
-// Builds a Content-Disposition header value that makes the browser download the file
-// under its original name instead of the timestamp-prefixed storage key. Strips quotes/
-// CR/LF from the ASCII fallback (header-injection safety) and adds the RFC 5987 UTF-8
-// form so non-ASCII original filenames still round-trip correctly.
+// Builds a Content-Disposition header value that lets the browser open the file inline
+// (PDFs/images render in a new tab via the browser's built-in viewer, which still offers
+// its own save/download option) under its original name instead of the timestamp-prefixed
+// storage key. Strips quotes/CR/LF from the ASCII fallback (header-injection safety) and
+// adds the RFC 5987 UTF-8 form so non-ASCII original filenames still round-trip correctly.
+// Types with no in-browser viewer (e.g. ZIP) still prompt to save regardless - that's
+// standard browser behaviour, not something this header can override.
 export function buildContentDisposition(originalFileName: string): string {
   const asciiFallback = originalFileName.replace(/["\r\n]/g, "");
   const encoded = encodeURIComponent(originalFileName);
-  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+  return `inline; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
 export async function getS3SignedUrl(key: string, downloadFileName?: string): Promise<string> {

@@ -217,12 +217,8 @@ export default async function RequestDetailPage({ params }: Props) {
           );
         })()}
 
-        {/* Breadcrumb + header */}
-        <div className="mb-6">
-          <Link href="/requests" className="text-sm text-indigo-600 hover:text-indigo-800">
-            ← All Requests
-          </Link>
-          <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        {/* Header */}
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <div className="flex items-center gap-3 flex-wrap">
                 <h1 className="text-2xl font-bold text-gray-900">
@@ -266,7 +262,6 @@ export default async function RequestDetailPage({ params }: Props) {
                 </>
               )}
             </div>
-          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -350,7 +345,7 @@ export default async function RequestDetailPage({ params }: Props) {
                   )}
                 </dl>
                 {!isReimbursement && (
-                  <div className="mt-5 pt-5 border-t border-gray-100">
+                  <div className="mt-5 pt-5 border-t border-gray-200">
                     <dt className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">
                       Business Justification
                     </dt>
@@ -533,7 +528,7 @@ export default async function RequestDetailPage({ params }: Props) {
 
                   {/* Cancel future cycles (FD only, COMPLETED recurring, has future entries) */}
                   {showCancelButton && futureBalanceEntries.length > 0 && (
-                    <div className="mt-4 pt-4 border-t border-gray-100">
+                    <div className="mt-4 pt-4 border-t border-gray-200">
                       <p className="text-xs text-gray-500 mb-2">
                         {futureBalanceEntries.length} future auto-scheduled cycle{futureBalanceEntries.length !== 1 ? "s" : ""} remaining on the card statement.
                       </p>

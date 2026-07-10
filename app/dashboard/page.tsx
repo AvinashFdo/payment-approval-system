@@ -92,7 +92,7 @@ interface KpiCardProps {
 
 function KpiCard({ label, value, valueNode, sub, accent }: KpiCardProps) {
   return (
-    <div className={`bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 ${accent}`}>
+    <div className={`bg-white rounded-xl border border-gray-300 p-5 shadow-sm border-t-4 ${accent}`}>
       <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
       {valueNode
         ? <div className="mt-2">{valueNode}</div>
@@ -254,8 +254,8 @@ export default async function DashboardPage({ searchParams }: Props) {
         />
 
         {/* Requests table */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4 border-b border-gray-100">
+        <div className="bg-white rounded-xl border border-gray-300 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4 border-b border-gray-200">
             <div>
               <h2 className="text-sm font-semibold text-gray-700">Payment Requests</h2>
               <p className="text-xs text-gray-400 mt-0.5">

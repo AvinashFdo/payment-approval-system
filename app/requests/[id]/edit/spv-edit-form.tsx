@@ -371,10 +371,10 @@ export function SpvEditForm({
                   <SignatureBlockShell key={role} label={label} sub={sub} filled>
                     {signature ? (
                       <div className="flex flex-1 flex-col justify-end">
-                        <div className="flex min-h-[3.5rem] items-end">
+                        <div className="flex min-h-[4.5rem] items-end">
                           <SignatureValueMark signatureType={signature.signatureType} signatureValue={signature.signatureValue} />
                         </div>
-                        <div className="mt-2 border-t border-gray-100 pt-2">
+                        <div className="mt-2 border-t border-gray-200 pt-2">
                           <p className="text-xs font-medium text-gray-700 truncate">{userName}</p>
                           <p className="text-xs text-gray-400">{signature.signedDate}</p>
                           <button type="button" onClick={() => setShowSignature(true)} className="mt-1 text-xs font-medium text-indigo-600 hover:text-indigo-800">Change</button>
