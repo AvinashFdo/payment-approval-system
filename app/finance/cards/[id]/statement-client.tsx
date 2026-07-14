@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { adjustPaymentEntry } from "@/app/actions/cards";
-import { kpiFontClass } from "@/lib/format";
+import { kpiFontClass, humanCardBalanceEntryType } from "@/lib/format";
 
 interface BalanceEntry {
   id: string;
@@ -94,7 +94,7 @@ function buildRows(entries: BalanceEntry[]): StatementRow[] {
       rows.push({ label: "Limit Increase", date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: e.note, type: "LIMIT_INCREASE" });
     } else if (e.type === "BANK_REPAYMENT") {
       running += e.amount;
-      rows.push({ label: "Bank Repayment", date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: e.note, type: "BANK_REPAYMENT" });
+      rows.push({ label: humanCardBalanceEntryType("BANK_REPAYMENT"), date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: e.note, type: "BANK_REPAYMENT" });
     } else if (e.type === "PAYMENT") {
       // Use adjusted (true) amount if available, otherwise use the converted amount
       const effectiveAmount = e.adjustedAmount ?? e.amount;
@@ -421,7 +421,7 @@ export function CardStatement({
           {[
             { label: "Total Limit", value: `${card.currency} ${fmt(totalLimit)}`, color: "text-indigo-700 bg-indigo-50" },
             { label: "Total Spent", value: `${card.currency} ${fmt(totalSpent)}`, color: "text-red-700 bg-red-50" },
-            { label: "Bank Repayments", value: `${card.currency} ${fmt(bankRepayments)}`, color: "text-teal-700 bg-teal-50" },
+            { label: "Top Ups", value: `${card.currency} ${fmt(bankRepayments)}`, color: "text-teal-700 bg-teal-50" },
             {
               label: "Remaining Balance",
               value: `${card.currency} ${fmt(remainingBalance)}`,

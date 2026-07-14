@@ -76,6 +76,9 @@ model User {
   lastTypedSignature    String?
   lastUploadedSignature String? // S3 key
 
+  // SPV notifications: FINANCE_TEAM member designated to receive "new voucher" notifications for their company
+  isSpvSeniorContact Boolean @default(false)
+
   requestsMade         PaymentRequest[] @relation("Requester")
   approvalsGiven       Approval[]
   paymentsAssigned     PaymentRequest[] @relation("AssignedFinanceMember")

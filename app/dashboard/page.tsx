@@ -151,16 +151,6 @@ export default async function DashboardPage({ searchParams }: Props) {
     dateFromParam || dateToParam
   );
 
-  // Build current search params object for the status/type filter URL builders
-  const currentSearchParams: Record<string, string> = {};
-  if (periodParam && periodParam !== "this_month") currentSearchParams.period = periodParam;
-  if (dateFromParam) currentSearchParams.dateFrom = dateFromParam;
-  if (dateToParam)   currentSearchParams.dateTo   = dateToParam;
-  if (companyParam)  currentSearchParams.company  = companyParam;
-  if (departmentParam) currentSearchParams.department = departmentParam;
-  if (statusParam)   currentSearchParams.status   = statusParam;
-  if (typeParam)      currentSearchParams.type     = typeParam;
-
   return (
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -263,8 +253,8 @@ export default async function DashboardPage({ searchParams }: Props) {
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
-              <StatusFilter currentParams={currentSearchParams} statusParam={statusParam} />
-              <TypeFilter currentParams={currentSearchParams} typeParam={typeParam} />
+              <StatusFilter statusParam={statusParam} />
+              <TypeFilter typeParam={typeParam} />
             </div>
           </div>
 

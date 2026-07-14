@@ -38,7 +38,9 @@ export function CreditCardDisplay({
   const colors = parseColorScheme(colorScheme);
   const showExpiry = expiryMonth != null && expiryYear != null;
   const mm = showExpiry ? String(expiryMonth).padStart(2, "0") : "";
-  const yy = showExpiry ? String(expiryYear).padStart(2, "0") : "";
+  // expiryYear is always stored as 2 digits (MM/YY, matching real card industry
+  // convention). The modulo is a defensive no-op kept as a safety net.
+  const yy = showExpiry ? String(expiryYear! % 100).padStart(2, "0") : "";
 
   const cardW = compact ? 280 : 380;
   const cardH = compact ? 176 : 240;

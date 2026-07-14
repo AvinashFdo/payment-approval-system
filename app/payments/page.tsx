@@ -1,14 +1,12 @@
-import Link from "next/link";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
-import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/pagination";
 import { RequestTypeBadge } from "@/components/request-type-badge";
 import { TableActionButton } from "@/components/table-action-button";
 import { getAssignedPayments, getCompletedPayments, getPaymentTypeCounts } from "@/lib/data/payments";
 import { formatCurrency, formatDate, shortId, humanCompany, getCycleDueDate, kpiFontClass } from "@/lib/format";
 import { PaymentsExportPdfButton } from "./export-pdf-button";
-import { REQUEST_TYPE_OPTIONS } from "@/lib/constants/request-types";
+import { PaymentsFilters } from "./payments-filters";
 
 const PAGE_SIZE = 5;
 
@@ -62,7 +60,7 @@ export default async function PaymentsPage({ searchParams }: Props) {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
 
         {/* ── KPI cards ─────────────────────────────────────────────────── */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-blue-500">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Pending Payments</p>
             <p className={`mt-2 ${kpiFontClass(String(typeCounts.pending))} text-gray-900`}>{typeCounts.pending}</p>
@@ -83,6 +81,11 @@ export default async function PaymentsPage({ searchParams }: Props) {
             <p className={`mt-2 ${kpiFontClass(String(typeCounts.reimbursement))} text-gray-900`}>{typeCounts.reimbursement}</p>
             <p className="mt-0.5 text-xs text-gray-400 truncate">Total for your company</p>
           </div>
+          <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-teal-500">
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Supplier Payments</p>
+            <p className={`mt-2 ${kpiFontClass(String(typeCounts.supplierPayment))} text-gray-900`}>{typeCounts.supplierPayment}</p>
+            <p className="mt-0.5 text-xs text-gray-400 truncate">Total for your company</p>
+          </div>
         </div>
 
         {/* ── Assigned Payments ─────────────────────────────────────────── */}
@@ -98,29 +101,7 @@ export default async function PaymentsPage({ searchParams }: Props) {
           </div>
 
           {/* Search / filter */}
-          <form method="GET" className="mb-4">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                name="search"
-                defaultValue={search}
-                placeholder="Search by description, requester or ID..."
-                className="flex h-10 w-full sm:max-w-xs rounded-md border border-input bg-white px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              <select
-                name="type"
-                defaultValue={type}
-                className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {REQUEST_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-              <Button type="submit" variant="outline">Search</Button>
-              {(search || type) && (
-                <Link href="/payments">
-                  <Button type="button" variant="ghost">Clear</Button>
-                </Link>
-              )}
-            </div>
-          </form>
+          <PaymentsFilters search={search} type={type} />
 
           {payments.length === 0 ? (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-12 text-center text-gray-400 text-sm">

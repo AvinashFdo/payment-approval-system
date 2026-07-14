@@ -34,6 +34,7 @@ interface Props {
   department: string | null;
   lineManagerId: string | null;
   status: UserStatus;
+  isSpvSeniorContact: boolean;
   lineManagers: LineManager[];
 }
 
@@ -57,12 +58,13 @@ const STATUS_STYLE: Record<UserStatus, string> = {
 export function EditUserForm({
   userId, name, email, role: initialRole, company: initialCompany,
   department: initialDepartment, lineManagerId: initialLineManagerId,
-  status: initialStatus, lineManagers,
+  status: initialStatus, isSpvSeniorContact: initialIsSpvSeniorContact, lineManagers,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<Role>(initialRole);
 
   const isGlobalRole = GLOBAL_ROLES.includes(selectedRole);
@@ -71,11 +73,13 @@ export function EditUserForm({
     e.preventDefault();
     setError(null);
     setSuccess(false);
+    setWarning(null);
     const fd = new FormData(e.currentTarget);
     startTransition(async () => {
       const result = await updateUser(userId, fd);
       if (result.ok) {
         setSuccess(true);
+        if (result.warning) setWarning(result.warning);
         router.refresh();
       } else {
         setError(result.error);
@@ -156,6 +160,18 @@ export function EditUserForm({
         </Select>
       </Field>
 
+      {selectedRole === "FINANCE_TEAM" && (
+        <Field label="Receives new Supplier Payment Voucher notifications">
+          <Select name="isSpvSeniorContact" defaultValue={initialIsSpvSeniorContact ? "true" : "false"}>
+            <option value="false">No</option>
+            <option value="true">Yes</option>
+          </Select>
+          <p className="text-xs text-gray-500">
+            Off by default. Turn this on for one Finance Team member per company to receive new SPV submission notifications.
+          </p>
+        </Field>
+      )}
+
       {/* Current status callout */}
       <div className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${STATUS_STYLE[initialStatus]}`}>
         <span className="font-medium">Current status:</span>
@@ -173,6 +189,11 @@ export function EditUserForm({
       {success && (
         <div className="rounded-lg bg-green-50 border border-green-100 px-3 py-2">
           <p className="text-sm text-green-700">User updated successfully.</p>
+        </div>
+      )}
+      {warning && (
+        <div className="rounded-lg bg-amber-50 border border-amber-100 px-3 py-2">
+          <p className="text-sm text-amber-700">{warning}</p>
         </div>
       )}
 

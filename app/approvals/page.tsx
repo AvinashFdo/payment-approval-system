@@ -1,13 +1,11 @@
-import Link from "next/link";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
-import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { RequestTypeBadge } from "@/components/request-type-badge";
 import { TableActionButton } from "@/components/table-action-button";
 import { getPendingApprovals } from "@/lib/data/requests";
 import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
-import { REQUEST_TYPE_OPTIONS } from "@/lib/constants/request-types";
+import { ApprovalsFilters } from "./approvals-filters";
 
 const SPV_STATUSES = ["SPV_AWAITING_VERIFICATION", "SPV_AWAITING_APPROVAL", "SPV_AWAITING_FD"];
 
@@ -48,23 +46,7 @@ export default async function ApprovalsPage({ searchParams }: Props) {
               {requests.length} request{requests.length !== 1 ? "s" : ""} awaiting your review
             </p>
           </div>
-          <form method="GET">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <select
-                name="type"
-                defaultValue={type}
-                className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {REQUEST_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-              <Button type="submit" variant="outline">Filter</Button>
-              {type && (
-                <Link href="/approvals">
-                  <Button type="button" variant="ghost">Clear</Button>
-                </Link>
-              )}
-            </div>
-          </form>
+          <ApprovalsFilters type={type} />
         </div>
 
         {requests.length === 0 ? (

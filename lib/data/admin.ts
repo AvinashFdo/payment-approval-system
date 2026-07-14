@@ -69,6 +69,7 @@ export async function getUserForEdit(id: string) {
       department: true,
       lineManagerId: true,
       status: true,
+      isSpvSeniorContact: true,
     },
   });
 }

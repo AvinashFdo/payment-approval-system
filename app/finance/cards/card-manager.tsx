@@ -220,9 +220,9 @@ function BankRepaymentModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-sm p-6 space-y-4">
         <div>
-          <h2 className="text-lg font-semibold text-gray-900">Add Bank Repayment</h2>
+          <h2 className="text-lg font-semibold text-gray-900">Add Top Up</h2>
           <p className="text-sm text-gray-500 mt-0.5">
-            Record a bank repayment that restores available credit on this card.
+            Record a top up that restores available credit on this card.
           </p>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -238,7 +238,7 @@ function BankRepaymentModal({
               Cancel
             </Button>
             <Button type="submit" disabled={isPending} className="flex-1 bg-teal-600 hover:bg-teal-700 text-white">
-              {isPending ? "Saving…" : "Add Repayment"}
+              {isPending ? "Saving…" : "Add Top Up"}
             </Button>
           </div>
         </form>
@@ -323,7 +323,9 @@ function AddCardModal({ onClose }: { onClose: () => void }) {
 
 // ── Edit Card Modal ───────────────────────────────────────────────────────────
 
-// Full 4-digit years: 2 years back through 10 years forward, to cover pre-existing data
+// Range of years (2 back through 10 forward, to allow editing already-expired cards),
+// rendered as 2-digit values - expiryYear is always stored as 2 digits (matches Add
+// Card and the real card industry MM/YY convention).
 const EDIT_YEARS = Array.from({ length: 13 }, (_, i) => currentYear - 2 + i);
 
 function EditCardModal({
@@ -336,10 +338,8 @@ function EditCardModal({
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  // Convert legacy 2-digit years (stored by AddCard) to 4-digit for the select
-  const initialYear = card.expiryYear
-    ? (card.expiryYear < 100 ? 2000 + card.expiryYear : card.expiryYear)
-    : undefined;
+  // Defensive modulo in case any row still holds a pre-migration 4-digit year
+  const initialYear = card.expiryYear != null ? card.expiryYear % 100 : undefined;
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -382,7 +382,7 @@ function EditCardModal({
               <Select name="expiryYear" defaultValue={initialYear?.toString() ?? ""} disabled={isPending}>
                 <option value="">-</option>
                 {EDIT_YEARS.map((y) => (
-                  <option key={y} value={y}>{y}</option>
+                  <option key={y} value={y % 100}>{String(y % 100).padStart(2, "0")}</option>
                 ))}
               </Select>
             </Field>
@@ -529,7 +529,7 @@ export function CardManager({ cards, currentMonth, currentYear, userRole }: Prop
                       className="text-sm border-teal-200 text-teal-700 hover:bg-teal-50"
                       onClick={() => setActiveModal({ type: "bank-repayment", cardId: card.id })}
                     >
-                      + Bank Repayment
+                      + Top Up
                     </Button>
                   </div>
                 )}

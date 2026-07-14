@@ -1,18 +1,12 @@
 import { db } from "@/lib/db";
 import { Prisma, Company, RequestType } from "@prisma/client";
+import { buildRequestSearchFilter } from "@/lib/search";
 
 const PAGE_SIZE = 5;
 const VALID_REQUEST_TYPES: RequestType[] = ["PAYMENT", "REIMBURSEMENT", "SUPPLIER_PAYMENT"];
 
 function buildSearchFilter(search?: string): Prisma.PaymentRequestWhereInput {
-  if (!search) return {};
-  return {
-    OR: [
-      { description:   { contains: search, mode: "insensitive" } },
-      { requestNumber: { contains: search, mode: "insensitive" } },
-      { requester: { name: { contains: search, mode: "insensitive" } } },
-    ],
-  };
+  return buildRequestSearchFilter(search, ["description", "requestNumber", "requesterName"]);
 }
 
 function buildTypeFilter(type?: string): Prisma.PaymentRequestWhereInput {
@@ -116,13 +110,14 @@ export async function getCompletedPayments(userCompany: string | null, search?: 
 
 export async function getPaymentTypeCounts(userCompany: string | null) {
   const base = buildCompanyFilter(userCompany);
-  const [creditCard, reimbursement, pending, completed] = await Promise.all([
+  const [creditCard, reimbursement, supplierPayment, pending, completed] = await Promise.all([
     db.paymentRequest.count({ where: { AND: [base, { requestType: "PAYMENT" }] } }),
     db.paymentRequest.count({ where: { AND: [base, { requestType: "REIMBURSEMENT" }] } }),
+    db.paymentRequest.count({ where: { AND: [base, { requestType: "SUPPLIER_PAYMENT", status: { in: ["PENDING_PAYMENT", "COMPLETED"] } }] } }),
     db.paymentRequest.count({ where: { AND: [base, { status: "PENDING_PAYMENT" }] } }),
     db.paymentRequest.count({ where: { AND: [base, { status: "COMPLETED" }] } }),
   ]);
-  return { creditCard, reimbursement, pending, completed };
+  return { creditCard, reimbursement, supplierPayment, pending, completed };
 }
 
 export type AssignedPayment  = Awaited<ReturnType<typeof getAssignedPayments>>["requests"][number];

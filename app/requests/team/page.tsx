@@ -1,14 +1,12 @@
-import Link from "next/link";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
-import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { RequestTypeBadge } from "@/components/request-type-badge";
 import { TableActionButton } from "@/components/table-action-button";
 import { getTeamRequests } from "@/lib/data/requests";
 import { Pagination } from "@/components/pagination";
 import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
-import { REQUEST_TYPE_OPTIONS } from "@/lib/constants/request-types";
+import { TeamRequestsFilters } from "./team-requests-filters";
 
 interface Props {
   searchParams: Promise<{ search?: string; page?: string; type?: string }>;
@@ -41,29 +39,7 @@ export default async function TeamRequestsPage({ searchParams }: Props) {
           </div>
         </div>
 
-        <form method="GET" className="mb-5">
-          <div className="flex flex-col sm:flex-row flex-wrap gap-2">
-            <input
-              name="search"
-              defaultValue={search}
-              placeholder="Search by description, vendor or ID…"
-              className="flex h-10 w-full sm:max-w-sm rounded-md border border-input bg-white px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <select
-              name="type"
-              defaultValue={type}
-              className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {REQUEST_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <Button type="submit" variant="outline">Search</Button>
-            {(search || type) && (
-              <Link href="/requests/team">
-                <Button type="button" variant="ghost">Clear</Button>
-              </Link>
-            )}
-          </div>
-        </form>
+        <TeamRequestsFilters search={search} type={type} />
 
         {requests.length === 0 ? (
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-12 text-center text-gray-400 text-sm">

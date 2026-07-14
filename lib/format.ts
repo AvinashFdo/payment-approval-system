@@ -122,6 +122,20 @@ export function humanCompany(company: string | null | undefined): string {
   return COMPANY_LABEL[company] ?? company;
 }
 
+// ── Card balance entry type labels ─────────────────────────────────────────────
+// BANK_REPAYMENT displays as "Top Up" - the DB enum value is unchanged to avoid a migration.
+
+const CARD_BALANCE_ENTRY_TYPE_LABEL: Record<string, string> = {
+  OPENING_BALANCE: "Opening Balance",
+  LIMIT_INCREASE:  "Limit Increase",
+  BANK_REPAYMENT:  "Top Up",
+  PAYMENT:         "Payment",
+};
+
+export function humanCardBalanceEntryType(type: string): string {
+  return CARD_BALANCE_ENTRY_TYPE_LABEL[type] ?? type.replace(/_/g, " ");
+}
+
 // ── Short IDs ─────────────────────────────────────────────────────────────────
 
 export function shortId(id: string): string {

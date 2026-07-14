@@ -25,7 +25,7 @@ const addCardSchema = z.object({
   last4: z.string().regex(/^\d{4}$/, "Must be exactly 4 digits"),
   cardHolder: z.string().min(1, "Required"),
   expiryMonth: z.coerce.number().int().min(1).max(12).optional(),
-  expiryYear: z.coerce.number().int().optional(),
+  expiryYear: z.coerce.number().int().min(0).max(99).optional(),
   currency: z.enum(["USD", "LKR", "AED"]).default("USD"),
   bankName: z.string().optional(),
 });
@@ -226,7 +226,7 @@ const updateCardSchema = z.object({
   last4: z.string().regex(/^\d{4}$/, "Last 4 digits must be exactly 4 numeric characters"),
   cardHolder: z.string().trim().min(1, "Cardholder name is required"),
   expiryMonth: z.coerce.number().int().min(1).max(12).optional(),
-  expiryYear: z.coerce.number().int().min(1000).max(9999).optional(),
+  expiryYear: z.coerce.number().int().min(0).max(99).optional(),
   isActive: z.string().transform((v) => v === "true"),
 });
 

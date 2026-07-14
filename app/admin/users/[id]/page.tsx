@@ -53,6 +53,7 @@ export default async function AdminUserEditPage({ params }: Props) {
                   department={target.department}
                   lineManagerId={target.lineManagerId}
                   status={target.status}
+                  isSpvSeniorContact={target.isSpvSeniorContact}
                   lineManagers={lmChoices}
                 />
               </CardContent>

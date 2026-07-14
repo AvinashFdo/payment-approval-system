@@ -1,7 +1,5 @@
-import Link from "next/link";
 import { requireActiveUser } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
-import { Button } from "@/components/ui/button";
 import { NewRequestButton } from "@/components/new-request-button";
 import { StatusBadge } from "@/components/status-badge";
 import { RequestTypeBadge } from "@/components/request-type-badge";
@@ -9,18 +7,7 @@ import { TableActionButton } from "@/components/table-action-button";
 import { getMyRequests } from "@/lib/data/requests";
 import { Pagination } from "@/components/pagination";
 import { formatCurrency, formatDate, shortId } from "@/lib/format";
-import { REQUEST_TYPE_OPTIONS } from "@/lib/constants/request-types";
-
-const MY_STATUSES = [
-  { value: "", label: "All Statuses" },
-  { value: "SUBMITTED", label: "Submitted" },
-  { value: "LM_REVIEW", label: "Awaiting LM Approval" },
-  { value: "FD_REVIEW", label: "Awaiting FD Approval" },
-  { value: "PENDING_PAYMENT", label: "Pending Payment" },
-  { value: "COMPLETED", label: "Completed" },
-  { value: "REJECTED", label: "Rejected" },
-  { value: "WITHDRAWN", label: "Withdrawn" },
-];
+import { MyRequestsFilters } from "./my-requests-filters";
 
 interface Props {
   searchParams: Promise<{ search?: string; page?: string; status?: string; type?: string }>;
@@ -55,36 +42,7 @@ export default async function MyRequestsPage({ searchParams }: Props) {
           <NewRequestButton className="inline-flex items-center justify-center rounded-md text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white h-10 px-4 py-2 transition-colors" />
         </div>
 
-        <form method="GET" className="mb-5">
-          <div className="flex flex-col sm:flex-row flex-wrap gap-2">
-            <input
-              name="search"
-              defaultValue={search}
-              placeholder="Search by description, vendor or ID…"
-              className="flex h-10 w-full sm:max-w-sm rounded-md border border-input bg-white px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <select
-              name="status"
-              defaultValue={status}
-              className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {MY_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-            <select
-              name="type"
-              defaultValue={type}
-              className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {REQUEST_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <Button type="submit" variant="outline">Filter</Button>
-            {(search || status || type) && (
-              <Link href="/requests/my">
-                <Button type="button" variant="ghost">Clear</Button>
-              </Link>
-            )}
-          </div>
-        </form>
+        <MyRequestsFilters search={search} status={status} type={type} />
 
         {requests.length === 0 ? (
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-16 text-center">

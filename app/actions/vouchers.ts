@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
-import { Prisma, ApprovalStage } from "@prisma/client";
+import { Prisma, ApprovalStage, Company } from "@prisma/client";
 import { z } from "zod";
 import { uploadAttachment, uploadSignature } from "@/lib/upload";
 import { getEntityForDepartment, getSpvExecApprover } from "@/lib/constants/departments";
@@ -26,6 +26,29 @@ import {
   spvChangesRequestedToRequester,
   spvResubmittedToFinanceTeam,
 } from "@/lib/email-templates";
+
+// ── SPV notification targeting ────────────────────────────────────────────────
+// Targets only the FINANCE_TEAM member(s) marked as the senior SPV contact for
+// the entity. Falls back to all FINANCE_TEAM members of that entity if none is
+// configured, so a voucher is never left unnotified.
+async function getSpvNotificationTargets(
+  company: Company | null,
+): Promise<{ id: string; email: string | null }[]> {
+  const companyFilter = company ? { company } : {};
+  const seniorContacts = await db.user.findMany({
+    where: { role: "FINANCE_TEAM", status: "ACTIVE", isSpvSeniorContact: true, ...companyFilter },
+    select: { id: true, email: true },
+  });
+  if (seniorContacts.length > 0) return seniorContacts;
+
+  console.warn(
+    `[SPV Notification] No isSpvSeniorContact configured for company=${company ?? "unknown"} - falling back to notifying all Finance Team members.`,
+  );
+  return db.user.findMany({
+    where: { role: "FINANCE_TEAM", status: "ACTIVE", ...companyFilter },
+    select: { id: true, email: true },
+  });
+}
 
 // ── Signature image upload ────────────────────────────────────────────────────
 // Called from the SignatureCapture client component (UPLOAD mode). Returns the
@@ -252,13 +275,7 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
 
   // Notify Finance Team of new voucher awaiting verification
   try {
-    const ftFilter = dbUser.company
-      ? { OR: [{ company: dbUser.company }, { role: "FINANCE_DIRECTOR" as const }] }
-      : {};
-    const ft = await db.user.findMany({
-      where: { role: "FINANCE_TEAM", status: "ACTIVE", ...ftFilter },
-      select: { id: true, email: true },
-    });
+    const ft = await getSpvNotificationTargets(dbUser.company ?? null);
     await createNotificationForMany(
       ft.map((f) => f.id),
       "New voucher awaiting verification",
@@ -581,13 +598,7 @@ export async function fdSignVoucher(requestId: string, formData: FormData): Prom
       requestId,
       `/requests/${requestId}`,
     );
-    const ftFilter = request.company
-      ? { OR: [{ company: request.company }, { role: "FINANCE_DIRECTOR" as const }] }
-      : {};
-    const ft = await db.user.findMany({
-      where: { role: "FINANCE_TEAM", status: "ACTIVE", ...ftFilter },
-      select: { id: true, email: true },
-    });
+    const ft = await getSpvNotificationTargets(request.company ?? null);
     if (ft.length > 0) {
       await createNotificationForMany(
         ft.map((f) => f.id),
@@ -1073,13 +1084,7 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
 
   // Notify the entity's Finance Team that a resubmitted voucher awaits verification
   try {
-    const ftFilter = existing.company
-      ? { OR: [{ company: existing.company }, { role: "FINANCE_DIRECTOR" as const }] }
-      : {};
-    const ft = await db.user.findMany({
-      where: { role: "FINANCE_TEAM", status: "ACTIVE", ...ftFilter },
-      select: { id: true, email: true },
-    });
+    const ft = await getSpvNotificationTargets(existing.company ?? null);
     await createNotificationForMany(
       ft.map((f) => f.id),
       "Voucher resubmitted for verification",

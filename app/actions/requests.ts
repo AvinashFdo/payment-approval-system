@@ -823,7 +823,10 @@ export async function cancelRecurringPayment(
 ): Promise<CancelRecurringResult> {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };
-  if (session.user.role !== "FINANCE_DIRECTOR") return { ok: false, error: "Only the Finance Director can cancel recurring payments." };
+  const { user } = session;
+  if (user.role !== "FINANCE_DIRECTOR" && user.role !== "FINANCE_TEAM") {
+    return { ok: false, error: "Only the Finance Director or Finance Team can cancel recurring payments." };
+  }
 
   if (!reason.trim()) return { ok: false, error: "Please provide a reason for cancellation." };
 
@@ -840,10 +843,22 @@ export async function cancelRecurringPayment(
       status: true,
       assignedFinanceMemberId: true,
       assignedFinanceMember: { select: { email: true, name: true } },
+      requester: { select: { role: true, company: true } },
     },
   });
 
   if (!request) return { ok: false, error: "Request not found." };
+
+  // FT is scoped to their own company (or FD-submitted requests), same as their other queues.
+  if (
+    user.role === "FINANCE_TEAM" &&
+    request.requester.role !== "FINANCE_DIRECTOR" &&
+    user.company &&
+    request.requester.company !== user.company
+  ) {
+    return { ok: false, error: "Not authorised to cancel this request." };
+  }
+
   if ((request.totalCycles ?? 0) <= 1) return { ok: false, error: "This is not a recurring payment." };
   if (request.status !== "COMPLETED") return { ok: false, error: "Only completed recurring requests can be cancelled." };
 
@@ -906,7 +921,7 @@ export async function cancelRecurringPayment(
       await createNotification(
         request.assignedFinanceMemberId,
         "Recurring Payment Cancelled",
-        `The recurring payment for ${request.description} has been cancelled by the Finance Director after ${completedCycles} cycle${completedCycles !== 1 ? "s" : ""}. No further payments required.`,
+        `The recurring payment for ${request.description} has been cancelled after ${completedCycles} cycle${completedCycles !== 1 ? "s" : ""}. No further payments required.`,
         requestId,
         `/requests/${requestId}`
       );

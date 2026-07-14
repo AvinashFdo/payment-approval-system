@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useLiveFilters } from "@/lib/hooks/use-live-filters";
 
 const PERIOD_OPTIONS = [
   { value: "this_month",    label: "This Month" },
@@ -145,24 +146,17 @@ const STATUS_TABLE_OPTIONS = [
 ];
 
 interface StatusFilterProps {
-  currentParams: Record<string, string>;
-  statusParam:   string;
+  statusParam: string;
 }
 
-export function StatusFilter({ currentParams, statusParam }: StatusFilterProps) {
-  // Build a new URL preserving all current search params but replacing "status"
-  function buildUrl(status: string) {
-    const params = new URLSearchParams(currentParams);
-    if (status) params.set("status", status);
-    else params.delete("status");
-    const qs = params.toString();
-    return `/dashboard${qs ? `?${qs}` : ""}`;
-  }
+export function StatusFilter({ statusParam }: StatusFilterProps) {
+  const { setParam, getParam } = useLiveFilters({});
+  const currentStatus = getParam("status", statusParam);
 
   return (
     <select
-      value={statusParam}
-      onChange={(e) => { window.location.href = buildUrl(e.target.value); }}
+      value={currentStatus}
+      onChange={(e) => setParam("status", e.target.value)}
       className="h-8 w-full sm:w-auto rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
     >
       {STATUS_TABLE_OPTIONS.map((o) => (
@@ -182,23 +176,17 @@ const TYPE_TABLE_OPTIONS = [
 ];
 
 interface TypeFilterProps {
-  currentParams: Record<string, string>;
-  typeParam:     string;
+  typeParam: string;
 }
 
-export function TypeFilter({ currentParams, typeParam }: TypeFilterProps) {
-  function buildUrl(type: string) {
-    const params = new URLSearchParams(currentParams);
-    if (type) params.set("type", type);
-    else params.delete("type");
-    const qs = params.toString();
-    return `/dashboard${qs ? `?${qs}` : ""}`;
-  }
+export function TypeFilter({ typeParam }: TypeFilterProps) {
+  const { setParam, getParam } = useLiveFilters({});
+  const currentType = getParam("type", typeParam);
 
   return (
     <select
-      value={typeParam}
-      onChange={(e) => { window.location.href = buildUrl(e.target.value); }}
+      value={currentType}
+      onChange={(e) => setParam("type", e.target.value)}
       className="h-8 w-full sm:w-auto rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
     >
       {TYPE_TABLE_OPTIONS.map((o) => (

@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import type { Prisma, Role, RequestStatus, RequestType, Company } from "@prisma/client";
+import { buildRequestSearchFilter } from "@/lib/search";
 
 const VALID_REQUEST_TYPES: RequestType[] = ["PAYMENT", "REIMBURSEMENT", "SUPPLIER_PAYMENT"];
 
@@ -147,13 +148,7 @@ const LIST_INCLUDE = {
 } satisfies Prisma.PaymentRequestInclude;
 
 function buildSearchFilter(search: string): Prisma.PaymentRequestWhereInput {
-  return {
-    OR: [
-      { id: { contains: search, mode: "insensitive" } },
-      { vendor: { contains: search, mode: "insensitive" } },
-      { description: { contains: search, mode: "insensitive" } },
-    ],
-  };
+  return buildRequestSearchFilter(search, ["description", "vendor", "requestNumber"]);
 }
 
 async function paginatedQuery(

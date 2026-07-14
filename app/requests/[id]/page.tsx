@@ -61,9 +61,14 @@ export default async function RequestDetailPage({ params }: Props) {
   const isReimbursement = request.requestType === "REIMBURSEMENT";
   const isSpv = request.requestType === "SUPPLIER_PAYMENT";
 
-  // Fetch future auto-scheduled balance entries so FD can see remaining cycle count
+  // Fetch future auto-scheduled balance entries so FD/FT can see remaining cycle count.
+  // FT is scoped to their own company (or FD-submitted requests), same as their other queues.
+  const canCancelRecurring =
+    user.role === "FINANCE_DIRECTOR" ||
+    (user.role === "FINANCE_TEAM" &&
+      (request.requester.role === "FINANCE_DIRECTOR" || !user.company || request.requester.company === user.company));
   const showCancelButton =
-    user.role === "FINANCE_DIRECTOR" &&
+    canCancelRecurring &&
     !isReimbursement &&
     !isSpv &&
     (request.totalCycles ?? 0) > 1 &&

@@ -15,9 +15,10 @@ const schema = z.object({
   department: z.string().optional(),
   lineManagerId: z.string().optional(),
   status: z.enum(["PENDING", "ACTIVE", "INACTIVE"]),
+  isSpvSeniorContact: z.boolean().optional(),
 });
 
-export type UpdateUserResult = { ok: true } | { ok: false; error: string };
+export type UpdateUserResult = { ok: true; warning?: string } | { ok: false; error: string };
 
 export async function updateUser(
   userId: string,
@@ -36,13 +37,14 @@ export async function updateUser(
     department: formData.get("department") || undefined,
     lineManagerId: formData.get("lineManagerId") || undefined,
     status: formData.get("status"),
+    isSpvSeniorContact: formData.get("isSpvSeniorContact") === "true",
   });
 
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
   }
 
-  const { name, email, role, department, lineManagerId, status } = parsed.data;
+  const { name, email, role, department, lineManagerId, status, isSpvSeniorContact } = parsed.data;
 
   // Duplicate email check — only fail if the email belongs to a different user
   const emailConflict = await db.user.findFirst({
@@ -85,12 +87,30 @@ export async function updateUser(
       company: isGlobalRole ? null : (company ?? null),
       department: department ?? null,
       lineManagerId: lineManagerId ?? null,
+      isSpvSeniorContact: isSpvSeniorContact ?? false,
     },
     select: { id: true, name: true, email: true, role: true },
   });
 
   revalidatePath("/admin/users");
   revalidatePath(`/admin/users/${userId}`);
+
+  // Soft warning: flag (don't block) if another FT member in this company is already the SPV senior contact
+  let warning: string | undefined;
+  if (isSpvSeniorContact && role === "FINANCE_TEAM" && effectiveCompany) {
+    const otherSeniorContact = await db.user.findFirst({
+      where: {
+        role: "FINANCE_TEAM",
+        isSpvSeniorContact: true,
+        company: effectiveCompany,
+        NOT: { id: userId },
+      },
+      select: { name: true },
+    });
+    if (otherSeniorContact) {
+      warning = `Another Finance Team member in this company (${otherSeniorContact.name}) is already set to receive SPV notifications. Enabling this will also notify them, unless you turn theirs off.`;
+    }
+  }
 
   // Send in-app notification when account is re-activated from INACTIVE
   if (isBeingActivated) {
@@ -106,7 +126,7 @@ export async function updateUser(
     }
   }
 
-  return { ok: true };
+  return { ok: true, warning };
 }
 
 // ── Create new user ────────────────────────────────────────────────────────────

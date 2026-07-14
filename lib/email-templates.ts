@@ -397,7 +397,7 @@ export function recurringPaymentCancelledToFinanceTeam(
   const remaining = totalCycles - completedCycles;
   return layout(`
     ${heading("Recurring Payment Cancelled")}
-    ${para(`The recurring payment below has been cancelled by the Finance Director. No further payments should be processed.`)}
+    ${para(`The recurring payment below has been cancelled. No further payments should be processed.`)}
     ${detailBox([
       ["Request ID",         requestNumber],
       ["Description",        description],

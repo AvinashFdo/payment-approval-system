@@ -1,7 +1,5 @@
-import Link from "next/link";
 import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
-import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { RequestTypeBadge } from "@/components/request-type-badge";
 import { TableActionButton } from "@/components/table-action-button";
@@ -9,29 +7,11 @@ import { getAllRequestsAdmin } from "@/lib/data/requests";
 import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
 import { Pagination } from "@/components/pagination";
 import { ExportPdfButton } from "./export-pdf-button";
-import { REQUEST_TYPE_OPTIONS } from "@/lib/constants/request-types";
+import { AllRequestsFilters } from "./all-requests-filters";
 
 interface Props {
   searchParams: Promise<{ search?: string; page?: string; company?: string; status?: string; type?: string }>;
 }
-
-const COMPANIES = [
-  { value: "", label: "All Companies" },
-  { value: "NEXT_EDUCATION_GROUP", label: "NEXT Education Group" },
-  { value: "NEXT_CAMPUS", label: "NEXT Campus" },
-];
-
-const STATUSES = [
-  { value: "", label: "All Statuses" },
-  { value: "SUBMITTED", label: "Submitted" },
-  { value: "LM_REVIEW", label: "Awaiting LM Approval" },
-  { value: "EXEC_REVIEW", label: "Awaiting Executive Approval" },
-  { value: "FD_REVIEW", label: "Awaiting FD Approval" },
-  { value: "PENDING_PAYMENT", label: "Pending Payment" },
-  { value: "COMPLETED", label: "Completed" },
-  { value: "REJECTED", label: "Rejected" },
-  { value: "WITHDRAWN", label: "Withdrawn" },
-];
 
 export default async function AllRequestsPage({ searchParams }: Props) {
   const session = await requireRole("ADMIN", "FINANCE_DIRECTOR", "CHAIRMAN", "CEO", "COO", "FINANCE_TEAM");
@@ -66,43 +46,7 @@ export default async function AllRequestsPage({ searchParams }: Props) {
         </div>
 
         {/* Filters */}
-        <form method="GET" className="mb-5">
-          <div className="flex flex-col sm:flex-row flex-wrap gap-2">
-            <input
-              name="search"
-              defaultValue={search}
-              placeholder="Search by description, vendor or ID…"
-              className="flex h-10 w-full sm:max-w-xs rounded-md border border-input bg-white px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <select
-              name="company"
-              defaultValue={company}
-              className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {COMPANIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-            </select>
-            <select
-              name="status"
-              defaultValue={status}
-              className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-            <select
-              name="type"
-              defaultValue={type}
-              className="h-10 w-full sm:w-auto rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {REQUEST_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <Button type="submit" variant="outline">Filter</Button>
-            {(search || company || status || type) && (
-              <Link href="/requests">
-                <Button type="button" variant="ghost">Clear</Button>
-              </Link>
-            )}
-          </div>
-        </form>
+        <AllRequestsFilters search={search} company={company} status={status} type={type} />
 
         {requests.length === 0 ? (
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-12 text-center text-gray-400 text-sm">
