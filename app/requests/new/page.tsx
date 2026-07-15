@@ -91,6 +91,7 @@ export default async function NewRequestPage({ searchParams }: PageProps) {
         </div>
 
         <RequestForm
+          key={initialType}
           userRole={user.role}
           userDepartment={currentUser?.department ?? null}
           userLineManager={currentUser?.lineManager ?? null}
