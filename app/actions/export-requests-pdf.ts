@@ -17,7 +17,7 @@ const VALID_REQUEST_TYPES = ["PAYMENT", "REIMBURSEMENT", "SUPPLIER_PAYMENT"] as 
 
 function typeFilterLabel(type: string): string {
   switch (type) {
-    case "PAYMENT":           return "Payment Request";
+    case "PAYMENT":           return "Credit Card Payment Request";
     case "REIMBURSEMENT":     return "Expense Reimbursement";
     case "SUPPLIER_PAYMENT":  return "Supplier Payment";
     default:                  return type;
@@ -48,9 +48,9 @@ function typeLabel(
   if (requestType === "REIMBURSEMENT") return "Expense Reimbursement";
   if (requestType === "SUPPLIER_PAYMENT") return "Supplier Payment";
   if (totalCycles && totalCycles > 1) {
-    return `Payment Request (${billingCycle ?? "-"} · ${currentCycle ?? 1}/${totalCycles})`;
+    return `Credit Card Payment Request (${billingCycle ?? "-"} · ${currentCycle ?? 1}/${totalCycles})`;
   }
-  return "Payment Request";
+  return "Credit Card Payment Request";
 }
 
 function monthLabel(month: string | undefined): string {

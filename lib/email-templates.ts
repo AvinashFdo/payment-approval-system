@@ -77,7 +77,7 @@ export function requestSubmittedToLM(
   requestUrl: string,
   isReimbursement?: boolean
 ): string {
-  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
+  const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`New ${label} - Your Approval Required`)}
     ${para(`<strong>${requesterName}</strong> has submitted an expense ${isReimbursement ? "reimbursement" : "payment request"} that requires your approval.`)}
@@ -98,7 +98,7 @@ export function requestSubmittedToFD(
   requestUrl: string,
   isReimbursement?: boolean
 ): string {
-  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
+  const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`New ${label} - Finance Director Approval Required`)}
     ${para(`<strong>${requesterName}</strong> has submitted an expense ${isReimbursement ? "reimbursement" : "payment request"} (Line Manager stage bypassed - requester is a Line Manager).`)}
@@ -119,7 +119,7 @@ export function lmRejectedToRequester(
   requestUrl: string,
   isReimbursement?: boolean
 ): string {
-  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
+  const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`Your ${label} Was Rejected`)}
     ${para(`Your ${isReimbursement ? "expense reimbursement" : "payment request"} has been rejected by your Line Manager, <strong>${lmName}</strong>.`)}
@@ -142,7 +142,7 @@ export function fdApprovedToFinanceTeam(
   requestUrl: string,
   isReimbursement?: boolean
 ): string {
-  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
+  const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   const ctaLabel = isReimbursement ? "Process Reimbursement →" : "Process Payment →";
   return layout(`
     ${heading(`${label} Assigned to You`)}
@@ -165,7 +165,7 @@ export function fdRejectedToRequester(
   requestUrl: string,
   isReimbursement?: boolean
 ): string {
-  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
+  const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`Your ${label} Was Rejected`)}
     ${para(`Your ${isReimbursement ? "expense reimbursement" : "payment request"} has been rejected by the Finance Director, <strong>${fdName}</strong>.`)}
@@ -231,7 +231,7 @@ export function execApprovalRequired(
   requestUrl: string,
   isReimbursement?: boolean
 ): string {
-  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
+  const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`${label} - Your Executive Approval Required`)}
     ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been approved by the Line Manager and is now awaiting your executive sign-off.`)}
@@ -253,7 +253,7 @@ export function execApprovedToFD(
   requestUrl: string,
   isReimbursement?: boolean
 ): string {
-  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
+  const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`${label} Approved by Executive - Your Review Required`)}
     ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been approved by <strong>${execName}</strong> and is now awaiting your review.`)}
@@ -275,7 +275,7 @@ export function execRejectedToRequester(
   requestUrl: string,
   isReimbursement?: boolean
 ): string {
-  const label = isReimbursement ? "Expense Reimbursement" : "Payment Request";
+  const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`Your ${label} Was Rejected`)}
     ${para(`Your ${isReimbursement ? "expense reimbursement" : "payment request"} has been rejected by <strong>${execName}</strong>.`)}
@@ -302,7 +302,7 @@ export function changesRequestedToRequester(
   const roleLabel = humanRole(approverRole);
   const label = isReimbursement ? "expense reimbursement" : "payment request";
   return layout(`
-    ${heading(`Changes Requested on Your ${isReimbursement ? "Expense Reimbursement" : "Payment Request"}`)}
+    ${heading(`Changes Requested on Your ${isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request"}`)}
     ${para(`<strong>${approverName}</strong> (${roleLabel}) has reviewed your ${label} and is requesting changes before it can proceed.`)}
     ${detailBox([
       ["Request ID",    requestNumber],
@@ -325,7 +325,7 @@ export function requestResubmittedToApprover(
 ): string {
   const label = isReimbursement ? "expense reimbursement" : "payment request";
   return layout(`
-    ${heading(`${isReimbursement ? "Expense Reimbursement" : "Payment Request"} Resubmitted - Your Review Required`)}
+    ${heading(`${isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request"} Resubmitted - Your Review Required`)}
     ${para(`<strong>${requesterName}</strong> has updated and resubmitted their ${label} following your change request. It is now ready for your review.`)}
     ${detailBox([
       ["Request ID",   requestNumber],

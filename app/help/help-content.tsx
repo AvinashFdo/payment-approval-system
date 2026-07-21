@@ -113,13 +113,13 @@ function EmployeeSubmitting() {
       <SectionHeader>Starting a New Request</SectionHeader>
       <p>Click <strong>New Request</strong> and pick one of three types:</p>
       <ul className="space-y-1.5 pl-1 mt-1">
-        <li><strong>Payment Request</strong> - Finance Team pays a vendor on the organisation&apos;s behalf.</li>
+        <li><strong>Credit Card Payment Request</strong> - Finance Team pays a vendor on the organisation&apos;s behalf.</li>
         <li><strong>Expense Reimbursement</strong> - you already paid out of pocket and need to be paid back.</li>
         <li><strong>Supplier Payment Request</strong> - a direct supplier payment handled by Finance Team once submitted.</li>
       </ul>
 
       <SectionHeader>What&apos;s Required</SectionHeader>
-      <p>Payment Requests need vendor, description, amount, needed-by date, business justification, and a budget source. Reimbursements are simpler - just what you paid for, the date, the amount, and your receipt (required).</p>
+      <p>Credit Card Payment Requests need vendor, description, amount, needed-by date, business justification, and a budget source. Reimbursements are simpler - just what you paid for, the date, the amount, and your receipt (required).</p>
       <p className="mt-1">Your department and Line Manager are pre-filled and can&apos;t be changed - contact Admin if they&apos;re wrong.</p>
 
       <SectionHeader>Attaching Documents</SectionHeader>
@@ -251,7 +251,7 @@ function FTPaymentRequests() {
   return (
     <TabBody>
       <SectionHeader>Where They Reach You</SectionHeader>
-      <p>Go to <strong>Payments</strong> for everything at <StatusPill status="PENDING_PAYMENT" /> tagged <strong>Payment Request</strong>, plus an email for each new one.</p>
+      <p>Go to <strong>Payments</strong> for everything at <StatusPill status="PENDING_PAYMENT" /> tagged <strong>Credit Card Payment Request</strong>, plus an email for each new one.</p>
 
       <SectionHeader>Processing One</SectionHeader>
       <ol className="list-decimal list-inside space-y-1.5 pl-1">
@@ -465,7 +465,7 @@ export function HelpContent({ user }: HelpContentProps) {
       {isFD && (
         <Tabs defaultValue="fd-payment">
           <TabsList className="flex-wrap h-auto gap-1 mb-6">
-            <TabsTrigger value="fd-payment">Payment Requests</TabsTrigger>
+            <TabsTrigger value="fd-payment">Credit Card Payment Requests</TabsTrigger>
             <TabsTrigger value="fd-reimbursement">Reimbursements</TabsTrigger>
             <TabsTrigger value="fd-spv">Supplier Payment Vouchers</TabsTrigger>
             <TabsTrigger value="fd-dashboard">Dashboard &amp; Credit Cards</TabsTrigger>
@@ -481,7 +481,7 @@ export function HelpContent({ user }: HelpContentProps) {
       {isFT && (
         <Tabs defaultValue="ft-payment">
           <TabsList className="flex-wrap h-auto gap-1 mb-6">
-            <TabsTrigger value="ft-payment">Payment Requests</TabsTrigger>
+            <TabsTrigger value="ft-payment">Credit Card Payment Requests</TabsTrigger>
             <TabsTrigger value="ft-reimbursement">Reimbursements</TabsTrigger>
             <TabsTrigger value="ft-spv-verify">Supplier Payment Vouchers - Verifying</TabsTrigger>
             <TabsTrigger value="ft-spv-process">Supplier Payment Vouchers - Processing Payment</TabsTrigger>

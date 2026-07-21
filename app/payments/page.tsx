@@ -72,7 +72,7 @@ export default async function PaymentsPage({ searchParams }: Props) {
             <p className="mt-0.5 text-xs text-gray-400 truncate">Completed for your company</p>
           </div>
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm border-t-4 border-t-indigo-500">
-            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Payment Requests</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Credit Card Payment Requests</p>
             <p className={`mt-2 ${kpiFontClass(String(typeCounts.creditCard))} text-gray-900`}>{typeCounts.creditCard}</p>
             <p className="mt-0.5 text-xs text-gray-400 truncate">Total for your company</p>
           </div>

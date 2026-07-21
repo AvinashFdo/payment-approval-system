@@ -18,6 +18,10 @@ export default async function NewRequestPage({ searchParams }: PageProps) {
     typeParam === "reimbursement" ? "REIMBURSEMENT" :
     typeParam === "supplier"      ? "SUPPLIER_PAYMENT" :
     "PAYMENT";
+  const pageHeading =
+    initialType === "REIMBURSEMENT" ? "New Expense Reimbursement" :
+    initialType === "SUPPLIER_PAYMENT" ? "New Supplier Payment Voucher" :
+    "New Credit Card Payment Request";
   const session = await requireActiveUser();
   const { user } = session;
 
@@ -84,7 +88,7 @@ export default async function NewRequestPage({ searchParams }: PageProps) {
     <AppShell user={user}>
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold text-gray-900">New Payment Request</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{pageHeading}</h1>
           <p className="text-gray-500 mt-1 text-sm">
             Fill in the details below and submit for approval.
           </p>

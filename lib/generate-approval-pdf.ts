@@ -91,7 +91,7 @@ export async function generateApprovalPdf(requestId: string): Promise<Buffer> {
     ["Requester", request.requester.name ?? "-"],
     ["Company", humanCompany(request.requester.company)],
     ["Department", request.department ?? "-"],
-    ["Type", isReimbursement ? "Expense Reimbursement" : "Payment Request"],
+    ["Type", isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request"],
     ["Description", request.description],
     ["Amount", `${request.currency} ${Number(request.amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`],
   ];

@@ -170,7 +170,7 @@ export function StatusFilter({ statusParam }: StatusFilterProps) {
 
 const TYPE_TABLE_OPTIONS = [
   { value: "",                  label: "All Types" },
-  { value: "PAYMENT",           label: "Payment Request" },
+  { value: "PAYMENT",           label: "Credit Card Payment Request" },
   { value: "REIMBURSEMENT",     label: "Expense Reimbursement" },
   { value: "SUPPLIER_PAYMENT",  label: "Supplier Payment" },
 ];

@@ -23,8 +23,8 @@ function typeLabel(
 ): string {
   if (requestType === "REIMBURSEMENT") return "Expense Reimbursement";
   if (requestType === "SUPPLIER_PAYMENT") return "Supplier Payment";
-  if (totalCycles && totalCycles > 1) return `Payment Request (${billingCycle ?? "-"})`;
-  return "Payment Request";
+  if (totalCycles && totalCycles > 1) return `Credit Card Payment Request (${billingCycle ?? "-"})`;
+  return "Credit Card Payment Request";
 }
 
 function monthLabel(month: string | undefined): string {

@@ -47,7 +47,7 @@ export function NewRequestModal({ open, onClose }: Props) {
             className="flex items-center gap-3 w-full rounded-xl border-2 border-gray-200 bg-white hover:border-indigo-400 hover:bg-indigo-50 px-4 py-3.5 text-left transition-all"
           >
             <CreditCard className="h-5 w-5 text-indigo-600 shrink-0" />
-            <span className="font-semibold text-sm text-gray-900">Payment Request</span>
+            <span className="font-semibold text-sm text-gray-900">Credit Card Payment Request</span>
           </button>
           <button
             type="button"

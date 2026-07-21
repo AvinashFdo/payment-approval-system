@@ -25,7 +25,7 @@ export function RequestTypeSelector({ active, onSelect }: Props) {
         >
           <div className={["flex items-center gap-2", active === "PAYMENT" ? "text-indigo-700" : "text-gray-500"].join(" ")}>
             <CreditCard className="h-5 w-5 shrink-0" />
-            <span className="font-semibold text-sm">Payment Request</span>
+            <span className="font-semibold text-sm">Credit Card Payment Request</span>
           </div>
         </button>
 

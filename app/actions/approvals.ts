@@ -351,7 +351,7 @@ export async function submitApproval(
         }
         await createNotification(
           assignedFinanceMemberId,
-          isReimbursement ? "Reimbursement Request Assigned" : "Payment Request Assigned",
+          isReimbursement ? "Reimbursement Request Assigned" : "Credit Card Payment Request Assigned",
           `You have been assigned to process ${isReimbursement ? 'reimbursement' : 'payment'} for ${request.description} - ${amountStr}`,
           requestId,
           `/payments/${requestId}`

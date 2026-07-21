@@ -1,7 +1,7 @@
 const TYPE_STYLE: Record<string, { list: string; header: string; colorClass: string }> = {
   PAYMENT: {
-    list: "Payment Request",
-    header: "Payment Request",
+    list: "Credit Card Payment Request",
+    header: "Credit Card Payment Request",
     colorClass: "bg-purple-100 text-purple-700",
   },
   REIMBURSEMENT: {

@@ -402,7 +402,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         }
         await createNotification(
           data.financeTeamMemberId,
-          isReimbursement ? "Reimbursement Request Assigned" : "Payment Request Assigned",
+          isReimbursement ? "Reimbursement Request Assigned" : "Credit Card Payment Request Assigned",
           `You have been assigned to process ${isReimbursement ? 'reimbursement' : 'payment'} for ${data.description} - ${amountStr}`,
           request.id,
           `/payments/${request.id}`
