@@ -116,6 +116,7 @@ interface Props {
   userDepartment: string | null;
   userLineManager: LineManagerInfo | null;
   userCompany: string | null;
+  userSkipsLineManagerReview?: boolean;
   lineManagers: LineManager[];
   financeTeamMembers: FinanceTeamMember[];
   execUsers: ExecUser[];
@@ -255,7 +256,7 @@ function CardPickerModal({
 // ── Main form ─────────────────────────────────────────────────────────────────
 
 export function RequestForm({
-  userRole, userDepartment, userLineManager,
+  userRole, userDepartment, userLineManager, userSkipsLineManagerReview = false,
   lineManagers, financeTeamMembers, execUsers, budgetSources, activeCards = [], userName,
   previousTypedSignature, previousUploadedSignature, spvExecName, initialType = "PAYMENT",
 }: Props) {
@@ -275,8 +276,10 @@ export function RequestForm({
   const isFDRequester   = userRole === "FINANCE_DIRECTOR";
   const isExecRequester = (EXEC_ROLES as readonly string[]).includes(userRole);
   const selectedCard    = activeCards.find((c) => c.id === selectedCardId) ?? null;
+  // Explicitly flagged (Admin-set) - reports directly to an Executive, no Line Manager stage
+  const skipsLMRequester = userSkipsLineManagerReview && !isLMRequester && !isFDRequester && !isExecRequester;
   // Pre-fill applies to regular employees/admins/finance_team - not LM/FD/exec
-  const showPrefilledLM = !!userLineManager && !isLMRequester && !isFDRequester && !isExecRequester;
+  const showPrefilledLM = !!userLineManager && !isLMRequester && !isFDRequester && !isExecRequester && !skipsLMRequester;
 
   const {
     register,
@@ -301,8 +304,13 @@ export function RequestForm({
   const selectedFT     = financeTeamMembers.find((m) => m.id === watchedValues.financeTeamMemberId);
   const selectedExec   = execUsers.find((m) => m.id === watchedValues.execId);
 
-  // Auto-determine exec from department for LM requesters
-  const autoExecRole = isLMRequester ? getExecApproverForDepartment(watchedValues.department ?? "") : null;
+  // Auto-determine exec from department - for LM requesters (their chosen department)
+  // and for employees explicitly flagged to skip Line Manager review (their fixed profile department)
+  const autoExecRole = isLMRequester
+    ? getExecApproverForDepartment(watchedValues.department ?? "")
+    : skipsLMRequester
+    ? getExecApproverForDepartment(userDepartment ?? "")
+    : null;
   const autoExec     = autoExecRole ? execUsers.find((m) => m.role === autoExecRole) : null;
 
   useEffect(() => {
@@ -336,10 +344,12 @@ export function RequestForm({
   const selectedLMIsFD    = !isLMRequester && !isFDRequester && !isExecRequester && effectiveLMIsFD;
 
   // Incomplete profile banner: show when both department and LM are unset
-  // (not relevant for LM/FD/exec who manage their own routing)
-  const showIncompleteWarning =
-    !userDepartment && !userLineManager &&
-    !isLMRequester && !isFDRequester && !isExecRequester;
+  // (not relevant for LM/FD/exec who manage their own routing, nor for employees
+  // flagged to skip Line Manager review - they only need a department)
+  const showIncompleteWarning = skipsLMRequester
+    ? !userDepartment
+    : !userDepartment && !userLineManager &&
+      !isLMRequester && !isFDRequester && !isExecRequester;
 
   function onSubmit(values: FormValues) {
     setServerError(null);
@@ -524,6 +534,19 @@ export function RequestForm({
                           {autoExecRole ? `No active ${humanRole(autoExecRole)} found - contact Admin` : "Not determined - contact Admin"}
                         </p>
                       )}
+                    </Field>
+                  ) : skipsLMRequester ? (
+                    <Field label="Executive Approver">
+                      {autoExec ? (
+                        <ReadOnlyValue value={autoExec.name ?? autoExec.email} />
+                      ) : (
+                        <p className="flex h-10 w-full items-center rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-600">
+                          {autoExecRole ? `No active ${humanRole(autoExecRole)} found - contact Admin` : "Not determined - contact Admin"}
+                        </p>
+                      )}
+                      <p className="text-xs text-gray-400 mt-1">
+                        You report directly to an executive - this request skips Line Manager review
+                      </p>
                     </Field>
                   ) : !isExecRequester && (
                     <Field label="Line Manager" error={errors.lineManagerId?.message}>
@@ -864,7 +887,7 @@ export function RequestForm({
                 )}
 
                 {/* Line Manager (for routing) */}
-                {!isLMRequester && !isFDRequester && !isExecRequester && (
+                {!isLMRequester && !isFDRequester && !isExecRequester && !skipsLMRequester && (
                   <Field label="Line Manager" error={errors.lineManagerId?.message}>
                     {showPrefilledLM ? (
                       <>
@@ -911,6 +934,22 @@ export function RequestForm({
                         {autoExecRole ? `No active ${humanRole(autoExecRole)} found - contact Admin` : "Not determined - contact Admin"}
                       </p>
                     )}
+                  </Field>
+                )}
+
+                {/* Executive approver - auto-determined for employees flagged to skip Line Manager review */}
+                {skipsLMRequester && (
+                  <Field label="Executive Approver">
+                    {autoExec ? (
+                      <ReadOnlyValue value={autoExec.name ?? autoExec.email} />
+                    ) : (
+                      <p className="flex h-10 w-full items-center rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-600">
+                        {autoExecRole ? `No active ${humanRole(autoExecRole)} found - contact Admin` : "Not determined - contact Admin"}
+                      </p>
+                    )}
+                    <p className="text-xs text-gray-400 mt-1">
+                      You report directly to an executive - this request skips Line Manager review
+                    </p>
                   </Field>
                 )}
 
@@ -1054,6 +1093,18 @@ export function RequestForm({
                     label="Executive"
                     sub={selectedExec ? (selectedExec.name ?? selectedExec.email) : "Not selected"}
                     state={selectedExec ? "active" : "pending"}
+                  />
+                  <Separator />
+                  <RouteStep label="Finance Director" state="pending" />
+                </>
+              ) : skipsLMRequester ? (
+                <>
+                  <RouteStep label="Line Manager" sub="Skipped - you report directly to an executive" state="skipped" />
+                  <Separator />
+                  <RouteStep
+                    label="Executive"
+                    sub={autoExec ? (autoExec.name ?? autoExec.email) : "Not determined"}
+                    state={autoExec ? "active" : "pending"}
                   />
                   <Separator />
                   <RouteStep label="Finance Director" state="pending" />

@@ -22,6 +22,7 @@ import { createNotification, createNotificationForMany } from "@/lib/notificatio
 import { generateApprovalPdf } from "@/lib/generate-approval-pdf";
 import { getMinNeededByDateString } from "@/lib/format";
 import { generateEntityRequestNumber, resolveEntityFromCompany } from "@/lib/voucher";
+import { getExecApproverForDepartment } from "@/lib/constants/departments";
 
 const EXEC_ROLES: Role[] = ["CEO", "COO", "CHAIRMAN"];
 
@@ -77,10 +78,16 @@ const schema = z.object({
   }
 });
 
-async function getInitialStatus(userRole: Role, lineManagerId?: string): Promise<RequestStatus> {
+async function getInitialStatus(
+  userRole: Role,
+  skipsLineManagerReview: boolean,
+  lineManagerId?: string
+): Promise<RequestStatus> {
   if (userRole === "FINANCE_DIRECTOR") return RequestStatus.PENDING_PAYMENT;
   if (EXEC_ROLES.includes(userRole)) return RequestStatus.FD_REVIEW;
-  if (userRole === "LINE_MANAGER") return RequestStatus.EXEC_REVIEW;
+  // LINE_MANAGER role requesters, and any requester explicitly flagged as reporting
+  // directly to an Executive (e.g. an exec's PA), skip straight to EXEC_REVIEW.
+  if (userRole === "LINE_MANAGER" || skipsLineManagerReview) return RequestStatus.EXEC_REVIEW;
   // EMPLOYEE, FINANCE_TEAM, ADMIN - check if assigned LM is actually FD
   if (lineManagerId) {
     const lm = await db.user.findUnique({
@@ -146,6 +153,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
 
   const isFD = user.role === "FINANCE_DIRECTOR";
   const isLM = user.role === "LINE_MANAGER";
+  const skipsLM = dbUser.skipsLineManagerReview === true;
 
   if (isFD && !data.financeTeamMemberId) {
     return { ok: false, error: "Please assign a Finance Team member to process this request." };
@@ -208,7 +216,22 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     }
   }
 
-  const status = await getInitialStatus(user.role, data.lineManagerId);
+  const status = await getInitialStatus(user.role, skipsLM, data.lineManagerId);
+
+  // For requesters who skip Line Manager review via the explicit flag (not the LINE_MANAGER
+  // role itself, which selects its own exec on the form), resolve the executive automatically
+  // from the requester's department - the same mapping used for LM-selected execs.
+  let autoAssignedExecId: string | undefined;
+  if (status === RequestStatus.EXEC_REVIEW && skipsLM && !isLM) {
+    const execRole = getExecApproverForDepartment(data.department);
+    const execUser = execRole
+      ? await db.user.findFirst({ where: { role: execRole, status: "ACTIVE" }, select: { id: true } })
+      : null;
+    if (!execUser) {
+      return { ok: false, error: "Executive approver could not be determined for your department. Please contact Admin." };
+    }
+    autoAssignedExecId = execUser.id;
+  }
 
   // Generate entity-prefixed, type-coded, monthly-reset request number for this
   // NEW request (e.g. NEG-PMT-2607-0001, NC-RMB-2607-0001). Existing requests
@@ -254,6 +277,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         ? { reimbursementMethod: data.reimbursementMethod }
         : {}),
       ...(isLM && data.execId ? { assignedExecId: data.execId } : {}),
+      ...(autoAssignedExecId ? { assignedExecId: autoAssignedExecId } : {}),
       // Recurring: save duration + totalCycles when frequency is not one-time
       ...(!isReimbursement && resolvedBillingCycle !== "One-time" && data.duration && parseInt(data.duration, 10) >= 2
         ? {
@@ -439,9 +463,10 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         request.id,
         `/approvals/${request.id}`
       );
-    } else if (status === RequestStatus.EXEC_REVIEW && data.execId) {
+    } else if (status === RequestStatus.EXEC_REVIEW && (data.execId ?? autoAssignedExecId)) {
+      const execId = (data.execId ?? autoAssignedExecId)!;
       const exec = await db.user.findUnique({
-        where: { id: data.execId },
+        where: { id: execId },
         select: { email: true },
       });
       if (exec?.email) {
@@ -452,7 +477,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         );
       }
       await createNotification(
-        data.execId,
+        execId,
         "Executive Approval Required",
         `${dbUser.name} submitted a ${requestTypeLabel} for ${data.description} - ${amountStr}`,
         request.id,

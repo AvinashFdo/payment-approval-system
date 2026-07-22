@@ -16,6 +16,7 @@ const schema = z.object({
   lineManagerId: z.string().optional(),
   status: z.enum(["PENDING", "ACTIVE", "INACTIVE"]),
   isSpvSeniorContact: z.boolean().optional(),
+  skipsLineManagerReview: z.boolean().optional(),
 });
 
 export type UpdateUserResult = { ok: true; warning?: string } | { ok: false; error: string };
@@ -38,13 +39,14 @@ export async function updateUser(
     lineManagerId: formData.get("lineManagerId") || undefined,
     status: formData.get("status"),
     isSpvSeniorContact: formData.get("isSpvSeniorContact") === "true",
+    skipsLineManagerReview: formData.get("skipsLineManagerReview") === "true",
   });
 
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
   }
 
-  const { name, email, role, department, lineManagerId, status, isSpvSeniorContact } = parsed.data;
+  const { name, email, role, department, lineManagerId, status, isSpvSeniorContact, skipsLineManagerReview } = parsed.data;
 
   // Duplicate email check — only fail if the email belongs to a different user
   const emailConflict = await db.user.findFirst({
@@ -88,6 +90,9 @@ export async function updateUser(
       department: department ?? null,
       lineManagerId: lineManagerId ?? null,
       isSpvSeniorContact: isSpvSeniorContact ?? false,
+      // Only meaningful for EMPLOYEE (rare direct-to-executive reports, e.g. an exec's PA) -
+      // reset to false for any other role so the flag can't linger unseen after a role change.
+      skipsLineManagerReview: role === "EMPLOYEE" ? (skipsLineManagerReview ?? false) : false,
     },
     select: { id: true, name: true, email: true, role: true },
   });

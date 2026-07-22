@@ -35,6 +35,7 @@ interface Props {
   lineManagerId: string | null;
   status: UserStatus;
   isSpvSeniorContact: boolean;
+  skipsLineManagerReview: boolean;
   lineManagers: LineManager[];
 }
 
@@ -58,7 +59,8 @@ const STATUS_STYLE: Record<UserStatus, string> = {
 export function EditUserForm({
   userId, name, email, role: initialRole, company: initialCompany,
   department: initialDepartment, lineManagerId: initialLineManagerId,
-  status: initialStatus, isSpvSeniorContact: initialIsSpvSeniorContact, lineManagers,
+  status: initialStatus, isSpvSeniorContact: initialIsSpvSeniorContact,
+  skipsLineManagerReview: initialSkipsLineManagerReview, lineManagers,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -66,6 +68,7 @@ export function EditUserForm({
   const [success, setSuccess] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<Role>(initialRole);
+  const [skipsLM, setSkipsLM] = useState(initialSkipsLineManagerReview);
 
   const isGlobalRole = GLOBAL_ROLES.includes(selectedRole);
 
@@ -159,6 +162,29 @@ export function EditUserForm({
           ))}
         </Select>
       </Field>
+
+      {selectedRole === "EMPLOYEE" && (
+        <div className="rounded-lg border border-gray-200 px-3 py-3">
+          <input type="hidden" name="skipsLineManagerReview" value={skipsLM ? "true" : "false"} />
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={skipsLM}
+              onChange={(e) => setSkipsLM(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span>
+              <span className="block text-sm font-medium text-gray-800">
+                Skip Line Manager review (reports directly to an Executive)
+              </span>
+              <span className="block text-xs text-gray-500 mt-0.5">
+                Routes this user&apos;s requests straight to Executive Review, bypassing the Line Manager stage.
+                Intended for rare cases such as an Executive&apos;s direct personal assistant. Off by default.
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
 
       {selectedRole === "FINANCE_TEAM" && (
         <Field label="Receives new Supplier Payment Voucher notifications">

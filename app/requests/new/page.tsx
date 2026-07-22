@@ -32,19 +32,26 @@ export default async function NewRequestPage({ searchParams }: PageProps) {
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
 
-  const [currentUser, lineManagers, financeTeamMembers, execUsers, budgetSources, rawActiveCards] = await Promise.all([
-    db.user.findUnique({
-      where: { id: user.id },
-      select: {
-        department: true,
-        lineManager: { select: { id: true, name: true, role: true } },
-        lastTypedSignature: true,
-        lastUploadedSignature: true,
-      },
-    }),
+  const currentUser = await db.user.findUnique({
+    where: { id: user.id },
+    select: {
+      department: true,
+      lineManager: { select: { id: true, name: true, role: true } },
+      lastTypedSignature: true,
+      lastUploadedSignature: true,
+      skipsLineManagerReview: true,
+    },
+  });
+
+  // Exec users are needed to auto-resolve/display the executive approver for
+  // LM requesters (who pick one) and for employees explicitly flagged to skip
+  // Line Manager review (whose exec is auto-resolved from department instead).
+  const needsExecUsers = isLM || currentUser?.skipsLineManagerReview === true;
+
+  const [lineManagers, financeTeamMembers, execUsers, budgetSources, rawActiveCards] = await Promise.all([
     getLineManagers(),
     isFD ? getFinanceTeamMembers() : Promise.resolve([]),
-    isLM ? getExecUsers(user.company) : Promise.resolve([]),
+    needsExecUsers ? getExecUsers(user.company) : Promise.resolve([]),
     db.budgetSource.findMany({
       where: { isActive: true },
       orderBy: { name: "asc" },
@@ -100,6 +107,7 @@ export default async function NewRequestPage({ searchParams }: PageProps) {
           userDepartment={currentUser?.department ?? null}
           userLineManager={currentUser?.lineManager ?? null}
           userCompany={user.company ?? null}
+          userSkipsLineManagerReview={currentUser?.skipsLineManagerReview === true}
           lineManagers={lineManagers}
           financeTeamMembers={financeTeamMembers}
           execUsers={execUsers}

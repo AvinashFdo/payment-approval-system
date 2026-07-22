@@ -54,6 +54,7 @@ export default async function AdminUserEditPage({ params }: Props) {
                   lineManagerId={target.lineManagerId}
                   status={target.status}
                   isSpvSeniorContact={target.isSpvSeniorContact}
+                  skipsLineManagerReview={target.skipsLineManagerReview}
                   lineManagers={lmChoices}
                 />
               </CardContent>

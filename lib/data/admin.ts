@@ -70,6 +70,7 @@ export async function getUserForEdit(id: string) {
       lineManagerId: true,
       status: true,
       isSpvSeniorContact: true,
+      skipsLineManagerReview: true,
     },
   });
 }

@@ -72,6 +72,11 @@ model User {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
+  // Explicit opt-in: requester reports directly to an Executive with no Line Manager
+  // (e.g. a CEO's personal assistant) - routes their requests straight to EXEC_REVIEW.
+  // Deliberate flag only; never inferred from a missing lineManagerId.
+  skipsLineManagerReview Boolean @default(false)
+
   // Signature reuse for Supplier Payment Vouchers
   lastTypedSignature    String?
   lastUploadedSignature String? // S3 key
