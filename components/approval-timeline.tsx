@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { formatDateTime } from "@/lib/format";
+import { LocalTimestamp } from "@/components/local-timestamp";
 import { skipsExecReviewForDepartment } from "@/lib/constants/departments";
 import type { RequestStatus, ApprovalDecision } from "@prisma/client";
 
@@ -230,7 +230,7 @@ export function ApprovalTimeline(props: ApprovalTimelineProps) {
                 </div>
               )}
               {step.timestamp && (
-                <p className="text-xs text-gray-400 mt-0.5">{formatDateTime(step.timestamp)}</p>
+                <p className="text-xs text-gray-400 mt-0.5"><LocalTimestamp date={step.timestamp} /></p>
               )}
             </div>
           </li>

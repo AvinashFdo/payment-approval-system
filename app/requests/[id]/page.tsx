@@ -9,12 +9,13 @@ import { SpvProgress } from "@/components/spv-detail";
 import { SpvVoucherView } from "@/components/spv-voucher-view";
 import { SpvDecisionActions } from "@/components/spv-decision-actions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { LocalTimestamp } from "@/components/local-timestamp";
 import { getRequestById } from "@/lib/data/requests";
 import { WithdrawButton } from "./withdraw-button";
 import { CancelRecurringButton } from "./cancel-recurring-button";
 import { db } from "@/lib/db";
 import {
-  formatCurrency, formatDate, formatDateTime,
+  formatCurrency, formatDate,
   shortId, humanCompany, getCycleDueDate, downloadUrl,
 } from "@/lib/format";
 
@@ -588,7 +589,7 @@ export default async function RequestDetailPage({ params }: Props) {
                               {ACTION_LABEL[log.action] ?? log.action}
                             </p>
                             <p className="text-xs text-gray-500 mt-0.5">
-                              {actorMap[log.actorId] ?? log.actorId} · {formatDateTime(log.createdAt)}
+                              {actorMap[log.actorId] ?? log.actorId} · <LocalTimestamp date={log.createdAt} />
                             </p>
                           </div>
                         </li>
