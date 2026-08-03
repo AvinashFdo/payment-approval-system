@@ -17,7 +17,7 @@ import { Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency, getMinNeededByDateString, humanRole, sanitizeAmountInput } from "@/lib/format";
 import type { Role } from "@prisma/client";
-import { DEPARTMENTS, getExecApproverForDepartment } from "@/lib/constants/departments";
+import { DEPARTMENTS, getExecApproverForDepartment, skipsExecReviewForDepartment } from "@/lib/constants/departments";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { SpvForm } from "./spv-form";
 import { type RequestTypeChoice } from "./request-type-selector";
@@ -313,15 +313,20 @@ export function RequestForm({
     : null;
   const autoExec     = autoExecRole ? execUsers.find((m) => m.role === autoExecRole) : null;
 
-  useEffect(() => {
-    if (isLMRequester) {
-      setValue("execId", autoExec?.id ?? "");
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoExec?.id, isLMRequester]);
-
   const requestTypeValue = watchedValues.requestType ?? "PAYMENT";
   const isReimbursement  = requestTypeValue === "REIMBURSEMENT";
+
+  // Some departments (e.g. NGES Consultancy) skip Executive Review entirely for
+  // Payment Requests / Reimbursements - goes straight from Line Manager to Finance
+  // Director. Never applies to SUPPLIER_PAYMENT (handled by the separate SpvForm).
+  const deptSkipsExecReview = skipsExecReviewForDepartment(watchedValues.department ?? "", requestTypeValue);
+
+  useEffect(() => {
+    if (isLMRequester) {
+      setValue("execId", deptSkipsExecReview ? "" : (autoExec?.id ?? ""));
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoExec?.id, isLMRequester, deptSkipsExecReview]);
 
   // When switching request type, reset currency to a sensible default
   const prevRequestType = useRef(requestTypeValue);
@@ -367,7 +372,7 @@ export function RequestForm({
         setServerError("Please select a credit card for this reimbursement.");
         return;
       }
-      if (isLMRequester && !values.execId) {
+      if (isLMRequester && !deptSkipsExecReview && !values.execId) {
         setServerError("Executive approver could not be determined for your department. Please contact Admin.");
         return;
       }
@@ -407,7 +412,7 @@ export function RequestForm({
       setServerError("Please upload at least one quotation or invoice.");
       return;
     }
-    if (isLMRequester && !values.execId) {
+    if (isLMRequester && !deptSkipsExecReview && !values.execId) {
       setServerError("Executive approver could not be determined for your department. Please contact Admin.");
       return;
     }
@@ -523,7 +528,16 @@ export function RequestForm({
                   ) : isLMRequester ? (
                     <Field label="Executive Approver">
                       <input type="hidden" {...register("execId")} />
-                      {!watchedValues.department ? (
+                      {deptSkipsExecReview ? (
+                        <>
+                          <p className="flex h-10 w-full items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 text-sm text-indigo-700">
+                            Goes straight to Finance Director
+                          </p>
+                          <p className="text-xs text-gray-400 mt-1">
+                            This department&apos;s requests skip Executive Review
+                          </p>
+                        </>
+                      ) : !watchedValues.department ? (
                         <p className="flex h-10 w-full items-center rounded-md border border-amber-200 bg-amber-50 px-3 text-sm text-amber-600">
                           Select a department to determine approver
                         </p>
@@ -537,7 +551,11 @@ export function RequestForm({
                     </Field>
                   ) : skipsLMRequester ? (
                     <Field label="Executive Approver">
-                      {autoExec ? (
+                      {deptSkipsExecReview ? (
+                        <p className="flex h-10 w-full items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 text-sm text-indigo-700">
+                          Goes straight to Finance Director
+                        </p>
+                      ) : autoExec ? (
                         <ReadOnlyValue value={autoExec.name ?? autoExec.email} />
                       ) : (
                         <p className="flex h-10 w-full items-center rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-600">
@@ -545,7 +563,9 @@ export function RequestForm({
                         </p>
                       )}
                       <p className="text-xs text-gray-400 mt-1">
-                        You report directly to an executive - this request skips Line Manager review
+                        {deptSkipsExecReview
+                          ? "You report directly to an executive and this department skips Executive Review - this request skips both stages"
+                          : "You report directly to an executive - this request skips Line Manager review"}
                       </p>
                     </Field>
                   ) : !isExecRequester && (
@@ -923,7 +943,16 @@ export function RequestForm({
                 {/* Executive approver - auto-determined for LM requesters */}
                 {isLMRequester && (
                   <Field label="Executive Approver">
-                    {!watchedValues.department ? (
+                    {deptSkipsExecReview ? (
+                      <>
+                        <p className="flex h-10 w-full items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 text-sm text-indigo-700">
+                          Goes straight to Finance Director
+                        </p>
+                        <p className="text-xs text-gray-400 mt-1">
+                          This department&apos;s requests skip Executive Review
+                        </p>
+                      </>
+                    ) : !watchedValues.department ? (
                       <p className="flex h-10 w-full items-center rounded-md border border-amber-200 bg-amber-50 px-3 text-sm text-amber-600">
                         Select a department to determine approver
                       </p>
@@ -940,7 +969,11 @@ export function RequestForm({
                 {/* Executive approver - auto-determined for employees flagged to skip Line Manager review */}
                 {skipsLMRequester && (
                   <Field label="Executive Approver">
-                    {autoExec ? (
+                    {deptSkipsExecReview ? (
+                      <p className="flex h-10 w-full items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 text-sm text-indigo-700">
+                        Goes straight to Finance Director
+                      </p>
+                    ) : autoExec ? (
                       <ReadOnlyValue value={autoExec.name ?? autoExec.email} />
                     ) : (
                       <p className="flex h-10 w-full items-center rounded-md border border-red-200 bg-red-50 px-3 text-sm text-red-600">
@@ -948,7 +981,9 @@ export function RequestForm({
                       </p>
                     )}
                     <p className="text-xs text-gray-400 mt-1">
-                      You report directly to an executive - this request skips Line Manager review
+                      {deptSkipsExecReview
+                        ? "You report directly to an executive and this department skips Executive Review - this request skips both stages"
+                        : "You report directly to an executive - this request skips Line Manager review"}
                     </p>
                   </Field>
                 )}
@@ -1089,11 +1124,15 @@ export function RequestForm({
                 <>
                   <RouteStep label="Line Manager" sub="Skipped - you are a Line Manager" state="skipped" />
                   <Separator />
-                  <RouteStep
-                    label="Executive"
-                    sub={selectedExec ? (selectedExec.name ?? selectedExec.email) : "Not selected"}
-                    state={selectedExec ? "active" : "pending"}
-                  />
+                  {deptSkipsExecReview ? (
+                    <RouteStep label="Executive" sub="Skipped - this department skips Executive Review" state="skipped" />
+                  ) : (
+                    <RouteStep
+                      label="Executive"
+                      sub={selectedExec ? (selectedExec.name ?? selectedExec.email) : "Not selected"}
+                      state={selectedExec ? "active" : "pending"}
+                    />
+                  )}
                   <Separator />
                   <RouteStep label="Finance Director" state="pending" />
                 </>
@@ -1101,11 +1140,15 @@ export function RequestForm({
                 <>
                   <RouteStep label="Line Manager" sub="Skipped - you report directly to an executive" state="skipped" />
                   <Separator />
-                  <RouteStep
-                    label="Executive"
-                    sub={autoExec ? (autoExec.name ?? autoExec.email) : "Not determined"}
-                    state={autoExec ? "active" : "pending"}
-                  />
+                  {deptSkipsExecReview ? (
+                    <RouteStep label="Executive" sub="Skipped - this department skips Executive Review" state="skipped" />
+                  ) : (
+                    <RouteStep
+                      label="Executive"
+                      sub={autoExec ? (autoExec.name ?? autoExec.email) : "Not determined"}
+                      state={autoExec ? "active" : "pending"}
+                    />
+                  )}
                   <Separator />
                   <RouteStep label="Finance Director" state="pending" />
                 </>
@@ -1133,7 +1176,11 @@ export function RequestForm({
                     state={effectiveLMName ? "active" : "pending"}
                   />
                   <Separator />
-                  <RouteStep label="Executive" sub="Selected by Line Manager" state="pending" />
+                  {deptSkipsExecReview ? (
+                    <RouteStep label="Executive" sub="Skipped - this department skips Executive Review" state="skipped" />
+                  ) : (
+                    <RouteStep label="Executive" sub="Selected by Line Manager" state="pending" />
+                  )}
                   <Separator />
                   <RouteStep label="Finance Director" state="pending" />
                 </>

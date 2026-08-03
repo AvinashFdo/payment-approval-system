@@ -628,6 +628,8 @@ export default async function RequestDetailPage({ params }: Props) {
                     assignedFinanceMember={request.assignedFinanceMember}
                     assignedExec={request.assignedExec}
                     changesRequestedByStage={request.changesRequestedByStage}
+                    department={request.department}
+                    requestType={request.requestType}
                   />
                 )}
               </CardContent>

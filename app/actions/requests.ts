@@ -22,7 +22,7 @@ import { createNotification, createNotificationForMany } from "@/lib/notificatio
 import { generateApprovalPdf } from "@/lib/generate-approval-pdf";
 import { getMinNeededByDateString } from "@/lib/format";
 import { generateEntityRequestNumber, resolveEntityFromCompany } from "@/lib/voucher";
-import { getExecApproverForDepartment } from "@/lib/constants/departments";
+import { getExecApproverForDepartment, skipsExecReviewForDepartment } from "@/lib/constants/departments";
 
 const EXEC_ROLES: Role[] = ["CEO", "COO", "CHAIRMAN"];
 
@@ -81,13 +81,21 @@ const schema = z.object({
 async function getInitialStatus(
   userRole: Role,
   skipsLineManagerReview: boolean,
+  department: string,
+  requestType: "PAYMENT" | "REIMBURSEMENT",
   lineManagerId?: string
 ): Promise<RequestStatus> {
   if (userRole === "FINANCE_DIRECTOR") return RequestStatus.PENDING_PAYMENT;
   if (EXEC_ROLES.includes(userRole)) return RequestStatus.FD_REVIEW;
   // LINE_MANAGER role requesters, and any requester explicitly flagged as reporting
-  // directly to an Executive (e.g. an exec's PA), skip straight to EXEC_REVIEW.
-  if (userRole === "LINE_MANAGER" || skipsLineManagerReview) return RequestStatus.EXEC_REVIEW;
+  // directly to an Executive (e.g. an exec's PA), skip straight to EXEC_REVIEW - unless
+  // this department's PAYMENT/REIMBURSEMENT chain skips Executive Review entirely, in
+  // which case they skip straight to FD_REVIEW instead.
+  if (userRole === "LINE_MANAGER" || skipsLineManagerReview) {
+    return skipsExecReviewForDepartment(department, requestType)
+      ? RequestStatus.FD_REVIEW
+      : RequestStatus.EXEC_REVIEW;
+  }
   // EMPLOYEE, FINANCE_TEAM, ADMIN - check if assigned LM is actually FD
   if (lineManagerId) {
     const lm = await db.user.findUnique({
@@ -154,6 +162,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
   const isFD = user.role === "FINANCE_DIRECTOR";
   const isLM = user.role === "LINE_MANAGER";
   const skipsLM = dbUser.skipsLineManagerReview === true;
+  const deptSkipsExec = skipsExecReviewForDepartment(data.department, data.requestType);
 
   if (isFD && !data.financeTeamMemberId) {
     return { ok: false, error: "Please assign a Finance Team member to process this request." };
@@ -167,13 +176,14 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     return { ok: false, error: "Please select a credit card for this reimbursement." };
   }
 
-  // LINE_MANAGER must select an executive
-  if (isLM && !data.execId) {
+  // LINE_MANAGER must select an executive - not required when this department's
+  // PAYMENT/REIMBURSEMENT chain skips Executive Review entirely
+  if (isLM && !data.execId && !deptSkipsExec) {
     return { ok: false, error: "Please select an executive approver." };
   }
 
   // Validate exec selection for LM requesters
-  if (isLM && data.execId) {
+  if (isLM && data.execId && !deptSkipsExec) {
     const exec = await db.user.findUnique({
       where: { id: data.execId },
       select: { role: true, status: true },
@@ -216,7 +226,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     }
   }
 
-  const status = await getInitialStatus(user.role, skipsLM, data.lineManagerId);
+  const status = await getInitialStatus(user.role, skipsLM, data.department, data.requestType, data.lineManagerId);
 
   // For requesters who skip Line Manager review via the explicit flag (not the LINE_MANAGER
   // role itself, which selects its own exec on the form), resolve the executive automatically
@@ -276,7 +286,7 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
       ...(isFD && isReimbursement && data.reimbursementMethod
         ? { reimbursementMethod: data.reimbursementMethod }
         : {}),
-      ...(isLM && data.execId ? { assignedExecId: data.execId } : {}),
+      ...(isLM && data.execId && !deptSkipsExec ? { assignedExecId: data.execId } : {}),
       ...(autoAssignedExecId ? { assignedExecId: autoAssignedExecId } : {}),
       // Recurring: save duration + totalCycles when frequency is not one-time
       ...(!isReimbursement && resolvedBillingCycle !== "One-time" && data.duration && parseInt(data.duration, 10) >= 2

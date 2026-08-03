@@ -80,7 +80,7 @@ export function requestSubmittedToLM(
   const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`New ${label} - Your Approval Required`)}
-    ${para(`<strong>${requesterName}</strong> has submitted an expense ${isReimbursement ? "reimbursement" : "payment request"} that requires your approval.`)}
+    ${para(`<strong>${requesterName}</strong> has submitted ${isReimbursement ? "an expense reimbursement" : "a payment request"} that requires your approval.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -101,7 +101,7 @@ export function requestSubmittedToFD(
   const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`New ${label} - Finance Director Approval Required`)}
-    ${para(`<strong>${requesterName}</strong> has submitted an expense ${isReimbursement ? "reimbursement" : "payment request"} (Line Manager stage bypassed - requester is a Line Manager).`)}
+    ${para(`<strong>${requesterName}</strong> has submitted ${isReimbursement ? "an expense reimbursement" : "a payment request"} (Line Manager stage bypassed - requester is a Line Manager).`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -146,7 +146,7 @@ export function fdApprovedToFinanceTeam(
   const ctaLabel = isReimbursement ? "Process Reimbursement →" : "Process Payment →";
   return layout(`
     ${heading(`${label} Assigned to You`)}
-    ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been approved by the Finance Director and assigned to you for processing.`)}
+    ${para(`${isReimbursement ? "An expense reimbursement" : "A payment request"} from <strong>${requesterName}</strong> has been approved by the Finance Director and assigned to you for processing.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -212,7 +212,7 @@ export function paymentCompletedToFD(
 ): string {
   return layout(`
     ${heading(isReimbursement ? "Reimbursement Processed" : "Payment Completed")}
-    ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been ${isReimbursement ? "processed" : "completed"} by <strong>${financeTeamName}</strong>.`)}
+    ${para(`${isReimbursement ? "An expense reimbursement" : "A payment request"} from <strong>${requesterName}</strong> has been ${isReimbursement ? "processed" : "completed"} by <strong>${financeTeamName}</strong>.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -234,7 +234,7 @@ export function execApprovalRequired(
   const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`${label} - Your Executive Approval Required`)}
-    ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been approved by the Line Manager and is now awaiting your executive sign-off.`)}
+    ${para(`${isReimbursement ? "An expense reimbursement" : "A payment request"} from <strong>${requesterName}</strong> has been approved by the Line Manager and is now awaiting your executive sign-off.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
@@ -256,12 +256,35 @@ export function execApprovedToFD(
   const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
   return layout(`
     ${heading(`${label} Approved by Executive - Your Review Required`)}
-    ${para(`An expense ${isReimbursement ? "reimbursement" : "payment request"} from <strong>${requesterName}</strong> has been approved by <strong>${execName}</strong> and is now awaiting your review.`)}
+    ${para(`${isReimbursement ? "An expense reimbursement" : "A payment request"} from <strong>${requesterName}</strong> has been approved by <strong>${execName}</strong> and is now awaiting your review.`)}
     ${detailBox([
       ["Request ID", requestNumber],
       ["Description", description],
       ["Amount", amount],
       ["Approved by", execName],
+    ])}
+    ${ctaButton("Review & Approve →", requestUrl)}
+  `);
+}
+
+export function lmApprovedSkipExecToFD(
+  requesterName: string,
+  lmName: string,
+  description: string,
+  amount: string,
+  requestNumber: string,
+  requestUrl: string,
+  isReimbursement?: boolean
+): string {
+  const label = isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request";
+  return layout(`
+    ${heading(`${label} - Your Review Required`)}
+    ${para(`${isReimbursement ? "An expense reimbursement" : "A payment request"} from <strong>${requesterName}</strong> has been approved by the Line Manager, <strong>${lmName}</strong>. This department's requests skip Executive Review, so it is now awaiting your review.`)}
+    ${detailBox([
+      ["Request ID", requestNumber],
+      ["Description", description],
+      ["Amount", amount],
+      ["Approved by", lmName],
     ])}
     ${ctaButton("Review & Approve →", requestUrl)}
   `);

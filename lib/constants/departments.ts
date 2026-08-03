@@ -55,3 +55,15 @@ export function getEntityForDepartment(department: string): Entity | null {
   if (!exec) return null;
   return exec === "CEO" ? "NEG" : "NC";
 }
+
+// --- Executive Review skip (Payment Requests / Reimbursements only) ---
+// Departments listed here skip Executive Review entirely for PAYMENT/REIMBURSEMENT
+// requests, going straight from Line Manager to Finance Director. This is a routing
+// rule only - it does NOT change what getExecApproverForDepartment returns (still
+// used for display/historical purposes), and it never applies to SUPPLIER_PAYMENT,
+// which always uses the separate SPV exec mapping above.
+const NO_EXEC_REVIEW_DEPARTMENTS = new Set<string>(["NGES Consultancy"]);
+
+export function skipsExecReviewForDepartment(department: string, requestType: string): boolean {
+  return requestType !== "SUPPLIER_PAYMENT" && NO_EXEC_REVIEW_DEPARTMENTS.has(department);
+}

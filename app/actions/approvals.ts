@@ -5,7 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { ApprovalDecision, ApprovalStage, RequestStatus, Prisma } from "@prisma/client";
-import { getExecApproverForDepartment } from "@/lib/constants/departments";
+import { getExecApproverForDepartment, skipsExecReviewForDepartment } from "@/lib/constants/departments";
 import { getExchangeRate } from "@/lib/exchange-rate";
 import { sendEmail } from "@/lib/email";
 import {
@@ -16,6 +16,7 @@ import {
   execApprovedToFD,
   execRejectedToRequester,
   changesRequestedToRequester,
+  lmApprovedSkipExecToFD,
 } from "@/lib/email-templates";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
 import { generateApprovalPdf } from "@/lib/generate-approval-pdf";
@@ -58,13 +59,17 @@ export async function submitApproval(
     return { ok: false, error: "Please provide a reason when requesting changes." };
   }
 
-  // LM must provide an exec when approving
-  if (stage === ApprovalStage.LINE_MANAGER && decision === ApprovalDecision.APPROVED && !assignedExecId) {
+  // Departments whose PAYMENT/REIMBURSEMENT chain skips Executive Review entirely -
+  // LM approval goes straight to FD_REVIEW, no exec is assigned or required
+  const skipsExec = skipsExecReviewForDepartment(request.department ?? "", request.requestType);
+
+  // LM must provide an exec when approving - unless this department skips Executive Review
+  if (stage === ApprovalStage.LINE_MANAGER && decision === ApprovalDecision.APPROVED && !assignedExecId && !skipsExec) {
     return { ok: false, error: "Executive approver could not be determined. Please contact Admin." };
   }
 
   // Verify exec role matches department mapping (tamper protection)
-  if (stage === ApprovalStage.LINE_MANAGER && decision === ApprovalDecision.APPROVED && assignedExecId) {
+  if (stage === ApprovalStage.LINE_MANAGER && decision === ApprovalDecision.APPROVED && assignedExecId && !skipsExec) {
     const expectedRole = getExecApproverForDepartment(request.department ?? "");
     if (expectedRole) {
       const execUser = await db.user.findUnique({ where: { id: assignedExecId }, select: { role: true } });
@@ -104,7 +109,7 @@ export async function submitApproval(
   } else if (decision === ApprovalDecision.CHANGES_REQUESTED) {
     newStatus = RequestStatus.CHANGES_REQUESTED;
   } else if (stage === ApprovalStage.LINE_MANAGER) {
-    newStatus = RequestStatus.EXEC_REVIEW;
+    newStatus = skipsExec ? RequestStatus.FD_REVIEW : RequestStatus.EXEC_REVIEW;
   } else if (stage === ApprovalStage.EXEC) {
     newStatus = RequestStatus.FD_REVIEW;
   } else {
@@ -116,7 +121,7 @@ export async function submitApproval(
     data: {
       status: newStatus,
       ...(assignedFinanceMemberId ? { assignedFinanceMemberId } : {}),
-      ...(assignedExecId && stage === ApprovalStage.LINE_MANAGER ? { assignedExecId } : {}),
+      ...(assignedExecId && stage === ApprovalStage.LINE_MANAGER && !skipsExec ? { assignedExecId } : {}),
       ...(decision === ApprovalDecision.CHANGES_REQUESTED ? { changesRequestedByStage: stage } : {}),
       ...(creditCardId && stage === ApprovalStage.FINANCE_DIRECTOR && decision === ApprovalDecision.APPROVED
         ? { creditCardId }
@@ -230,6 +235,34 @@ export async function submitApproval(
           assignedExecId,
           "Executive Approval Required",
           `${request.requester.name}'s request for ${request.description} needs your sign-off`,
+          requestId,
+          `/approvals/${requestId}`
+        );
+      } else if (decision === ApprovalDecision.APPROVED && skipsExec) {
+        // This department skips Executive Review - forward straight to Finance Director
+        const fds = await db.user.findMany({
+          where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" },
+          select: { id: true, email: true },
+        });
+        if (fds.length > 0) {
+          await sendEmail(
+            fds.map((u) => u.email),
+            `${isReimbursement ? 'Expense reimbursement' : 'Payment request'} approved by Line Manager - needs your review`,
+            lmApprovedSkipExecToFD(
+              request.requester.name,
+              approverName,
+              request.description,
+              amountStr,
+              request.requestNumber,
+              requestUrl,
+              isReimbursement
+            )
+          );
+        }
+        await createNotificationForMany(
+          fds.map((u) => u.id),
+          "Line Manager Approved - Your Review Required",
+          `${request.requester.name}'s request for ${request.description} was approved by ${approverName}`,
           requestId,
           `/approvals/${requestId}`
         );

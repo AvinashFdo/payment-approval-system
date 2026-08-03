@@ -345,6 +345,8 @@ export default async function ApprovalDetailPage({ params }: Props) {
                   assignedFinanceMember={request.assignedFinanceMember}
                   assignedExec={request.assignedExec}
                   changesRequestedByStage={request.changesRequestedByStage}
+                  department={request.department}
+                  requestType={request.requestType}
                 />
               </CardContent>
             </Card>
@@ -369,6 +371,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
                       role: m.role,
                     }))}
                     department={request.department ?? undefined}
+                    requestType={request.requestType}
                     activeCards={activeCards}
                     isReimbursement={isReimbursement}
                     totalCycles={request.totalCycles ?? undefined}

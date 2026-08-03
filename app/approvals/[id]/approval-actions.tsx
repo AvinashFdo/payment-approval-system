@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { formatCurrency, humanRole } from "@/lib/format";
-import { getExecApproverForDepartment } from "@/lib/constants/departments";
+import { getExecApproverForDepartment, skipsExecReviewForDepartment } from "@/lib/constants/departments";
 
 type ApprovalStage = "LINE_MANAGER" | "EXEC" | "FINANCE_DIRECTOR";
 type ApprovalDecision = "APPROVED" | "REJECTED" | "CHANGES_REQUESTED";
@@ -41,6 +41,7 @@ interface Props {
   financeTeamMembers: FinanceTeamMember[];
   execUsers: ExecUser[];
   department?: string;
+  requestType?: string;
   activeCards?: CardOption[];
   isReimbursement?: boolean;
   totalCycles?: number;
@@ -134,7 +135,7 @@ function CardPickerModal({
 
 export function ApprovalActions({
   requestId, requesterId, stage, isFinanceDirector, isLineManager,
-  financeTeamMembers, execUsers, department, activeCards = [],
+  financeTeamMembers, execUsers, department, requestType, activeCards = [],
   isReimbursement = false,
   totalCycles, amount, currency, billingCycle,
 }: Props) {
@@ -143,8 +144,12 @@ export function ApprovalActions({
   const [comment, setComment] = useState("");
   const [assignedId, setAssignedId] = useState("");
 
-  // Auto-determine exec from requester's department
-  const autoExecRole  = isLineManager ? getExecApproverForDepartment(department ?? "") : null;
+  // This department's PAYMENT/REIMBURSEMENT chain skips Executive Review entirely -
+  // approving as Line Manager goes straight to Finance Director, no exec involved
+  const skipsExec = isLineManager && skipsExecReviewForDepartment(department ?? "", requestType ?? "");
+
+  // Auto-determine exec from requester's department (not applicable when skipping Executive Review)
+  const autoExecRole  = isLineManager && !skipsExec ? getExecApproverForDepartment(department ?? "") : null;
   const autoExec      = autoExecRole ? execUsers.find((m) => m.role === autoExecRole) : null;
   const assignedExecId = autoExec?.id ?? "";
   const [selectedCardId, setSelectedCardId] = useState("");
@@ -169,7 +174,7 @@ export function ApprovalActions({
       setError("Please select a credit card for this reimbursement.");
       return;
     }
-    if (isLineManager && decision === "APPROVED" && !assignedExecId) {
+    if (isLineManager && decision === "APPROVED" && !assignedExecId && !skipsExec) {
       setError("Executive approver could not be determined for this department. Please contact Admin.");
       return;
     }
@@ -189,7 +194,7 @@ export function ApprovalActions({
         stage,
         comment,
         decision === "APPROVED" && isFinanceDirector ? assignedId : undefined,
-        decision === "APPROVED" && isLineManager ? assignedExecId : undefined,
+        decision === "APPROVED" && isLineManager && !skipsExec ? assignedExecId : undefined,
         cardId,
         isFinanceDirector && isReimbursement ? reimbursementMethod : undefined,
       );
@@ -231,24 +236,36 @@ export function ApprovalActions({
 
       {/* ── LM-only: executive approver (auto-determined) ───────────────── */}
       {isLineManager && (
-        <div className="space-y-1.5">
-          <Label>Executive Approver</Label>
-          {!department ? (
-            <p className="text-sm text-amber-600 bg-amber-50 rounded-md px-3 py-2">
-              No department set on this request - cannot determine executive approver.
+        skipsExec ? (
+          <div className="space-y-1.5">
+            <Label>Approval Routing</Label>
+            <p className="flex h-10 w-full items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 text-sm text-indigo-700">
+              Goes straight to Finance Director
             </p>
-          ) : autoExec ? (
-            <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
-              {autoExec.name}
+            <p className="text-xs text-gray-500">
+              This department&apos;s requests skip Executive Review.
             </p>
-          ) : (
-            <p className="text-sm text-red-600 bg-red-50 rounded-md px-3 py-2">
-              {autoExecRole
-                ? `No active ${humanRole(autoExecRole)} found - cannot approve. Contact Admin.`
-                : `No executive mapping for department "${department}" - contact Admin.`}
-            </p>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <Label>Executive Approver</Label>
+            {!department ? (
+              <p className="text-sm text-amber-600 bg-amber-50 rounded-md px-3 py-2">
+                No department set on this request - cannot determine executive approver.
+              </p>
+            ) : autoExec ? (
+              <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
+                {autoExec.name}
+              </p>
+            ) : (
+              <p className="text-sm text-red-600 bg-red-50 rounded-md px-3 py-2">
+                {autoExecRole
+                  ? `No active ${humanRole(autoExecRole)} found - cannot approve. Contact Admin.`
+                  : `No executive mapping for department "${department}" - contact Admin.`}
+              </p>
+            )}
+          </div>
+        )
       )}
 
       {/* ── FD-only: payment card + finance team assignment ──────────────── */}

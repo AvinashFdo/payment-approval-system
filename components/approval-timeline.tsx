@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/format";
+import { skipsExecReviewForDepartment } from "@/lib/constants/departments";
 import type { RequestStatus, ApprovalDecision } from "@prisma/client";
 
 interface Approval {
@@ -19,6 +20,8 @@ interface ApprovalTimelineProps {
   assignedFinanceMember?: { name: string } | null;
   assignedExec?: { name: string } | null;
   changesRequestedByStage?: string | null;
+  department?: string | null;
+  requestType?: string;
 }
 
 const DECISION_LABEL: Record<ApprovalDecision, string> = {
@@ -46,9 +49,10 @@ interface TimelineStep {
 }
 
 function buildSteps(props: ApprovalTimelineProps): TimelineStep[] {
-  const { status, requesterRole, approvals, requesterName, createdAt, assignedFinanceMember, assignedExec, changesRequestedByStage } = props;
+  const { status, requesterRole, approvals, requesterName, createdAt, assignedFinanceMember, assignedExec, changesRequestedByStage, department, requestType } = props;
   const isLMRequester = requesterRole === "LINE_MANAGER";
   const isExecRequester = EXEC_ROLES.includes(requesterRole);
+  const deptSkipsExec = skipsExecReviewForDepartment(department ?? "", requestType ?? "");
 
   const lmApproval = approvals.find((a) => a.stage === "LINE_MANAGER");
   const execApproval = approvals.find((a) => a.stage === "EXEC");
@@ -95,8 +99,10 @@ function buildSteps(props: ApprovalTimelineProps): TimelineStep[] {
       label: "Executive Review",
       sublabel: isExecRequester
         ? "Skipped - requester is an executive"
+        : deptSkipsExec
+        ? "Skipped - this department skips Executive Review"
         : execApproval?.approver.name ?? assignedExec?.name,
-      stageStatus: isExecRequester
+      stageStatus: isExecRequester || deptSkipsExec
         ? "skipped"
         : execApproval
         ? "done"
