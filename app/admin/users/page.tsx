@@ -3,7 +3,7 @@ import { requireRole } from "@/lib/session";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { getUsersForAdmin } from "@/lib/data/admin";
-import { humanRole, humanCompany } from "@/lib/format";
+import { humanRole, humanCompany, humanDepartment } from "@/lib/format";
 import { AddUserForm } from "./add-user-form";
 
 interface Props {
@@ -156,7 +156,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-600">{humanCompany(u.company)}</td>
-                    <td className="px-4 py-3 text-xs text-gray-600">{u.department ?? <span className="text-gray-300">-</span>}</td>
+                    <td className="px-4 py-3 text-xs text-gray-600">{u.department ? humanDepartment(u.department) : <span className="text-gray-300">-</span>}</td>
                     <td className="px-4 py-3 text-xs text-gray-600">{u.lineManager?.name ?? <span className="text-gray-300">-</span>}</td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_BADGE[u.status as UserStatus] ?? "bg-gray-100 text-gray-500"}`}>

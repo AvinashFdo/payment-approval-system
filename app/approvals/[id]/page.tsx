@@ -11,7 +11,7 @@ import { getCardMonthBalance } from "@/lib/card-balance";
 import { db } from "@/lib/db";
 import { ApprovalActions } from "./approval-actions";
 import {
-  formatCurrency, formatDate, shortId, humanCompany, downloadUrl,
+  formatCurrency, formatDate, shortId, humanCompany, humanDepartment, downloadUrl,
 } from "@/lib/format";
 type ApprovalStage = "LINE_MANAGER" | "EXEC" | "FINANCE_DIRECTOR";
 
@@ -87,7 +87,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
         { label: "Expense Description", value: request.description },
         { label: "Amount",              value: formatCurrency(Number(request.amount), request.currency) },
         { label: "Currency",            value: request.currency },
-        { label: "Department",          value: request.department },
+        { label: "Department",          value: humanDepartment(request.department) },
         { label: "Company",             value: humanCompany(request.company) },
       ]
     : [
@@ -96,7 +96,7 @@ export default async function ApprovalDetailPage({ params }: Props) {
         { label: "Amount",               value: formatCurrency(Number(request.amount), request.currency) },
         { label: "Payment Frequency",    value: request.billingCycle },
         { label: "Currency",             value: request.currency },
-        { label: "Department",           value: request.department },
+        { label: "Department",           value: humanDepartment(request.department) },
         { label: "Company",              value: humanCompany(request.company) },
         { label: "Needed By",            value: formatDate(request.neededByDate) },
       ];

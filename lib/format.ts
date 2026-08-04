@@ -112,6 +112,19 @@ export function humanCompany(company: string | null | undefined): string {
   return COMPANY_LABEL[company] ?? company;
 }
 
+// ── Department labels ────────────────────────────────────────────────────────
+// Display-only relabeling - the underlying stored department string (User.department,
+// PaymentRequest.department, dropdown option value) never changes. Add an entry here
+// when a department's raw stored name needs a clearer on-screen label, without a
+// data migration on existing users/requests.
+
+const DEPARTMENT_LABEL: Record<string, string> = {};
+
+export function humanDepartment(department: string | null | undefined): string {
+  if (!department) return "-";
+  return DEPARTMENT_LABEL[department] ?? department;
+}
+
 // ── Card balance entry type labels ─────────────────────────────────────────────
 // BANK_REPAYMENT displays as "Top Up" - the DB enum value is unchanged to avoid a migration.
 

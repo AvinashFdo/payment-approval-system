@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { formatCurrency, humanRole, sanitizeAmountInput } from "@/lib/format";
+import { formatCurrency, humanRole, humanDepartment, sanitizeAmountInput } from "@/lib/format";
 import { getEntityForDepartment, getSpvExecApprover } from "@/lib/constants/departments";
 import { SignatureCapture, type SignaturePayload } from "@/components/signature-capture";
 import {
@@ -327,7 +327,7 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
                       TODO: FD to confirm whether this is requester dept or separate accounting dept */}
                   <input type="hidden" {...register("accountingDept")} />
                   <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
-                    {userDepartment ?? "- Not assigned -"}
+                    {userDepartment ? humanDepartment(userDepartment) : "- Not assigned -"}
                   </p>
                 </Field>
                 <Field label="Project / Activity Code" required error={errors.projectCode?.message}>
@@ -512,7 +512,7 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
                 </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-gray-500 shrink-0">Department</dt>
-                  <dd className="text-gray-900 text-right font-medium truncate">{userDepartment ?? "-"}</dd>
+                  <dd className="text-gray-900 text-right font-medium truncate">{humanDepartment(userDepartment)}</dd>
                 </div>
               </div>
 

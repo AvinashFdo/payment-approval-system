@@ -3,7 +3,7 @@ import { join, extname } from "path";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { db } from "./db";
-import { formatDate, humanCompany } from "./format";
+import { formatDate, humanCompany, humanDepartment } from "./format";
 import { getEntityForDepartment } from "./constants/departments";
 import { getS3ObjectBytes } from "./s3-upload";
 import { uploadGeneratedPdf } from "./upload";
@@ -185,7 +185,7 @@ export async function generateVoucherPdf(requestId: string): Promise<Buffer> {
   y = kvTable(doc, [
     ["GL Account", request.glAccount ?? "-"],
     ["Cost Centre", request.costCentre ?? "-"],
-    ["Department", request.accountingDept ?? "-"],
+    ["Department", humanDepartment(request.accountingDept)],
     ["Project / Activity Code", request.projectCode ?? "-"],
   ], y);
 

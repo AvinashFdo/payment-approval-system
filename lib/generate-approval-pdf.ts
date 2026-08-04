@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { db } from "./db";
-import { getCycleDueDate, formatDate, humanCompany } from "./format";
+import { getCycleDueDate, formatDate, humanCompany, humanDepartment } from "./format";
 
 const INDIGO: [number, number, number] = [79, 70, 229];
 const INDIGO_LIGHT: [number, number, number] = [238, 242, 255];
@@ -90,7 +90,7 @@ export async function generateApprovalPdf(requestId: string): Promise<Buffer> {
     ["Request ID", request.requestNumber ?? request.id.slice(0, 8)],
     ["Requester", request.requester.name ?? "-"],
     ["Company", humanCompany(request.requester.company)],
-    ["Department", request.department ?? "-"],
+    ["Department", humanDepartment(request.department)],
     ["Type", isReimbursement ? "Expense Reimbursement" : "Credit Card Payment Request"],
     ["Description", request.description],
     ["Amount", `${request.currency} ${Number(request.amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`],

@@ -1,6 +1,6 @@
-import { DEPARTMENTS } from "@/lib/constants/departments";
+import { SELECTABLE_DEPARTMENTS } from "@/lib/constants/departments";
 
-/** Returns department names. The company parameter is accepted for API compatibility but ignored - departments are defined in lib/constants/departments.ts. */
+/** Returns selectable department names (retired departments excluded). The company parameter is accepted for API compatibility but ignored - departments are defined in lib/constants/departments.ts. */
 export async function getDepartments(): Promise<string[]> {
-  return [...DEPARTMENTS];
+  return [...SELECTABLE_DEPARTMENTS];
 }

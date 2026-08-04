@@ -6,9 +6,9 @@ import { updateUser } from "@/app/actions/admin";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { DEPARTMENTS } from "@/lib/constants/departments";
+import { SELECTABLE_DEPARTMENTS } from "@/lib/constants/departments";
 import { Button } from "@/components/ui/button";
-import { humanRole } from "@/lib/format";
+import { humanRole, humanDepartment } from "@/lib/format";
 
 type Role = "EMPLOYEE" | "LINE_MANAGER" | "FINANCE_DIRECTOR" | "FINANCE_TEAM" | "ADMIN" | "CHAIRMAN" | "CEO" | "COO";
 type UserStatus = "PENDING" | "ACTIVE" | "INACTIVE";
@@ -71,6 +71,15 @@ export function EditUserForm({
   const [skipsLM, setSkipsLM] = useState(initialSkipsLineManagerReview);
 
   const isGlobalRole = GLOBAL_ROLES.includes(selectedRole);
+
+  // Retired departments (e.g. "L3 - Pathway Programme") are excluded from selection
+  // for everyone else, but a user currently assigned to one must still see their own
+  // value here - otherwise this uncontrolled <select> would silently fall back to no
+  // selection and a save without touching this field would blank out their department.
+  const departmentOptions =
+    initialDepartment && !SELECTABLE_DEPARTMENTS.includes(initialDepartment)
+      ? [initialDepartment, ...SELECTABLE_DEPARTMENTS]
+      : SELECTABLE_DEPARTMENTS;
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -148,8 +157,8 @@ export function EditUserForm({
       <Field label="Department">
         <Select name="department" defaultValue={initialDepartment ?? ""}>
           <option value="">- Not assigned -</option>
-          {DEPARTMENTS.map((d) => (
-            <option key={d} value={d}>{d}</option>
+          {departmentOptions.map((d) => (
+            <option key={d} value={d}>{humanDepartment(d)}</option>
           ))}
         </Select>
       </Field>

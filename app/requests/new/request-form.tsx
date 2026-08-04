@@ -15,9 +15,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatCurrency, getMinNeededByDateString, humanRole, sanitizeAmountInput } from "@/lib/format";
+import { formatCurrency, getMinNeededByDateString, humanRole, humanDepartment, sanitizeAmountInput } from "@/lib/format";
 import type { Role } from "@prisma/client";
-import { DEPARTMENTS, getExecApproverForDepartment, skipsExecReviewForDepartment } from "@/lib/constants/departments";
+import { SELECTABLE_DEPARTMENTS, getExecApproverForDepartment, skipsExecReviewForDepartment } from "@/lib/constants/departments";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { SpvForm } from "./spv-form";
 import { type RequestTypeChoice } from "./request-type-selector";
@@ -487,13 +487,13 @@ export function RequestForm({
                       <>
                         {/* Hidden input keeps the value in RHF for form submission */}
                         <input type="hidden" {...register("department")} />
-                        <ReadOnlyValue value={userDepartment} />
+                        <ReadOnlyValue value={humanDepartment(userDepartment)} />
                       </>
                     ) : (
                       <Select {...register("department")} defaultValue="">
                         <option value="">- Not assigned -</option>
-                        {DEPARTMENTS.map((d) => (
-                          <option key={d} value={d}>{d}</option>
+                        {SELECTABLE_DEPARTMENTS.map((d) => (
+                          <option key={d} value={d}>{humanDepartment(d)}</option>
                         ))}
                       </Select>
                     )}
@@ -584,7 +584,7 @@ export function RequestForm({
                           <option value="">Select line manager</option>
                           {lineManagers.map((lm) => (
                             <option key={lm.id} value={lm.id}>
-                              {lm.name}{lm.department ? ` - ${lm.department}` : ""}
+                              {lm.name}{lm.department ? ` - ${humanDepartment(lm.department)}` : ""}
                             </option>
                           ))}
                         </Select>
@@ -791,13 +791,13 @@ export function RequestForm({
                     {userDepartment ? (
                       <>
                         <input type="hidden" {...register("department")} />
-                        <ReadOnlyValue value={userDepartment} />
+                        <ReadOnlyValue value={humanDepartment(userDepartment)} />
                       </>
                     ) : (
                       <Select {...register("department")} defaultValue="">
                         <option value="">- Not assigned -</option>
-                        {DEPARTMENTS.map((d) => (
-                          <option key={d} value={d}>{d}</option>
+                        {SELECTABLE_DEPARTMENTS.map((d) => (
+                          <option key={d} value={d}>{humanDepartment(d)}</option>
                         ))}
                       </Select>
                     )}
@@ -920,7 +920,7 @@ export function RequestForm({
                         <option value="">Select line manager</option>
                         {lineManagers.map((lm) => (
                           <option key={lm.id} value={lm.id}>
-                            {lm.name}{lm.department ? ` - ${lm.department}` : ""}
+                            {lm.name}{lm.department ? ` - ${humanDepartment(lm.department)}` : ""}
                           </option>
                         ))}
                       </Select>

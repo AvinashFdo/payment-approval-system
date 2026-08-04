@@ -4,7 +4,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { RequestTypeBadge } from "@/components/request-type-badge";
 import { TableActionButton } from "@/components/table-action-button";
 import { getPendingApprovals } from "@/lib/data/requests";
-import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
+import { formatCurrency, formatDate, shortId, humanCompany, humanDepartment } from "@/lib/format";
 import { ApprovalsFilters } from "./approvals-filters";
 
 const SPV_STATUSES = ["SPV_AWAITING_VERIFICATION", "SPV_AWAITING_APPROVAL", "SPV_AWAITING_FD"];
@@ -145,7 +145,7 @@ export default async function ApprovalsPage({ searchParams }: Props) {
                         <td className="px-4 py-3 text-gray-600 max-w-[120px] truncate">{req.vendor ?? req.payeeName ?? "-"}</td>
                         <td className="px-4 py-3 text-xs">
                           <div className="font-medium text-gray-800">{req.requester.name}</div>
-                          <div className="text-gray-400 whitespace-nowrap">{req.requester.department ?? humanCompany(req.requester.company)}</div>
+                          <div className="text-gray-400 whitespace-nowrap">{req.requester.department ? humanDepartment(req.requester.department) : humanCompany(req.requester.company)}</div>
                         </td>
                         <td className="px-4 py-3 text-right font-medium text-gray-900 tabular-nums">
                           {formatCurrency(Number(req.amount), req.currency)}

@@ -19,7 +19,7 @@ import {
   PendingSignatureBody,
   SignatureValueMark,
 } from "@/components/spv-detail";
-import { downloadUrl, sanitizeAmountInput } from "@/lib/format";
+import { downloadUrl, humanDepartment, sanitizeAmountInput } from "@/lib/format";
 
 const CURRENCIES = [
   { value: "USD", label: "USD - US Dollar" },
@@ -262,7 +262,7 @@ export function SpvEditForm({
                 {/* Department auto-fills from the requester profile and is read-only. */}
                 <input type="hidden" {...register("accountingDept")} />
                 <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
-                  {userDepartment ?? "- Not assigned -"}
+                  {userDepartment ? humanDepartment(userDepartment) : "- Not assigned -"}
                 </p>
               </Field>
               <Field label="Project / Activity Code" required error={errors.projectCode?.message}><Input {...register("projectCode")} /></Field>

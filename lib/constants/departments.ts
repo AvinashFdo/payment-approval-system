@@ -16,6 +16,8 @@ const DEPARTMENT_CONFIG: DepartmentConfig[] = [
   { name: "NEXT Campus Development",  execApprover: "COO"      },
   { name: "NEXT Campus Marketing",    execApprover: "COO"      },
   { name: "Dubai Office",             execApprover: "CEO"      },
+  { name: "DXB Operations",           execApprover: "CEO"      },
+  { name: "L3 - Pathway Program",     execApprover: "COO"      },
 ];
 
 export const DEPARTMENTS = DEPARTMENT_CONFIG.map((d) => d.name) as readonly string[];
@@ -25,6 +27,17 @@ export type Department = (typeof DEPARTMENTS)[number];
 export function getExecApproverForDepartment(department: string): ExecApproverRole | null {
   return DEPARTMENT_CONFIG.find((d) => d.name === department)?.execApprover ?? null;
 }
+
+// --- Selectable departments (for dropdowns only) ---
+// "L3 - Pathway Programme" is retired from selection - replaced by the two
+// standalone departments "DXB Operations" and "L3 - Pathway Program" above.
+// It stays in DEPARTMENT_CONFIG/SPV_EXEC_CONFIG (execApprover intact) as a
+// harmless safety net for the one remaining user record still assigned to it.
+const RETIRED_DEPARTMENTS = new Set<string>(["L3 - Pathway Programme"]);
+
+export const SELECTABLE_DEPARTMENTS = DEPARTMENTS.filter(
+  (d) => !RETIRED_DEPARTMENTS.has(d)
+);
 
 // --- Supplier Payment Voucher (SPV) mappings ---
 // SPV uses a SEPARATE exec mapping from the standard approval chain.
@@ -44,6 +57,8 @@ const SPV_EXEC_CONFIG: Record<string, SpvExecRole> = {
   "NEXT Campus Development": "COO",
   "NEXT Campus Marketing":   "COO",
   "Dubai Office":            "CEO",
+  "DXB Operations":          "CEO",
+  "L3 - Pathway Program":    "COO",
 };
 
 export function getSpvExecApprover(department: string): SpvExecRole | null {

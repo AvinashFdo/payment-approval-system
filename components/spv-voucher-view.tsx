@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { formatCurrency, formatDate, downloadUrl } from "@/lib/format";
+import { formatCurrency, formatDate, downloadUrl, humanDepartment } from "@/lib/format";
 import { SignatureCapture, type SignaturePayload } from "@/components/signature-capture";
 import {
   SIGNATURE_BLOCKS,
@@ -207,7 +207,7 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
           <Group title="Accounting Information">
             <ReadField label="GL Account" value={voucher.glAccount} />
             <ReadField label="Cost Centre" value={voucher.costCentre} />
-            <ReadField label="Department" value={voucher.accountingDept} />
+            <ReadField label="Department" value={humanDepartment(voucher.accountingDept)} />
             <ReadField label="Project / Activity Code" value={voucher.projectCode} />
           </Group>
 

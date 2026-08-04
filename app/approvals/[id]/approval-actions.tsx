@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { CreditCardDisplay } from "@/components/credit-card-display";
-import { formatCurrency, humanRole } from "@/lib/format";
+import { formatCurrency, humanRole, humanDepartment } from "@/lib/format";
 import { getExecApproverForDepartment, skipsExecReviewForDepartment } from "@/lib/constants/departments";
 
 type ApprovalStage = "LINE_MANAGER" | "EXEC" | "FINANCE_DIRECTOR";
@@ -261,7 +261,7 @@ export function ApprovalActions({
               <p className="text-sm text-red-600 bg-red-50 rounded-md px-3 py-2">
                 {autoExecRole
                   ? `No active ${humanRole(autoExecRole)} found - cannot approve. Contact Admin.`
-                  : `No executive mapping for department "${department}" - contact Admin.`}
+                  : `No executive mapping for department "${humanDepartment(department)}" - contact Admin.`}
               </p>
             )}
           </div>

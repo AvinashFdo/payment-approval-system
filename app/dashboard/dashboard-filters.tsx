@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useLiveFilters } from "@/lib/hooks/use-live-filters";
+import { humanDepartment } from "@/lib/format";
 
 const PERIOD_OPTIONS = [
   { value: "this_month",    label: "This Month" },
@@ -104,7 +105,7 @@ export function DashboardFilters({
           <select name="department" defaultValue={departmentParam} autoComplete="off" className={SELECT_CLS}>
             <option value="">All Departments</option>
             {departments.map((d) => (
-              <option key={d} value={d}>{d}</option>
+              <option key={d} value={d}>{humanDepartment(d)}</option>
             ))}
           </select>
         </div>

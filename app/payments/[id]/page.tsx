@@ -6,7 +6,7 @@ import { getPaymentForProcessing } from "@/lib/data/payments";
 import { PaymentForm } from "./payment-form";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { getCardMonthBalance } from "@/lib/card-balance";
-import { formatCurrency, formatDate, shortId, humanCompany, getCycleDueDate, downloadUrl } from "@/lib/format";
+import { formatCurrency, formatDate, shortId, humanCompany, humanDepartment, getCycleDueDate, downloadUrl } from "@/lib/format";
 
 interface Props { params: Promise<{ id: string }> }
 
@@ -67,7 +67,7 @@ export default async function PaymentDetailPage({ params }: Props) {
             <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-4 text-sm">
               {[
                 { label: "Requester",    value: request.requester.name },
-                { label: "Department",   value: request.requester.department ?? "-" },
+                { label: "Department",   value: humanDepartment(request.requester.department) },
                 { label: "Company",      value: humanCompany(request.requester.company) },
                 { label: "Description",  value: request.description },
                 isReimbursement

@@ -16,7 +16,7 @@ import { CancelRecurringButton } from "./cancel-recurring-button";
 import { db } from "@/lib/db";
 import {
   formatCurrency, formatDate,
-  shortId, humanCompany, getCycleDueDate, downloadUrl,
+  shortId, humanCompany, humanDepartment, getCycleDueDate, downloadUrl,
 } from "@/lib/format";
 
 interface Props { params: Promise<{ id: string }> }
@@ -299,7 +299,7 @@ export default async function RequestDetailPage({ params }: Props) {
                         { label: "Expense Description", value: request.description },
                         { label: "Amount",              value: formatCurrency(Number(request.amount), request.currency) },
                         { label: "Currency",            value: request.currency },
-                        { label: "Department",          value: request.department },
+                        { label: "Department",          value: humanDepartment(request.department) },
                         { label: "Company",             value: humanCompany(request.company) },
                       ].map(({ label, value }) => (
                         <div key={label}>
@@ -338,7 +338,7 @@ export default async function RequestDetailPage({ params }: Props) {
                         { label: "Amount",              value: formatCurrency(Number(request.amount), request.currency) },
                         { label: "Payment Frequency",   value: request.billingCycle },
                         { label: "Currency",            value: request.currency },
-                        { label: "Department",          value: request.department },
+                        { label: "Department",          value: humanDepartment(request.department) },
                         { label: "Company",             value: humanCompany(request.company) },
                         { label: "Needed By",           value: formatDate(request.neededByDate) },
                       ].map(({ label, value }) => (
