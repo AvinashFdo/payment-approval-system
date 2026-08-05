@@ -19,6 +19,7 @@ const DEPARTMENT_CONFIG: DepartmentConfig[] = [
   { name: "DXB Operations",           execApprover: "CEO"      },
   { name: "L3 - Pathway Program",     execApprover: "COO"      },
   { name: "Professional Services",    execApprover: "CHAIRMAN" },
+  { name: "AA & SS",                  execApprover: "COO"      },
 ];
 
 export const DEPARTMENTS = DEPARTMENT_CONFIG.map((d) => d.name) as readonly string[];
@@ -61,6 +62,7 @@ const SPV_EXEC_CONFIG: Record<string, SpvExecRole> = {
   "DXB Operations":          "CEO",
   "L3 - Pathway Program":    "COO",
   "Professional Services":   "CEO",
+  "AA & SS":                 "COO",
 };
 
 export function getSpvExecApprover(department: string): SpvExecRole | null {
