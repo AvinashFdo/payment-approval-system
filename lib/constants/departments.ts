@@ -18,6 +18,7 @@ const DEPARTMENT_CONFIG: DepartmentConfig[] = [
   { name: "Dubai Office",             execApprover: "CEO"      },
   { name: "DXB Operations",           execApprover: "CEO"      },
   { name: "L3 - Pathway Program",     execApprover: "COO"      },
+  { name: "Professional Services",    execApprover: "CHAIRMAN" },
 ];
 
 export const DEPARTMENTS = DEPARTMENT_CONFIG.map((d) => d.name) as readonly string[];
@@ -59,6 +60,7 @@ const SPV_EXEC_CONFIG: Record<string, SpvExecRole> = {
   "Dubai Office":            "CEO",
   "DXB Operations":          "CEO",
   "L3 - Pathway Program":    "COO",
+  "Professional Services":   "CEO",
 };
 
 export function getSpvExecApprover(department: string): SpvExecRole | null {
@@ -77,7 +79,7 @@ export function getEntityForDepartment(department: string): Entity | null {
 // rule only - it does NOT change what getExecApproverForDepartment returns (still
 // used for display/historical purposes), and it never applies to SUPPLIER_PAYMENT,
 // which always uses the separate SPV exec mapping above.
-const NO_EXEC_REVIEW_DEPARTMENTS = new Set<string>(["NGES Consultancy"]);
+const NO_EXEC_REVIEW_DEPARTMENTS = new Set<string>(["NGES Consultancy", "Professional Services"]);
 
 export function skipsExecReviewForDepartment(department: string, requestType: string): boolean {
   return requestType !== "SUPPLIER_PAYMENT" && NO_EXEC_REVIEW_DEPARTMENTS.has(department);

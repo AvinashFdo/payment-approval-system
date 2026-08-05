@@ -118,7 +118,9 @@ export function humanCompany(company: string | null | undefined): string {
 // when a department's raw stored name needs a clearer on-screen label, without a
 // data migration on existing users/requests.
 
-const DEPARTMENT_LABEL: Record<string, string> = {};
+const DEPARTMENT_LABEL: Record<string, string> = {
+  "NGES Consultancy": "Leadership Lab",
+};
 
 export function humanDepartment(department: string | null | undefined): string {
   if (!department) return "-";
