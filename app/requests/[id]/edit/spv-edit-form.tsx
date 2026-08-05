@@ -19,7 +19,7 @@ import {
   PendingSignatureBody,
   SignatureValueMark,
 } from "@/components/spv-detail";
-import { downloadUrl, humanDepartment, sanitizeAmountInput } from "@/lib/format";
+import { downloadUrl, sanitizeAmountInput } from "@/lib/format";
 
 const CURRENCIES = [
   { value: "USD", label: "USD - US Dollar" },
@@ -38,7 +38,7 @@ const schema = z.object({
   voucherDate: z.string().min(1, "Required").refine((v) => v >= todayStr(), "Date cannot be in the past"),
   paymentTypeMethod: z.enum(PAYMENT_METHODS, { message: "Required" }),
   payeeName: z.string().trim().min(1, "Required"),
-  vendorCode: z.string().trim().min(1, "Required"),
+  vendorCode: z.string().trim().optional(),
   payeeAddress: z.string().trim().min(1, "Required"),
   invoiceNo: z.string().trim().min(1, "Required"),
   invoiceDate: z.string().min(1, "Required"),
@@ -46,10 +46,10 @@ const schema = z.object({
   currency: z.string().min(1, "Required"),
   amount: z.string().min(1, "Required").refine((v) => !isNaN(parseFloat(v)) && parseFloat(v) > 0, "Must be a positive number"),
   amountInWords: z.string().trim().min(1, "Required"),
-  glAccount: z.string().trim().min(1, "Required"),
-  costCentre: z.string().trim().min(1, "Required"),
-  accountingDept: z.string().trim().min(1, "Required"),
-  projectCode: z.string().trim().min(1, "Required"),
+  glAccount: z.string().trim().optional(),
+  costCentre: z.string().trim().optional(),
+  accountingDept: z.string().trim().optional(),
+  projectCode: z.string().trim().optional(),
   payeeBankName: z.string().trim().optional(),
   bankAccountName: z.string().trim().optional(),
   bankAccountNumber: z.string().trim().optional(),
@@ -63,7 +63,6 @@ export interface ExistingAttachment { id: string; fileName: string; docType: str
 interface Props {
   requestId: string;
   userName: string;
-  userDepartment: string | null;
   defaultValues: SpvEditDefaults;
   existingAttachments: ExistingAttachment[];
   changeReason: { by: string; date: string; comment: string | null } | null;
@@ -99,7 +98,7 @@ function OptionalFileInput({ label, file, onChange, disabled }: { label: string;
 }
 
 export function SpvEditForm({
-  requestId, userName, userDepartment, defaultValues, existingAttachments, changeReason,
+  requestId, userName, defaultValues, existingAttachments, changeReason,
   previousTypedSignature, previousUploadedSignature,
 }: Props) {
   const router = useRouter();
@@ -212,7 +211,7 @@ export function SpvEditForm({
           <CardContent className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Payee Name" required error={errors.payeeName?.message}><Input {...register("payeeName")} /></Field>
-              <Field label="Vendor Code" required error={errors.vendorCode?.message}><Input {...register("vendorCode")} /></Field>
+              <Field label="Vendor Code" error={errors.vendorCode?.message}><Input {...register("vendorCode")} /></Field>
             </div>
             <Field label="Address" required error={errors.payeeAddress?.message}><Textarea rows={2} {...register("payeeAddress")} /></Field>
           </CardContent>
@@ -254,18 +253,12 @@ export function SpvEditForm({
           <CardHeader><CardTitle>Accounting Information (Internal)</CardTitle></CardHeader>
           <CardContent className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="GL Account" required error={errors.glAccount?.message}><Input {...register("glAccount")} /></Field>
-              <Field label="Cost Centre" required error={errors.costCentre?.message}><Input {...register("costCentre")} /></Field>
+              <Field label="GL Account" error={errors.glAccount?.message}><Input {...register("glAccount")} /></Field>
+              <Field label="Cost Centre" error={errors.costCentre?.message}><Input {...register("costCentre")} /></Field>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Department" required error={errors.accountingDept?.message}>
-                {/* Department auto-fills from the requester profile and is read-only. */}
-                <input type="hidden" {...register("accountingDept")} />
-                <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
-                  {userDepartment ? humanDepartment(userDepartment) : "- Not assigned -"}
-                </p>
-              </Field>
-              <Field label="Project / Activity Code" required error={errors.projectCode?.message}><Input {...register("projectCode")} /></Field>
+              <Field label="Department" error={errors.accountingDept?.message}><Input {...register("accountingDept")} /></Field>
+              <Field label="Project / Activity Code" error={errors.projectCode?.message}><Input {...register("projectCode")} /></Field>
             </div>
           </CardContent>
         </Card>

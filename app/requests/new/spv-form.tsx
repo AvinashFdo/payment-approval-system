@@ -42,7 +42,7 @@ const schema = z.object({
   voucherDate: z.string().min(1, "Required").refine((v) => v >= todayStr(), "Date cannot be in the past"),
   paymentTypeMethod: z.enum(PAYMENT_METHODS, { message: "Required" }),
   payeeName: z.string().trim().min(1, "Required"),
-  vendorCode: z.string().trim().min(1, "Required"),
+  vendorCode: z.string().trim().optional(),
   payeeAddress: z.string().trim().min(1, "Required"),
   invoiceNo: z.string().trim().min(1, "Required"),
   invoiceDate: z.string().min(1, "Required"),
@@ -53,10 +53,10 @@ const schema = z.object({
     "Must be a positive number"
   ),
   amountInWords: z.string().trim().min(1, "Required"),
-  glAccount: z.string().trim().min(1, "Required"),
-  costCentre: z.string().trim().min(1, "Required"),
-  accountingDept: z.string().trim().min(1, "Required"),
-  projectCode: z.string().trim().min(1, "Required"),
+  glAccount: z.string().trim().optional(),
+  costCentre: z.string().trim().optional(),
+  accountingDept: z.string().trim().optional(),
+  projectCode: z.string().trim().optional(),
   payeeBankName: z.string().trim().optional(),
   bankAccountName: z.string().trim().optional(),
   bankAccountNumber: z.string().trim().optional(),
@@ -156,9 +156,6 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
     defaultValues: {
       voucherDate: todayStr(),
       currency: "LKR",
-      // Department auto-fills from the requester's profile and is read-only.
-      // TODO: FD to confirm whether this is requester dept or separate accounting dept
-      accountingDept: userDepartment ?? "",
     },
   });
 
@@ -259,7 +256,7 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
                 <Field label="Payee Name" required error={errors.payeeName?.message}>
                   <Input placeholder="" {...register("payeeName")} />
                 </Field>
-                <Field label="Vendor Code" required error={errors.vendorCode?.message}>
+                <Field label="Vendor Code" error={errors.vendorCode?.message}>
                   <Input placeholder="" {...register("vendorCode")} />
                 </Field>
               </div>
@@ -314,23 +311,18 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
             <CardHeader><CardTitle>Accounting Information (Internal)</CardTitle></CardHeader>
             <CardContent className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field label="GL Account" required error={errors.glAccount?.message}>
+                <Field label="GL Account" error={errors.glAccount?.message}>
                   <Input placeholder="" {...register("glAccount")} />
                 </Field>
-                <Field label="Cost Centre" required error={errors.costCentre?.message}>
+                <Field label="Cost Centre" error={errors.costCentre?.message}>
                   <Input placeholder="" {...register("costCentre")} />
                 </Field>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field label="Department" required error={errors.accountingDept?.message}>
-                  {/* Department auto-fills from the requester profile and is read-only.
-                      TODO: FD to confirm whether this is requester dept or separate accounting dept */}
-                  <input type="hidden" {...register("accountingDept")} />
-                  <p className="flex h-10 w-full items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700">
-                    {userDepartment ? humanDepartment(userDepartment) : "- Not assigned -"}
-                  </p>
+                <Field label="Department" error={errors.accountingDept?.message}>
+                  <Input placeholder="" {...register("accountingDept")} />
                 </Field>
-                <Field label="Project / Activity Code" required error={errors.projectCode?.message}>
+                <Field label="Project / Activity Code" error={errors.projectCode?.message}>
                   <Input placeholder="" {...register("projectCode")} />
                 </Field>
               </div>

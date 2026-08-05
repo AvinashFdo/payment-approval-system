@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LocalTimestamp } from "@/components/local-timestamp";
 import { getRequestById } from "@/lib/data/requests";
 import { WithdrawButton } from "./withdraw-button";
+import { SpvWithdrawButton } from "./spv-withdraw-button";
 import { CancelRecurringButton } from "./cancel-recurring-button";
 import { db } from "@/lib/db";
 import {
@@ -99,6 +100,7 @@ export default async function RequestDetailPage({ params }: Props) {
   const isRequester = request.requesterId === user.id;
   const canEdit = isRequester && (request.status === "LM_REVIEW" || request.status === "CHANGES_REQUESTED");
   const canWithdraw = isRequester && ["LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "CHANGES_REQUESTED"].includes(request.status);
+  const canWithdrawSpv = isRequester && isSpv && request.status === "SPV_AWAITING_VERIFICATION";
 
   // ── SPV signing: determine if the current user must act at this stage ──────────
   const requesterIsFD = request.requester.role === "FINANCE_DIRECTOR";
@@ -257,6 +259,9 @@ export default async function RequestDetailPage({ params }: Props) {
                   )}
                   {canWithdraw && (
                     <WithdrawButton requestId={request.id} />
+                  )}
+                  {canWithdrawSpv && (
+                    <SpvWithdrawButton requestId={request.id} />
                   )}
                   {canApprove && (
                     <Link href={`/approvals/${request.id}`}>

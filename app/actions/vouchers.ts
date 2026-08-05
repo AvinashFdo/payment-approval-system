@@ -86,7 +86,7 @@ const spvSchema = z.object({
   paymentTypeMethod: z.enum(PAYMENT_METHODS, { message: "Select a payment type" }),
   // Payee
   payeeName: z.string().trim().min(1, "Payee name is required"),
-  vendorCode: z.string().trim().min(1, "Vendor code is required"),
+  vendorCode: z.string().trim().optional(),
   payeeAddress: z.string().trim().min(1, "Address is required"),
   // Payment
   invoiceNo: z.string().trim().min(1, "Invoice number is required"),
@@ -99,10 +99,10 @@ const spvSchema = z.object({
   ),
   amountInWords: z.string().trim().min(1, "Amount in words is required"),
   // Accounting
-  glAccount: z.string().trim().min(1, "GL account is required"),
-  costCentre: z.string().trim().min(1, "Cost centre is required"),
-  accountingDept: z.string().trim().min(1, "Department is required"),
-  projectCode: z.string().trim().min(1, "Project / activity code is required"),
+  glAccount: z.string().trim().optional(),
+  costCentre: z.string().trim().optional(),
+  accountingDept: z.string().trim().optional(),
+  projectCode: z.string().trim().optional(),
   // Bank details (optional)
   payeeBankName: z.string().trim().optional(),
   bankAccountName: z.string().trim().optional(),
@@ -126,7 +126,7 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
     voucherDate: formData.get("voucherDate"),
     paymentTypeMethod: formData.get("paymentTypeMethod"),
     payeeName: formData.get("payeeName"),
-    vendorCode: formData.get("vendorCode"),
+    vendorCode: formData.get("vendorCode") || undefined,
     payeeAddress: formData.get("payeeAddress"),
     invoiceNo: formData.get("invoiceNo"),
     invoiceDate: formData.get("invoiceDate"),
@@ -134,10 +134,10 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
     currency: formData.get("currency"),
     amount: formData.get("amount"),
     amountInWords: formData.get("amountInWords"),
-    glAccount: formData.get("glAccount"),
-    costCentre: formData.get("costCentre"),
-    accountingDept: formData.get("accountingDept"),
-    projectCode: formData.get("projectCode"),
+    glAccount: formData.get("glAccount") || undefined,
+    costCentre: formData.get("costCentre") || undefined,
+    accountingDept: formData.get("accountingDept") || undefined,
+    projectCode: formData.get("projectCode") || undefined,
     payeeBankName: formData.get("payeeBankName") || undefined,
     bankAccountName: formData.get("bankAccountName") || undefined,
     bankAccountNumber: formData.get("bankAccountNumber") || undefined,
@@ -212,15 +212,15 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
       // SPV-specific fields
       paymentTypeMethod: data.paymentTypeMethod,
       payeeName: data.payeeName,
-      vendorCode: data.vendorCode,
+      vendorCode: data.vendorCode || null,
       payeeAddress: data.payeeAddress,
       invoiceNo: data.invoiceNo,
       invoiceDate: new Date(data.invoiceDate),
       amountInWords: data.amountInWords,
-      glAccount: data.glAccount,
-      costCentre: data.costCentre,
-      accountingDept: data.accountingDept,
-      projectCode: data.projectCode,
+      glAccount: data.glAccount || null,
+      costCentre: data.costCentre || null,
+      accountingDept: data.accountingDept || null,
+      projectCode: data.projectCode || null,
       payeeBankName: data.payeeBankName || null,
       bankAccountName: data.bankAccountName || null,
       bankAccountNumber: data.bankAccountNumber || null,
@@ -971,7 +971,7 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
     voucherDate: formData.get("voucherDate"),
     paymentTypeMethod: formData.get("paymentTypeMethod"),
     payeeName: formData.get("payeeName"),
-    vendorCode: formData.get("vendorCode"),
+    vendorCode: formData.get("vendorCode") || undefined,
     payeeAddress: formData.get("payeeAddress"),
     invoiceNo: formData.get("invoiceNo"),
     invoiceDate: formData.get("invoiceDate"),
@@ -979,10 +979,10 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
     currency: formData.get("currency"),
     amount: formData.get("amount"),
     amountInWords: formData.get("amountInWords"),
-    glAccount: formData.get("glAccount"),
-    costCentre: formData.get("costCentre"),
-    accountingDept: formData.get("accountingDept"),
-    projectCode: formData.get("projectCode"),
+    glAccount: formData.get("glAccount") || undefined,
+    costCentre: formData.get("costCentre") || undefined,
+    accountingDept: formData.get("accountingDept") || undefined,
+    projectCode: formData.get("projectCode") || undefined,
     payeeBankName: formData.get("payeeBankName") || undefined,
     bankAccountName: formData.get("bankAccountName") || undefined,
     bankAccountNumber: formData.get("bankAccountNumber") || undefined,
@@ -1040,15 +1040,15 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
       neededByDate: new Date(data.voucherDate),
       paymentTypeMethod: data.paymentTypeMethod,
       payeeName: data.payeeName,
-      vendorCode: data.vendorCode,
+      vendorCode: data.vendorCode || null,
       payeeAddress: data.payeeAddress,
       invoiceNo: data.invoiceNo,
       invoiceDate: new Date(data.invoiceDate),
       amountInWords: data.amountInWords,
-      glAccount: data.glAccount,
-      costCentre: data.costCentre,
-      accountingDept: data.accountingDept,
-      projectCode: data.projectCode,
+      glAccount: data.glAccount || null,
+      costCentre: data.costCentre || null,
+      accountingDept: data.accountingDept || null,
+      projectCode: data.projectCode || null,
       payeeBankName: data.payeeBankName || null,
       bankAccountName: data.bankAccountName || null,
       bankAccountNumber: data.bankAccountNumber || null,
@@ -1110,4 +1110,41 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
 
   revalidateVoucherViews(requestId);
   return { ok: true, id: requestId };
+}
+
+// ── Withdraw (requester only, SPV_AWAITING_VERIFICATION only) ────────────────
+// Mirrors withdrawRequest() in app/actions/requests.ts - same audit-log-only
+// pattern (no notification/email is sent for withdrawal there either).
+export async function withdrawVoucher(requestId: string): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    select: { requesterId: true, requestType: true, status: true },
+  });
+  if (!request) return { ok: false, error: "Voucher not found." };
+  if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
+  if (request.requesterId !== session.user.id) return { ok: false, error: "You can only withdraw your own vouchers." };
+  if (request.status !== "SPV_AWAITING_VERIFICATION") {
+    return { ok: false, error: "This voucher cannot be withdrawn at its current stage." };
+  }
+
+  await db.$transaction([
+    db.paymentRequest.update({
+      where: { id: requestId },
+      data: { status: "WITHDRAWN" },
+    }),
+    db.auditLog.create({
+      data: {
+        requestId,
+        actorId: session.user.id,
+        action: "REQUEST_WITHDRAWN",
+        metadata: {},
+      },
+    }),
+  ]);
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
 }

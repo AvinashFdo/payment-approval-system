@@ -57,7 +57,7 @@ export default async function EditRequestPage({ params }: Props) {
       amountInWords: request.amountInWords ?? "",
       glAccount: request.glAccount ?? "",
       costCentre: request.costCentre ?? "",
-      accountingDept: request.accountingDept ?? request.department ?? "",
+      accountingDept: request.accountingDept ?? "",
       projectCode: request.projectCode ?? "",
       payeeBankName: request.payeeBankName ?? "",
       bankAccountName: request.bankAccountName ?? "",
@@ -79,7 +79,6 @@ export default async function EditRequestPage({ params }: Props) {
           <SpvEditForm
             requestId={id}
             userName={user.name ?? user.email ?? ""}
-            userDepartment={request.department ?? null}
             defaultValues={spvDefaults}
             existingAttachments={request.attachments.map((a) => ({
               id: a.id, fileName: a.fileName, docType: a.docType, fileUrl: a.fileUrl,
