@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { updateRequest } from "@/app/actions/requests";
+import { uploadAllDirectly, checkTotalUploadSize } from "@/lib/direct-upload";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -106,12 +107,16 @@ interface Props {
   isReimbursement: boolean;
   budgetSources: BudgetSourceOption[];
   defaultValues: Partial<FormValues>;
-  currentAttachments?: { id: string; url: string; name: string }[];
+  currentAttachments?: { id: string; url: string; name: string; size: number }[];
   currentReceiptUrl?: string;
   assignedExecName?: string | null;
+  // Gates the direct-to-S3 upload flow (Stage 3) - server-derived from isS3Configured() in
+  // the parent page component. False falls back to the exact old server-action-proxied
+  // upload behavior, unchanged.
+  useDirectUpload?: boolean;
 }
 
-export function EditRequestForm({ requestId, isResubmit, isReimbursement, budgetSources, defaultValues, currentAttachments, currentReceiptUrl, assignedExecName }: Props) {
+export function EditRequestForm({ requestId, isResubmit, isReimbursement, budgetSources, defaultValues, currentAttachments, currentReceiptUrl, assignedExecName, useDirectUpload = false }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [serverError, setServerError] = useState<string | null>(null);
@@ -119,6 +124,10 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
   const [removedAttachmentIds, setRemovedAttachmentIds] = useState<string[]>([]);
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const attachFileRef = useRef<HTMLInputElement>(null);
+  // Unlike creation (Stage 2), a real requestId already exists here - it's used directly as
+  // the upload session's context id (still combined with the authenticated user's own id
+  // server-side, see app/actions/uploads.ts).
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
 
   const schema = makeSchema(isReimbursement);
 
@@ -148,31 +157,52 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
       setServerError("Please upload at least one expense receipt.");
       return;
     }
-    const fd = new FormData();
-    // Always include common fields
-    fd.append("description", values.description);
-    fd.append("amount", values.amount);
-    fd.append("currency", values.currency);
-    if (isReimbursement) {
-      // Reimbursement-only fields
-      if (values.expenseDate) fd.append("expenseDate", values.expenseDate);
-      // Signal legacy receipt removal to server
-      if (legacyReceiptRemoved) fd.append("removeLegacyReceipt", "1");
-      removedAttachmentIds.forEach(id => fd.append("removedAttachmentId", id));
-      newFiles.forEach(f => fd.append("file", f));
-    } else {
-      // Payment-only fields
-      if (values.vendor)                fd.append("vendor", values.vendor);
-      if (values.billingCycle)          fd.append("billingCycle", values.billingCycle);
-      if (values.duration)              fd.append("duration", values.duration);
-      if (values.businessJustification) fd.append("businessJustification", values.businessJustification);
-      if (values.neededByDate)          fd.append("neededByDate", values.neededByDate);
-      if (values.budgetSourceId)        fd.append("budgetSourceId", values.budgetSourceId);
-      if (values.budgetJustification)   fd.append("budgetJustification", values.budgetJustification);
-      removedAttachmentIds.forEach(id => fd.append("removedAttachmentId", id));
-      newFiles.forEach(f => fd.append("file", f));
+    // Total-per-submission cap (Stage 4): kept existing attachments' sizes + newly staged
+    // files - not just the new batch in isolation.
+    const totalSizeError = checkTotalUploadSize(newFiles, existingAttachments.map((a) => a.size));
+    if (totalSizeError) {
+      setServerError(totalSizeError);
+      return;
     }
     startTransition(async () => {
+      const fd = new FormData();
+      // Always include common fields
+      fd.append("description", values.description);
+      fd.append("amount", values.amount);
+      fd.append("currency", values.currency);
+      if (isReimbursement) {
+        // Reimbursement-only fields
+        if (values.expenseDate) fd.append("expenseDate", values.expenseDate);
+        // Signal legacy receipt removal to server
+        if (legacyReceiptRemoved) fd.append("removeLegacyReceipt", "1");
+      } else {
+        // Payment-only fields
+        if (values.vendor)                fd.append("vendor", values.vendor);
+        if (values.billingCycle)          fd.append("billingCycle", values.billingCycle);
+        if (values.duration)              fd.append("duration", values.duration);
+        if (values.businessJustification) fd.append("businessJustification", values.businessJustification);
+        if (values.neededByDate)          fd.append("neededByDate", values.neededByDate);
+        if (values.budgetSourceId)        fd.append("budgetSourceId", values.budgetSourceId);
+        if (values.budgetJustification)   fd.append("budgetJustification", values.budgetJustification);
+      }
+      // removedAttachmentId deletion is unrelated to how new files get uploaded - it
+      // operates on already-persisted Attachment rows via their ids, unchanged either way.
+      removedAttachmentIds.forEach(id => fd.append("removedAttachmentId", id));
+
+      if (useDirectUpload) {
+        const uploaded = await uploadAllDirectly(
+          newFiles,
+          requestId, // a real request already exists here - used directly as the context id
+          (done, total) => setUploadProgress({ done, total }),
+          (fileName, message) => setServerError(`"${fileName}" failed to upload: ${message}`)
+        );
+        setUploadProgress(null);
+        if (!uploaded) return; // error already set, form/staged files untouched
+        fd.append("fileKeys", JSON.stringify(uploaded));
+      } else {
+        newFiles.forEach(f => fd.append("file", f));
+      }
+
       const result = await updateRequest(requestId, fd);
       if (result.ok) {
         router.push(`/requests/${requestId}`);
@@ -457,6 +487,14 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
             </div>
           )}
 
+          {uploadProgress && (
+            <div className="rounded-lg bg-indigo-50 border border-indigo-100 p-3">
+              <p className="text-sm text-indigo-700">
+                Uploading file {Math.min(uploadProgress.done + 1, uploadProgress.total)} of {uploadProgress.total}…
+              </p>
+            </div>
+          )}
+
           {serverError && (
             <div className="rounded-lg bg-red-50 border border-red-100 p-3">
               <p className="text-sm text-red-700">{serverError}</p>
@@ -477,7 +515,9 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
               disabled={isPending}
               className="bg-indigo-600 hover:bg-indigo-700 text-white"
             >
-              {isPending
+              {uploadProgress
+                ? `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
+                : isPending
                 ? (isResubmit ? "Resubmitting…" : "Saving…")
                 : (isResubmit ? "Save & Resubmit" : "Save Changes")}
             </Button>

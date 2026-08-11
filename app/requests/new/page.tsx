@@ -3,6 +3,7 @@ import { AppShell } from "@/components/app-shell";
 import { db } from "@/lib/db";
 import { getLineManagers, getFinanceTeamMembers, getExecUsers } from "@/lib/data/users";
 import { getCardMonthBalance } from "@/lib/card-balance";
+import { isS3Configured } from "@/lib/upload";
 import { getSpvExecApprover } from "@/lib/constants/departments";
 import { RequestForm } from "./request-form";
 import type { RequestTypeChoice } from "./request-type-selector";
@@ -68,11 +69,25 @@ export default async function NewRequestPage({ searchParams }: PageProps) {
       : Promise.resolve([]),
   ]);
 
-  // Resolve the SPV approving executive name for the voucher route stepper
+  // Resolve the SPV approving executive name for the voucher route stepper (also doubles as
+  // the CEO's real name in the exec-route classification modal's first option, for NEG
+  // departments - getSpvExecApprover always resolves to "CEO" for those).
   const spvExecRole = currentUser?.department ? getSpvExecApprover(currentUser.department) : null;
   const spvExec = spvExecRole
     ? await db.user.findFirst({
         where: { role: spvExecRole, status: "ACTIVE" },
+        orderBy: { createdAt: "asc" },
+        select: { name: true },
+      })
+    : null;
+
+  // Finance Director's real name for the exec-route classification modal's second option
+  // ("...Route to Finance Director"), which every SPV_CEO_ELIGIBLE_DEPARTMENTS creator sees
+  // regardless of department - FD is a global role, no company/department filter needed.
+  // Only fetched for the SPV creation flow, where this modal can actually appear.
+  const spvFd = initialType === "SUPPLIER_PAYMENT"
+    ? await db.user.findFirst({
+        where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" },
         orderBy: { createdAt: "asc" },
         select: { name: true },
       })
@@ -123,7 +138,12 @@ export default async function NewRequestPage({ searchParams }: PageProps) {
           previousTypedSignature={currentUser?.lastTypedSignature ?? null}
           previousUploadedSignature={currentUser?.lastUploadedSignature ?? null}
           spvExecName={spvExec?.name ?? null}
+          spvFdName={spvFd?.name ?? null}
           initialType={initialType}
+          // Gates the entire direct-to-S3 upload flow for Payment/Reimbursement creation
+          // (Stage 2). False in local dev (no S3 credentials configured) falls back to the
+          // exact existing server-action-proxied upload path, completely unchanged.
+          useDirectUpload={isS3Configured()}
         />
       </main>
     </AppShell>

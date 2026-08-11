@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { createRequest } from "@/app/actions/requests";
+import { newUploadSessionId, uploadAllDirectly, checkTotalUploadSize } from "@/lib/direct-upload";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -126,8 +127,16 @@ interface Props {
   previousTypedSignature?: string | null;
   previousUploadedSignature?: string | null;
   spvExecName?: string | null;
+  spvFdName?: string | null;
   initialType?: RequestTypeChoice;
+  // Gates the entire direct-to-S3 upload flow (Stage 2) - server-derived from
+  // isS3Configured() in the parent page component. False (local dev, no S3 credentials)
+  // falls back to the exact old server-action-proxied upload behavior, unchanged.
+  useDirectUpload?: boolean;
 }
+
+// newUploadSessionId / uploadAllDirectly now live in lib/direct-upload.ts, shared with the
+// SPV creation/resubmit forms rather than duplicated per form (Stage 3).
 
 // ── Module-level sub-components ───────────────────────────────────────────────
 
@@ -258,7 +267,8 @@ function CardPickerModal({
 export function RequestForm({
   userRole, userDepartment, userLineManager, userSkipsLineManagerReview = false,
   lineManagers, financeTeamMembers, execUsers, budgetSources, activeCards = [], userName,
-  previousTypedSignature, previousUploadedSignature, spvExecName, initialType = "PAYMENT",
+  previousTypedSignature, previousUploadedSignature, spvExecName, spvFdName, initialType = "PAYMENT",
+  useDirectUpload = false,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -271,6 +281,13 @@ export function RequestForm({
   const [expenseReceipts, setExpenseReceipts] = useState<File[]>([]);
   const expenseReceiptRef = useRef<HTMLInputElement>(null);
   const [reimbursementMethod, setReimbursementMethod] = useState<"BANK_TRANSFER" | "CREDIT_CARD">("BANK_TRANSFER");
+  // One id per mount, shared by every file uploaded in this submission (see
+  // newUploadSessionId's comment above).
+  const [uploadSessionId] = useState(newUploadSessionId);
+  // Simple "uploading N of M" progress - deliberately not per-file spinners/progress bars,
+  // since no such pattern exists elsewhere in this form and the task explicitly asked not
+  // to over-engineer this.
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
 
   const isLMRequester   = userRole === "LINE_MANAGER";
   const isFDRequester   = userRole === "FINANCE_DIRECTOR";
@@ -356,12 +373,30 @@ export function RequestForm({
     : !userDepartment && !userLineManager &&
       !isLMRequester && !isFDRequester && !isExecRequester;
 
+  // Thin wrapper around the shared uploadAllDirectly (lib/direct-upload.ts) that wires its
+  // progress/error callbacks into this form's local state.
+  async function uploadStagedFiles(files: File[]) {
+    const result = await uploadAllDirectly(
+      files,
+      uploadSessionId,
+      (done, total) => setUploadProgress({ done, total }),
+      (fileName, message) => setServerError(`"${fileName}" failed to upload: ${message}`)
+    );
+    setUploadProgress(null);
+    return result;
+  }
+
   function onSubmit(values: FormValues) {
     setServerError(null);
 
     if (isReimbursement) {
       if (expenseReceipts.length === 0) {
         setServerError("Please upload at least one expense receipt.");
+        return;
+      }
+      const totalSizeError = checkTotalUploadSize(expenseReceipts);
+      if (totalSizeError) {
+        setServerError(totalSizeError);
         return;
       }
       if (isFDRequester && !values.financeTeamMemberId) {
@@ -376,27 +411,35 @@ export function RequestForm({
         setServerError("Executive approver could not be determined for your department. Please contact Admin.");
         return;
       }
-      const fd = new FormData();
-      fd.append("requestType", "REIMBURSEMENT");
-      fd.append("department", values.department);
-      fd.append("description", values.description);
-      fd.append("amount", values.amount);
-      fd.append("currency", values.currency);
-      fd.append("billingCycle", "One-time");
-      fd.append("vendor", "");
-      fd.append("businessJustification", "Expense reimbursement");
-      fd.append("neededByDate", values.expenseDate || new Date().toISOString().split("T")[0]);
-      fd.append("budgetSourceId", "");
-      if (values.expenseDate) fd.append("expenseDate", values.expenseDate);
-      if (values.lineManagerId) fd.append("lineManagerId", values.lineManagerId);
-      if (values.execId) fd.append("execId", values.execId);
-      if (values.financeTeamMemberId) fd.append("financeTeamMemberId", values.financeTeamMemberId);
-      if (isFDRequester) {
-        fd.append("reimbursementMethod", reimbursementMethod);
-        if (reimbursementMethod === "CREDIT_CARD" && selectedCardId) fd.append("creditCardId", selectedCardId);
-      }
-      expenseReceipts.forEach(f => fd.append("expenseReceipt", f));
       startTransition(async () => {
+        const fd = new FormData();
+        fd.append("requestType", "REIMBURSEMENT");
+        fd.append("department", values.department);
+        fd.append("description", values.description);
+        fd.append("amount", values.amount);
+        fd.append("currency", values.currency);
+        fd.append("billingCycle", "One-time");
+        fd.append("vendor", "");
+        fd.append("businessJustification", "Expense reimbursement");
+        fd.append("neededByDate", values.expenseDate || new Date().toISOString().split("T")[0]);
+        fd.append("budgetSourceId", "");
+        if (values.expenseDate) fd.append("expenseDate", values.expenseDate);
+        if (values.lineManagerId) fd.append("lineManagerId", values.lineManagerId);
+        if (values.execId) fd.append("execId", values.execId);
+        if (values.financeTeamMemberId) fd.append("financeTeamMemberId", values.financeTeamMemberId);
+        if (isFDRequester) {
+          fd.append("reimbursementMethod", reimbursementMethod);
+          if (reimbursementMethod === "CREDIT_CARD" && selectedCardId) fd.append("creditCardId", selectedCardId);
+        }
+
+        if (useDirectUpload) {
+          const uploaded = await uploadStagedFiles(expenseReceipts);
+          if (!uploaded) return; // error already set, files/fields untouched
+          fd.append("receiptKeys", JSON.stringify(uploaded));
+        } else {
+          expenseReceipts.forEach(f => fd.append("expenseReceipt", f));
+        }
+
         const result = await createRequest(fd);
         if (result.ok) {
           router.push(`/requests/${result.id}`);
@@ -412,6 +455,11 @@ export function RequestForm({
       setServerError("Please upload at least one quotation or invoice.");
       return;
     }
+    const paymentTotalSizeError = checkTotalUploadSize(attachments);
+    if (paymentTotalSizeError) {
+      setServerError(paymentTotalSizeError);
+      return;
+    }
     if (isLMRequester && !deptSkipsExecReview && !values.execId) {
       setServerError("Executive approver could not be determined for your department. Please contact Admin.");
       return;
@@ -420,15 +468,23 @@ export function RequestForm({
       setServerError("Please select a payment card before submitting.");
       return;
     }
-    const fd = new FormData();
-    fd.append("requestType", "PAYMENT");
-    Object.entries(values).forEach(([k, v]) => {
-      if (k === "requestType") return; // already appended
-      if (v !== undefined && v !== null) fd.append(k, String(v));
-    });
-    if (isFDRequester && selectedCardId) fd.append("creditCardId", selectedCardId);
-    attachments.forEach(f => fd.append("attachment", f));
     startTransition(async () => {
+      const fd = new FormData();
+      fd.append("requestType", "PAYMENT");
+      Object.entries(values).forEach(([k, v]) => {
+        if (k === "requestType") return; // already appended
+        if (v !== undefined && v !== null) fd.append(k, String(v));
+      });
+      if (isFDRequester && selectedCardId) fd.append("creditCardId", selectedCardId);
+
+      if (useDirectUpload) {
+        const uploaded = await uploadStagedFiles(attachments);
+        if (!uploaded) return; // error already set, files/fields untouched
+        fd.append("attachmentKeys", JSON.stringify(uploaded));
+      } else {
+        attachments.forEach(f => fd.append("attachment", f));
+      }
+
       const result = await createRequest(fd);
       if (result.ok) {
         router.push(`/requests/${result.id}`);
@@ -446,8 +502,10 @@ export function RequestForm({
         userRole={userRole}
         userDepartment={userDepartment}
         spvExecName={spvExecName}
+        spvFdName={spvFdName}
         previousTypedSignature={previousTypedSignature}
         previousUploadedSignature={previousUploadedSignature}
+        useDirectUpload={useDirectUpload}
       />
     );
   }
@@ -1081,6 +1139,14 @@ export function RequestForm({
             </Card>
           )}
 
+          {uploadProgress && (
+            <div className="rounded-lg bg-indigo-50 border border-indigo-100 p-3">
+              <p className="text-sm text-indigo-700">
+                Uploading file {Math.min(uploadProgress.done + 1, uploadProgress.total)} of {uploadProgress.total}…
+              </p>
+            </div>
+          )}
+
           {serverError && (
             <div className="rounded-lg bg-red-50 border border-red-100 p-3">
               <p className="text-sm text-red-700">{serverError}</p>
@@ -1097,7 +1163,9 @@ export function RequestForm({
               Cancel
             </Button>
             <Button type="submit" disabled={isPending} className="bg-indigo-600 hover:bg-indigo-700 text-white">
-              {isPending ? "Submitting…" : "Submit Request"}
+              {uploadProgress
+                ? `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
+                : isPending ? "Submitting…" : "Submit Request"}
             </Button>
           </div>
         </div>

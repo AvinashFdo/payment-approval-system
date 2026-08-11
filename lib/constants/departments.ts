@@ -101,6 +101,7 @@ export const SPV_CEO_ELIGIBLE_DEPARTMENTS = new Set<string>([
   "NGES Marketing",
   "DXB Operations",
   "NGES Finance",
+  "Dubai Office",
 ]);
 
 // --- Faculty Payments (Stage 2+) ---

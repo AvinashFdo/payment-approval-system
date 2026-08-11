@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { getRequestById } from "@/lib/data/requests";
 import { db } from "@/lib/db";
 import { shortId, formatDate } from "@/lib/format";
+import { isS3Configured } from "@/lib/upload";
 import { EditRequestForm } from "./edit-request-form";
 import { SpvEditForm } from "./spv-edit-form";
 
@@ -111,7 +112,7 @@ export default async function EditRequestPage({ params }: Props) {
             isResubmit={isChangesRequested}
             defaultValues={spvDefaults}
             existingAttachments={request.attachments.map((a) => ({
-              id: a.id, fileName: a.fileName, docType: a.docType, fileUrl: a.fileUrl,
+              id: a.id, fileName: a.fileName, docType: a.docType, fileUrl: a.fileUrl, fileSize: a.fileSize,
             }))}
             changeReason={changesApproval
               ? { by: changesApproval.approver.name ?? "", date: formatDate(changesApproval.createdAt), comment: changesApproval.comment }
@@ -121,6 +122,7 @@ export default async function EditRequestPage({ params }: Props) {
             spvExecRoute={request.spvExecRoute}
             restartsAtLmApproval={request.changesRequestedByStage === "LINE_MANAGER"}
             showLmApprovalBlock={showLmApprovalBlock}
+            useDirectUpload={isS3Configured()}
           />
         </main>
       </AppShell>
@@ -179,7 +181,7 @@ export default async function EditRequestPage({ params }: Props) {
       };
 
   const currentAttachments = request.attachments.length > 0
-    ? request.attachments.map(a => ({ id: a.id, url: a.fileUrl, name: a.fileName }))
+    ? request.attachments.map(a => ({ id: a.id, url: a.fileUrl, name: a.fileName, size: a.fileSize }))
     : undefined;
   // currentReceiptUrl is only set for legacy reimbursements (receipt stored in reimbursementReceipt, no Attachment rows yet)
   const currentReceiptUrl = isReimbursement && request.attachments.length === 0
@@ -219,6 +221,7 @@ export default async function EditRequestPage({ params }: Props) {
           currentAttachments={currentAttachments}
           currentReceiptUrl={currentReceiptUrl}
           assignedExecName={user.role === "LINE_MANAGER" ? (request.assignedExec?.name ?? null) : null}
+          useDirectUpload={isS3Configured()}
         />
       </main>
     </AppShell>

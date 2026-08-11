@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { resubmitSupplierPaymentRequest } from "@/app/actions/vouchers";
+import { uploadAllDirectly, checkTotalUploadSize } from "@/lib/direct-upload";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -60,7 +61,7 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 
 export type SpvEditDefaults = FormValues;
-export interface ExistingAttachment { id: string; fileName: string; docType: string | null; fileUrl: string }
+export interface ExistingAttachment { id: string; fileName: string; docType: string | null; fileUrl: string; fileSize: number }
 
 interface Props {
   requestId: string;
@@ -80,6 +81,10 @@ interface Props {
   // or resubmitting will send it back to them). False omits the block entirely rather than
   // showing it as "Pending" forever - see the computation in app/requests/[id]/edit/page.tsx.
   showLmApprovalBlock?: boolean;
+  // Gates the direct-to-S3 upload flow (Stage 3) - server-derived from isS3Configured() in
+  // the parent page component. False falls back to the exact old server-action-proxied
+  // upload behavior, unchanged.
+  useDirectUpload?: boolean;
 }
 
 interface FieldProps { label: string; error?: string; required?: boolean; children: React.ReactNode }
@@ -112,11 +117,12 @@ function OptionalFileInput({ label, file, onChange, disabled }: { label: string;
 export function SpvEditForm({
   requestId, userName, isResubmit, defaultValues, existingAttachments, changeReason,
   previousTypedSignature, previousUploadedSignature, spvExecRoute, restartsAtLmApproval,
-  showLmApprovalBlock,
+  showLmApprovalBlock, useDirectUpload = false,
 }: Props) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
 
   // Attachment management
   const [removedIds, setRemovedIds] = useState<Set<string>>(new Set());
@@ -175,6 +181,19 @@ export function SpvEditForm({
       setServerError("Maximum 10 invoice attachments allowed - please remove some before adding more.");
       return;
     }
+    // Total-per-submission cap (Stage 4) - KEPT existing attachments' sizes + every new file
+    // across ALL categories combined.
+    const keptAttachmentSizes = existingAttachments
+      .filter((a) => !removedIds.has(a.id))
+      .map((a) => a.fileSize);
+    const allStagedFiles = [...invoiceFiles, poFile, grnFile, receiptFile, otherFile].filter(
+      (f): f is File => f !== null
+    );
+    const totalSizeError = checkTotalUploadSize(allStagedFiles, keptAttachmentSizes);
+    if (totalSizeError) {
+      setServerError(totalSizeError);
+      return;
+    }
     if (!signature) {
       setServerError("Please re-sign as Prepared By before resubmitting.");
       return;
@@ -185,18 +204,50 @@ export function SpvEditForm({
     fd.append("signatureType", signature.signatureType);
     fd.append("signatureValue", signature.signatureValue);
     fd.append("signedDate", signature.signedDate);
+    // removeAttachmentId is unrelated to how NEW files arrive - it always deletes
+    // already-persisted Attachment rows by id, regardless of upload path.
     removedIds.forEach((id) => fd.append("removeAttachmentId", id));
-    invoiceFiles.forEach((f) => fd.append("invoice", f));
-    const supporting: { file: File | null; type: string }[] = [
-      { file: poFile, type: "Purchase Order" },
-      { file: grnFile, type: "Goods Received Note" },
-      { file: receiptFile, type: "Receipt" },
-      { file: otherFile, type: "Other" },
+
+    // Every new-file category combined into one ordered list, same shape as spv-form.tsx's
+    // creation flow - see that file's comment for why.
+    const filesWithType: { file: File; docType: string }[] = [
+      ...invoiceFiles.map((file) => ({ file, docType: "Invoice" })),
+      ...([
+        { file: poFile, docType: "Purchase Order" },
+        { file: grnFile, docType: "Goods Received Note" },
+        { file: receiptFile, docType: "Receipt" },
+        { file: otherFile, docType: "Other" },
+      ].filter((f): f is { file: File; docType: string } => f.file !== null)),
     ];
-    supporting.forEach(({ file, type }) => { if (file) { fd.append("supporting", file); fd.append("supportingType", type); } });
 
     setSubmitting(true);
     (async () => {
+      if (useDirectUpload) {
+        const files = filesWithType.map((f) => f.file);
+        const uploaded = await uploadAllDirectly(
+          files,
+          requestId, // a real voucher already exists here - used directly as the context id
+          (done, total) => setUploadProgress({ done, total }),
+          (fileName, message) => setServerError(`"${fileName}" failed to upload: ${message}`)
+        );
+        setUploadProgress(null);
+        if (!uploaded) {
+          setSubmitting(false);
+          return; // error already set, form/staged files untouched
+        }
+        const attachmentRefs = uploaded.map((ref, i) => ({ ...ref, docType: filesWithType[i].docType }));
+        fd.append("attachmentRefs", JSON.stringify(attachmentRefs));
+      } else {
+        invoiceFiles.forEach((f) => fd.append("invoice", f));
+        const supporting: { file: File | null; type: string }[] = [
+          { file: poFile, type: "Purchase Order" },
+          { file: grnFile, type: "Goods Received Note" },
+          { file: receiptFile, type: "Receipt" },
+          { file: otherFile, type: "Other" },
+        ];
+        supporting.forEach(({ file, type }) => { if (file) { fd.append("supporting", file); fd.append("supportingType", type); } });
+      }
+
       const result = await resubmitSupplierPaymentRequest(requestId, fd);
       if (result.ok) router.push(`/requests/${requestId}`);
       else { setServerError(result.error); setSubmitting(false); }
@@ -466,6 +517,14 @@ export function SpvEditForm({
           </CardContent>
         </Card>
 
+        {uploadProgress && (
+          <div className="rounded-lg bg-indigo-50 border border-indigo-100 p-3">
+            <p className="text-sm text-indigo-700">
+              Uploading file {Math.min(uploadProgress.done + 1, uploadProgress.total)} of {uploadProgress.total}…
+            </p>
+          </div>
+        )}
+
         {serverError && (
           <div className="rounded-lg bg-red-50 border border-red-100 p-3">
             <p className="text-sm text-red-700">{serverError}</p>
@@ -475,7 +534,9 @@ export function SpvEditForm({
         <div className="flex items-center gap-3">
           <Button type="button" variant="outline" onClick={() => router.push(`/requests/${requestId}`)} disabled={submitting}>Cancel</Button>
           <Button type="submit" disabled={submitting} className="bg-indigo-600 hover:bg-indigo-700 text-white">
-            {submitting
+            {uploadProgress
+              ? `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
+              : submitting
               ? (isResubmit ? "Resubmitting…" : "Saving…")
               : (isResubmit ? "Resubmit Voucher" : "Save Changes")}
           </Button>

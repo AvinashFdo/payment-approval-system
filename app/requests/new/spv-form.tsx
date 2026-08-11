@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { createSupplierPaymentRequest } from "@/app/actions/vouchers";
+import { newUploadSessionId, uploadAllDirectly, checkTotalUploadSize } from "@/lib/direct-upload";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -70,8 +71,13 @@ interface Props {
   userRole: string;
   userDepartment: string | null;
   spvExecName?: string | null;
+  spvFdName?: string | null;
   previousTypedSignature?: string | null;
   previousUploadedSignature?: string | null;
+  // Gates the direct-to-S3 upload flow (Stage 3) - server-derived from isS3Configured() in
+  // the parent page component. False falls back to the exact old server-action-proxied
+  // upload behavior, unchanged.
+  useDirectUpload?: boolean;
 }
 
 // Visual vertical stepper step - matches the Approval Route style on the other forms
@@ -104,7 +110,15 @@ interface FieldProps { label: string; error?: string; required?: boolean; childr
 // Blocking modal - eligible-department creators must choose CEO vs FD routing before
 // interacting with the rest of the form. No close button, no backdrop-click-to-dismiss,
 // no Escape handling - the only way to proceed is picking one of the two options.
-function SpvExecRouteModal({ onSelect, isFacultyDept }: { onSelect: (route: "CEO" | "FD" | "FACULTY") => void; isFacultyDept: boolean }) {
+function SpvExecRouteModal({ onSelect, isFacultyDept, ceoName, fdName }: {
+  onSelect: (route: "CEO" | "FD" | "FACULTY") => void;
+  isFacultyDept: boolean;
+  // Real, live-looked-up names (fetched server-side in app/requests/new/page.tsx) so these
+  // labels never go stale if the CEO or FD changes. Both fall back to the generic role
+  // wording if, for some edge-case reason, no active user currently holds that role.
+  ceoName?: string | null;
+  fdName?: string | null;
+}) {
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4"
@@ -134,7 +148,7 @@ function SpvExecRouteModal({ onSelect, isFacultyDept }: { onSelect: (route: "CEO
               onClick={() => onSelect("CEO")}
               className="flex items-center gap-3 w-full rounded-xl border-2 border-gray-200 bg-white hover:border-indigo-400 hover:bg-indigo-50 px-4 py-3.5 text-left transition-all"
             >
-              <span className="font-semibold text-sm text-gray-900">DXB Requests (Route to CEO)</span>
+              <span className="font-semibold text-sm text-gray-900">DXB Requests (Route to {ceoName || "CEO"})</span>
             </button>
           )}
           <button
@@ -142,7 +156,7 @@ function SpvExecRouteModal({ onSelect, isFacultyDept }: { onSelect: (route: "CEO
             onClick={() => onSelect("FD")}
             className="flex items-center gap-3 w-full rounded-xl border-2 border-gray-200 bg-white hover:border-teal-400 hover:bg-teal-50 px-4 py-3.5 text-left transition-all"
           >
-            <span className="font-semibold text-sm text-gray-900">NGES Requests (Route to Finance Director)</span>
+            <span className="font-semibold text-sm text-gray-900">NGES Requests (Route to {fdName || "Finance Director"})</span>
           </button>
         </div>
       </div>
@@ -180,10 +194,12 @@ function OptionalFileInput({
   );
 }
 
-export function SpvForm({ userName, userRole, userDepartment, spvExecName, previousTypedSignature, previousUploadedSignature }: Props) {
+export function SpvForm({ userName, userRole, userDepartment, spvExecName, spvFdName, previousTypedSignature, previousUploadedSignature, useDirectUpload = false }: Props) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [uploadSessionId] = useState(newUploadSessionId);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
 
   // Files
   const [invoiceFiles, setInvoiceFiles] = useState<File[]>([]);
@@ -263,6 +279,16 @@ export function SpvForm({ userName, userRole, userDepartment, spvExecName, previ
       setServerError("Please upload the invoice document before submitting.");
       return;
     }
+    // Total-per-submission cap (Stage 4) - across ALL categories combined (Invoice + PO +
+    // GRN + Receipt + Other). Creation has no existing attachments to account for.
+    const allStagedFiles = [...invoiceFiles, poFile, grnFile, receiptFile, otherFile].filter(
+      (f): f is File => f !== null
+    );
+    const totalSizeError = checkTotalUploadSize(allStagedFiles);
+    if (totalSizeError) {
+      setServerError(totalSizeError);
+      return;
+    }
     if (!signature) {
       setServerError("Please add your Prepared By signature before submitting.");
       return;
@@ -278,23 +304,55 @@ export function SpvForm({ userName, userRole, userDepartment, spvExecName, previ
     fd.append("signatureType", signature.signatureType);
     fd.append("signatureValue", signature.signatureValue);
     fd.append("signedDate", signature.signedDate);
-    invoiceFiles.forEach((f) => fd.append("invoice", f));
-    // Each optional supporting document is paired with its type (same order on the server)
-    const supporting: { file: File | null; type: string }[] = [
-      { file: poFile, type: "Purchase Order" },
-      { file: grnFile, type: "Goods Received Note" },
-      { file: receiptFile, type: "Receipt" },
-      { file: otherFile, type: "Other" },
+
+    // Every category combined into one ordered list, mirroring exactly how the server
+    // already tags Invoice/Purchase Order/Goods Received Note/Receipt/Other - so both the
+    // direct-upload path (below) and the old path (untouched) describe the identical set of
+    // files the same way.
+    const filesWithType: { file: File; docType: string }[] = [
+      ...invoiceFiles.map((file) => ({ file, docType: "Invoice" })),
+      ...([
+        { file: poFile, docType: "Purchase Order" },
+        { file: grnFile, docType: "Goods Received Note" },
+        { file: receiptFile, docType: "Receipt" },
+        { file: otherFile, docType: "Other" },
+      ].filter((f): f is { file: File; docType: string } => f.file !== null)),
     ];
-    supporting.forEach(({ file, type }) => {
-      if (file) {
-        fd.append("supporting", file);
-        fd.append("supportingType", type);
-      }
-    });
 
     setSubmitting(true);
     (async () => {
+      if (useDirectUpload) {
+        const files = filesWithType.map((f) => f.file);
+        const uploaded = await uploadAllDirectly(
+          files,
+          uploadSessionId,
+          (done, total) => setUploadProgress({ done, total }),
+          (fileName, message) => setServerError(`"${fileName}" failed to upload: ${message}`)
+        );
+        setUploadProgress(null);
+        if (!uploaded) {
+          setSubmitting(false);
+          return; // error already set, form/staged files untouched
+        }
+        const attachmentRefs = uploaded.map((ref, i) => ({ ...ref, docType: filesWithType[i].docType }));
+        fd.append("attachmentRefs", JSON.stringify(attachmentRefs));
+      } else {
+        invoiceFiles.forEach((f) => fd.append("invoice", f));
+        // Each optional supporting document is paired with its type (same order on the server)
+        const supporting: { file: File | null; type: string }[] = [
+          { file: poFile, type: "Purchase Order" },
+          { file: grnFile, type: "Goods Received Note" },
+          { file: receiptFile, type: "Receipt" },
+          { file: otherFile, type: "Other" },
+        ];
+        supporting.forEach(({ file, type }) => {
+          if (file) {
+            fd.append("supporting", file);
+            fd.append("supportingType", type);
+          }
+        });
+      }
+
       const result = await createSupplierPaymentRequest(fd);
       if (result.ok) {
         router.push(`/requests/${result.id}`);
@@ -307,7 +365,14 @@ export function SpvForm({ userName, userRole, userDepartment, spvExecName, previ
 
   return (
     <>
-      {showExecRouteModal && <SpvExecRouteModal onSelect={setSpvExecRoute} isFacultyDept={isFacultyDept} />}
+      {showExecRouteModal && (
+        <SpvExecRouteModal
+          onSelect={setSpvExecRoute}
+          isFacultyDept={isFacultyDept}
+          ceoName={spvExecName}
+          fdName={spvFdName}
+        />
+      )}
       <form onSubmit={handleSubmit(onSubmit)} autoComplete="off">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* ── Left: form ─────────────────────────────────────────────────── */}
@@ -520,7 +585,7 @@ export function SpvForm({ userName, userRole, userDepartment, spvExecName, previ
                   disabled={submitting}
                 />
                 {invoiceFiles.length === 0 && (
-                  <p className="text-xs text-gray-400">PDF, PNG, JPG or ZIP · max 10 MB each · at least 1 required</p>
+                  <p className="text-xs text-gray-400">PDF, PNG, JPG or ZIP · at least 1 required</p>
                 )}
                 {invoiceFiles.length >= 10 && (
                   <p className="text-xs text-red-500">Maximum 10 invoice attachments reached</p>
@@ -600,6 +665,14 @@ export function SpvForm({ userName, userRole, userDepartment, spvExecName, previ
             </CardContent>
           </Card>
 
+          {uploadProgress && (
+            <div className="rounded-lg bg-indigo-50 border border-indigo-100 p-3">
+              <p className="text-sm text-indigo-700">
+                Uploading file {Math.min(uploadProgress.done + 1, uploadProgress.total)} of {uploadProgress.total}…
+              </p>
+            </div>
+          )}
+
           {serverError && (
             <div className="rounded-lg bg-red-50 border border-red-100 p-3">
               <p className="text-sm text-red-700">{serverError}</p>
@@ -615,7 +688,9 @@ export function SpvForm({ userName, userRole, userDepartment, spvExecName, previ
               disabled={submitting || (isEligibleForExecChoice && !spvExecRoute)}
               className="bg-indigo-600 hover:bg-indigo-700 text-white"
             >
-              {submitting ? "Submitting…" : "Submit Voucher"}
+              {uploadProgress
+                ? `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
+                : submitting ? "Submitting…" : "Submit Voucher"}
             </Button>
           </div>
         </div>

@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma, RequestStatus } from "@prisma/client";
 import type { Role } from "@prisma/client";
 import { z } from "zod";
-import { uploadAttachment } from "@/lib/upload";
+import { uploadAttachment, parseUploadedFileRefs, assertOwnedUploadKeys, assertTotalUploadSize, type UploadedFileRef } from "@/lib/upload";
 import { sendEmail } from "@/lib/email";
 import {
   requestSubmittedToLM,
@@ -111,6 +111,9 @@ export type CreateRequestResult =
   | { ok: true; id: string }
   | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
 
+// UploadedFileRef / parseUploadedFileRefs / assertOwnedUploadKeys now live in lib/upload.ts,
+// shared with app/actions/vouchers.ts rather than duplicated per action file (Stage 3).
+
 export async function createRequest(formData: FormData): Promise<CreateRequestResult> {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };
@@ -201,30 +204,79 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     }
   }
 
-  // Pre-validate file counts before creating request
+  // Pre-validate file counts before creating request.
+  // Two supported paths, exactly one used per submission (the client decides based on
+  // isS3Configured() - see app/requests/new/page.tsx / request-form.tsx): the old
+  // server-action-proxied upload (raw File objects in "attachment"/"expenseReceipt"), or
+  // Stage 2's direct-to-S3 path, where the client already uploaded the files itself and
+  // sends back JSON-encoded key references in "attachmentKeys"/"receiptKeys" instead.
   let attachmentFiles: File[] = [];
   let receiptFiles: File[] = [];
+  let attachmentRefs: UploadedFileRef[] = [];
+  let receiptRefs: UploadedFileRef[] = [];
+
+  const attachmentKeysRaw = formData.get("attachmentKeys");
+  const receiptKeysRaw = formData.get("receiptKeys");
+
   if (!isReimbursement) {
-    attachmentFiles = formData.getAll("attachment").filter(
-      (f): f is File => f instanceof File && f.size > 0
-    );
-    if (attachmentFiles.length === 0) {
-      return { ok: false, error: "Please upload at least one quotation or invoice." };
-    }
-    if (attachmentFiles.length > 10) {
-      return { ok: false, error: "Maximum 10 attachments allowed." };
+    if (typeof attachmentKeysRaw === "string") {
+      const parsedRefs = parseUploadedFileRefs(attachmentKeysRaw);
+      if (!parsedRefs) return { ok: false, error: "Invalid attachment reference." };
+      if (parsedRefs.length === 0) {
+        return { ok: false, error: "Please upload at least one quotation or invoice." };
+      }
+      if (parsedRefs.length > 10) {
+        return { ok: false, error: "Maximum 10 attachments allowed." };
+      }
+      const ownershipError = assertOwnedUploadKeys(parsedRefs, user.id);
+      if (ownershipError) return { ok: false, error: ownershipError };
+      attachmentRefs = parsedRefs;
+    } else {
+      attachmentFiles = formData.getAll("attachment").filter(
+        (f): f is File => f instanceof File && f.size > 0
+      );
+      if (attachmentFiles.length === 0) {
+        return { ok: false, error: "Please upload at least one quotation or invoice." };
+      }
+      if (attachmentFiles.length > 10) {
+        return { ok: false, error: "Maximum 10 attachments allowed." };
+      }
     }
   } else {
-    receiptFiles = formData.getAll("expenseReceipt").filter(
-      (f): f is File => f instanceof File && f.size > 0
-    );
-    if (receiptFiles.length === 0) {
-      return { ok: false, error: "Please upload at least one expense receipt." };
-    }
-    if (receiptFiles.length > 10) {
-      return { ok: false, error: "Maximum 10 receipts allowed." };
+    if (typeof receiptKeysRaw === "string") {
+      const parsedRefs = parseUploadedFileRefs(receiptKeysRaw);
+      if (!parsedRefs) return { ok: false, error: "Invalid receipt reference." };
+      if (parsedRefs.length === 0) {
+        return { ok: false, error: "Please upload at least one expense receipt." };
+      }
+      if (parsedRefs.length > 10) {
+        return { ok: false, error: "Maximum 10 receipts allowed." };
+      }
+      const ownershipError = assertOwnedUploadKeys(parsedRefs, user.id);
+      if (ownershipError) return { ok: false, error: ownershipError };
+      receiptRefs = parsedRefs;
+    } else {
+      receiptFiles = formData.getAll("expenseReceipt").filter(
+        (f): f is File => f instanceof File && f.size > 0
+      );
+      if (receiptFiles.length === 0) {
+        return { ok: false, error: "Please upload at least one expense receipt." };
+      }
+      if (receiptFiles.length > 10) {
+        return { ok: false, error: "Maximum 10 receipts allowed." };
+      }
     }
   }
+
+  // Total-per-submission cap (Stage 4) - creation has no existing attachments to account
+  // for, so this is just the new batch's sizes, whichever path produced it.
+  const totalSizeError = assertTotalUploadSize([
+    ...attachmentFiles.map((f) => f.size),
+    ...receiptFiles.map((f) => f.size),
+    ...attachmentRefs.map((r) => r.fileSize),
+    ...receiptRefs.map((r) => r.fileSize),
+  ]);
+  if (totalSizeError) return { ok: false, error: totalSizeError };
 
   const status = await getInitialStatus(user.role, skipsLM, data.department, data.requestType, data.lineManagerId);
 
@@ -315,9 +367,18 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     },
   });
 
-  // Expense receipt uploads (reimbursements — pre-validated above)
+  // Expense receipt uploads (reimbursements — pre-validated above). receiptRefs (Stage 2,
+  // already uploaded directly to S3) and receiptFiles (old path, uploaded here) are
+  // mutually exclusive - exactly one is populated depending on which path the client used.
   if (isReimbursement) {
     let firstReceiptUrl: string | null = null;
+    for (const ref of receiptRefs) {
+      const url = `/api/uploads/${ref.key}`;
+      await db.attachment.create({
+        data: { requestId: request.id, fileUrl: url, fileName: ref.fileName, fileSize: ref.fileSize },
+      });
+      if (!firstReceiptUrl) firstReceiptUrl = url;
+    }
     for (const file of receiptFiles) {
       const { url, fileName, fileSize } = await uploadAttachment(file, request.id);
       await db.attachment.create({
@@ -333,7 +394,13 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
     }
   }
 
-  // Attachment uploads (payment requests — pre-validated above)
+  // Attachment uploads (payment requests — pre-validated above). Same mutual-exclusivity
+  // as above between attachmentRefs (Stage 2) and attachmentFiles (old path).
+  for (const ref of attachmentRefs) {
+    await db.attachment.create({
+      data: { requestId: request.id, fileUrl: `/api/uploads/${ref.key}`, fileName: ref.fileName, fileSize: ref.fileSize },
+    });
+  }
   for (const file of attachmentFiles) {
     const { url, fileName, fileSize } = await uploadAttachment(file, request.id);
     await db.attachment.create({
@@ -604,12 +671,31 @@ export async function updateRequest(
     }
   }
 
-  // Pre-read file change lists (used below for both types)
+  // Pre-read file change lists (used below for both types).
+  // Two supported paths for NEW files, exactly one used per submission (the client decides
+  // based on isS3Configured()): the old server-action-proxied upload (raw File objects in
+  // "file"), or Stage 3's direct-to-S3 path, where the client already uploaded the files
+  // itself and sends back JSON-encoded key references in "fileKeys" instead.
+  // removedAttachmentId is unrelated to either path - it always deletes already-persisted
+  // Attachment rows by id, regardless of how new files arrived.
   const removedAttachmentIds = formData.getAll("removedAttachmentId")
     .filter((v): v is string => typeof v === "string" && v.length > 0);
-  const newAttachmentFiles = formData.getAll("file").filter(
-    (f): f is File => f instanceof File && f.size > 0
-  );
+
+  let newAttachmentFiles: File[] = [];
+  let newAttachmentRefs: UploadedFileRef[] = [];
+  const fileKeysRaw = formData.get("fileKeys");
+  if (typeof fileKeysRaw === "string") {
+    const parsedRefs = parseUploadedFileRefs(fileKeysRaw);
+    if (!parsedRefs) return { ok: false, error: "Invalid attachment reference." };
+    const ownershipError = assertOwnedUploadKeys(parsedRefs, session.user.id);
+    if (ownershipError) return { ok: false, error: ownershipError };
+    newAttachmentRefs = parsedRefs;
+  } else {
+    newAttachmentFiles = formData.getAll("file").filter(
+      (f): f is File => f instanceof File && f.size > 0
+    );
+  }
+  const newFileCount = newAttachmentFiles.length + newAttachmentRefs.length;
   // REIMBURSEMENT-specific legacy receipt state (populated inside the isReimbursement block)
   let hasLegacyReceipt = false;
   let legacyReceiptUrl: string | null = null;
@@ -617,7 +703,10 @@ export async function updateRequest(
 
   if (isReimbursement) {
     // ── Reimbursement edit path ───────────────────────────────────────────────
-    const currentReceiptCount = await db.attachment.count({ where: { requestId } });
+    // fileSize fetched alongside id (not just a count) so the total-per-submission cap
+    // below can account for KEPT existing attachments, not just the new batch.
+    const currentAttachments = await db.attachment.findMany({ where: { requestId }, select: { id: true, fileSize: true } });
+    const currentReceiptCount = currentAttachments.length;
     if (currentReceiptCount === 0) {
       const reqData = await db.paymentRequest.findUnique({ where: { id: requestId }, select: { reimbursementReceipt: true } });
       legacyReceiptUrl = reqData?.reimbursementReceipt ?? null;
@@ -625,13 +714,26 @@ export async function updateRequest(
     }
     const projectedReceiptCount = currentReceiptCount - removedAttachmentIds.length
       + (hasLegacyReceipt && !removeLegacyReceipt ? 1 : 0)
-      + newAttachmentFiles.length;
+      + newFileCount;
     if (projectedReceiptCount === 0) {
       return { ok: false, error: "At least one expense receipt is required." };
     }
     if (projectedReceiptCount > 10) {
       return { ok: false, error: "Maximum 10 receipts allowed." };
     }
+    // Legacy receipts (pre-multi-attachment rows) have no tracked fileSize (stored as a bare
+    // URL on PaymentRequest.reimbursementReceipt, migrated to an Attachment row with
+    // fileSize: 0 if ever touched again) - counted as 0 bytes here since no real size was
+    // ever recorded for them, same as everywhere else that field is read.
+    const keptAttachmentSizes = currentAttachments
+      .filter((a) => !removedAttachmentIds.includes(a.id))
+      .map((a) => a.fileSize);
+    const totalSizeError = assertTotalUploadSize([
+      ...keptAttachmentSizes,
+      ...newAttachmentFiles.map((f) => f.size),
+      ...newAttachmentRefs.map((r) => r.fileSize),
+    ]);
+    if (totalSizeError) return { ok: false, error: totalSizeError };
 
     const parsed = reimbursementUpdateSchema.safeParse({
       description: formData.get("description"),
@@ -677,14 +779,26 @@ export async function updateRequest(
     ]);
   } else {
     // ── Payment edit path ─────────────────────────────────────────────────────
-    const currentAttachCount = await db.attachment.count({ where: { requestId } });
-    const projectedCount = currentAttachCount - removedAttachmentIds.length + newAttachmentFiles.length;
+    // fileSize fetched alongside id (not just a count) so the total-per-submission cap
+    // below can account for KEPT existing attachments, not just the new batch.
+    const currentAttachments = await db.attachment.findMany({ where: { requestId }, select: { id: true, fileSize: true } });
+    const currentAttachCount = currentAttachments.length;
+    const projectedCount = currentAttachCount - removedAttachmentIds.length + newFileCount;
     if (projectedCount === 0) {
       return { ok: false, error: "At least one quotation or invoice is required." };
     }
     if (projectedCount > 10) {
       return { ok: false, error: "Maximum 10 attachments allowed." };
     }
+    const keptAttachmentSizes = currentAttachments
+      .filter((a) => !removedAttachmentIds.includes(a.id))
+      .map((a) => a.fileSize);
+    const totalSizeError = assertTotalUploadSize([
+      ...keptAttachmentSizes,
+      ...newAttachmentFiles.map((f) => f.size),
+      ...newAttachmentRefs.map((r) => r.fileSize),
+    ]);
+    if (totalSizeError) return { ok: false, error: totalSizeError };
 
     const parsed = updateSchema.safeParse({
       description: formData.get("description"),
@@ -756,7 +870,13 @@ export async function updateRequest(
       if (removedAttachmentIds.length > 0) {
         await db.attachment.deleteMany({ where: { requestId, id: { in: removedAttachmentIds } } });
       }
-      // Upload new receipt files
+      // Upload new receipt files. newAttachmentRefs (Stage 3, already uploaded directly to
+      // S3) and newAttachmentFiles (old path, uploaded here) are mutually exclusive.
+      for (const ref of newAttachmentRefs) {
+        await db.attachment.create({
+          data: { requestId, fileUrl: `/api/uploads/${ref.key}`, fileName: ref.fileName, fileSize: ref.fileSize },
+        });
+      }
       for (const file of newAttachmentFiles) {
         const { url, fileName, fileSize } = await uploadAttachment(file, requestId);
         await db.attachment.create({ data: { requestId, fileUrl: url, fileName, fileSize } });
@@ -767,6 +887,11 @@ export async function updateRequest(
     } else {
       if (removedAttachmentIds.length > 0) {
         await db.attachment.deleteMany({ where: { requestId, id: { in: removedAttachmentIds } } });
+      }
+      for (const ref of newAttachmentRefs) {
+        await db.attachment.create({
+          data: { requestId, fileUrl: `/api/uploads/${ref.key}`, fileName: ref.fileName, fileSize: ref.fileSize },
+        });
       }
       for (const file of newAttachmentFiles) {
         const { url, fileName, fileSize } = await uploadAttachment(file, requestId);

@@ -6,7 +6,7 @@ import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { Prisma, ApprovalStage, Company } from "@prisma/client";
 import { z } from "zod";
-import { uploadAttachment, uploadSignature } from "@/lib/upload";
+import { uploadAttachment, uploadSignature, parseUploadedFileRefs, assertOwnedUploadKeys, assertTotalUploadSize, type UploadedFileRef } from "@/lib/upload";
 import { getEntityForDepartment, getSpvExecApprover, SPV_CEO_ELIGIBLE_DEPARTMENTS, FACULTY_PAYMENT_DEPARTMENTS } from "@/lib/constants/departments";
 import { humanRole, formatCurrency } from "@/lib/format";
 import { generateVoucherNumber } from "@/lib/voucher";
@@ -245,16 +245,53 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
     }
   }
 
-  // Invoice attachments: 1 to 10 required (the other 4 categories stay single-file, untouched)
-  const invoiceFiles = formData.getAll("invoice").filter(
+  // Invoice attachments: 1 to 10 required (the other 4 categories stay single-file,
+  // untouched). Two supported paths, exactly one used per submission (the client decides
+  // based on isS3Configured()): the old server-action-proxied upload (raw File objects in
+  // "invoice"/"supporting"), or Stage 3's direct-to-S3 path, where the client already
+  // uploaded every file itself and sends back JSON-encoded key+docType references in
+  // "attachmentRefs" instead.
+  let invoiceFiles: File[] = [];
+  let uploadedRefs: UploadedFileRef[] = [];
+  const attachmentRefsRaw = formData.get("attachmentRefs");
+  if (typeof attachmentRefsRaw === "string") {
+    const parsedRefs = parseUploadedFileRefs(attachmentRefsRaw);
+    if (!parsedRefs) return { ok: false, error: "Invalid attachment reference." };
+    const ownershipError = assertOwnedUploadKeys(parsedRefs, user.id);
+    if (ownershipError) return { ok: false, error: ownershipError };
+    uploadedRefs = parsedRefs;
+    const invoiceRefCount = uploadedRefs.filter((r) => r.docType === "Invoice").length;
+    if (invoiceRefCount === 0) {
+      return { ok: false, error: "The invoice document is required." };
+    }
+    if (invoiceRefCount > 10) {
+      return { ok: false, error: "Maximum 10 invoice attachments allowed." };
+    }
+  } else {
+    invoiceFiles = formData.getAll("invoice").filter(
+      (f): f is File => f instanceof File && f.size > 0
+    );
+    if (invoiceFiles.length === 0) {
+      return { ok: false, error: "The invoice document is required." };
+    }
+    if (invoiceFiles.length > 10) {
+      return { ok: false, error: "Maximum 10 invoice attachments allowed." };
+    }
+  }
+
+  // Total-per-submission cap (Stage 4) - across ALL categories combined (Invoice + PO + GRN
+  // + Receipt + Other). Creation has no existing attachments to account for. Old-path
+  // supporting-document files are read again here (formData reads are idempotent) purely to
+  // size them for this check, ahead of where they're otherwise read again below.
+  const supportingFilesForSizeCheck = formData.getAll("supporting").filter(
     (f): f is File => f instanceof File && f.size > 0
   );
-  if (invoiceFiles.length === 0) {
-    return { ok: false, error: "The invoice document is required." };
-  }
-  if (invoiceFiles.length > 10) {
-    return { ok: false, error: "Maximum 10 invoice attachments allowed." };
-  }
+  const totalSizeError = assertTotalUploadSize([
+    ...invoiceFiles.map((f) => f.size),
+    ...supportingFilesForSizeCheck.map((f) => f.size),
+    ...uploadedRefs.map((r) => r.fileSize),
+  ]);
+  if (totalSizeError) return { ok: false, error: totalSizeError };
 
   const voucherNumber = await generateVoucherNumber(entity);
 
@@ -304,7 +341,14 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
     },
   });
 
-  // Invoice (required) + optional supporting documents → Attachment records (tagged by type)
+  // Invoice (required) + optional supporting documents → Attachment records (tagged by
+  // type). uploadedRefs (Stage 3, already uploaded directly to S3, docType included) and
+  // the file-based attachments list (old path, uploaded here) are mutually exclusive.
+  for (const ref of uploadedRefs) {
+    await db.attachment.create({
+      data: { requestId: request.id, fileUrl: `/api/uploads/${ref.key}`, fileName: ref.fileName, fileSize: ref.fileSize, docType: ref.docType ?? "Other" },
+    });
+  }
   const supportingUploads = formData.getAll("supporting");
   const supportingTypes = formData.getAll("supportingType");
   const attachments: { file: File; docType: string }[] = [
@@ -1345,7 +1389,7 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
 
   const existing = await db.paymentRequest.findUnique({
     where: { id: requestId },
-    include: { attachments: { select: { id: true, docType: true } } },
+    include: { attachments: { select: { id: true, docType: true, fileSize: true } } },
   });
   if (!existing) return { ok: false, error: "Voucher not found." };
   if (existing.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
@@ -1400,14 +1444,39 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
   // Attachment reconciliation: removals + additions, resulting invoice count must be 1-10.
   // Shared by both the voluntary-edit and changes-requested paths above - no separate logic
   // needed per path, since both just reconcile the same existing/new invoice sets.
+  // removeAttachmentId is unrelated to how NEW files arrive - it always deletes
+  // already-persisted Attachment rows by id, regardless of upload path.
   const removeIds = formData.getAll("removeAttachmentId").map(String).filter(Boolean);
-  const newInvoices = formData.getAll("invoice").filter(
-    (f): f is File => f instanceof File && f.size > 0
-  );
+
+  // Two supported paths for NEW files, exactly one used per submission (the client decides
+  // based on isS3Configured()): the old server-action-proxied upload (raw File objects in
+  // "invoice"/"supporting"), or Stage 3's direct-to-S3 path, where the client already
+  // uploaded every file itself and sends back JSON-encoded key+docType references in
+  // "attachmentRefs" instead. Ownership check uses `user.id` - safe here specifically
+  // because this action already requires existing.requesterId === user.id above, before any
+  // of this file logic runs, so `user.id` is always the same identity that requested the
+  // presigned URLs client-side; there is no "someone else resubmitting on the requester's
+  // behalf" scenario for this action.
+  let newInvoices: File[] = [];
+  let newUploadedRefs: UploadedFileRef[] = [];
+  const attachmentRefsRaw = formData.get("attachmentRefs");
+  if (typeof attachmentRefsRaw === "string") {
+    const parsedRefs = parseUploadedFileRefs(attachmentRefsRaw);
+    if (!parsedRefs) return { ok: false, error: "Invalid attachment reference." };
+    const ownershipError = assertOwnedUploadKeys(parsedRefs, user.id);
+    if (ownershipError) return { ok: false, error: ownershipError };
+    newUploadedRefs = parsedRefs;
+  } else {
+    newInvoices = formData.getAll("invoice").filter(
+      (f): f is File => f instanceof File && f.size > 0
+    );
+  }
+  const newInvoiceCount = newInvoices.length + newUploadedRefs.filter((r) => r.docType === "Invoice").length;
+
   const keptInvoiceCount = existing.attachments.filter(
     (a) => a.docType === "Invoice" && !removeIds.includes(a.id),
   ).length;
-  const resultingInvoiceCount = keptInvoiceCount + newInvoices.length;
+  const resultingInvoiceCount = keptInvoiceCount + newInvoiceCount;
   if (resultingInvoiceCount === 0) {
     return { ok: false, error: "The invoice document is required." };
   }
@@ -1415,12 +1484,36 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
     return { ok: false, error: "Maximum 10 invoice attachments allowed - please remove some before adding more." };
   }
 
+  // Total-per-submission cap (Stage 4) - KEPT existing attachments (excluding anything just
+  // removed above) + every new file/ref across ALL categories combined. Old-path
+  // supporting-document files are read again here (formData reads are idempotent) purely to
+  // size them for this check, ahead of where they're otherwise read again below.
+  const keptAttachmentSizes = existing.attachments
+    .filter((a) => !removeIds.includes(a.id))
+    .map((a) => a.fileSize);
+  const supportingFilesForSizeCheck = formData.getAll("supporting").filter(
+    (f): f is File => f instanceof File && f.size > 0
+  );
+  const totalSizeError = assertTotalUploadSize([
+    ...keptAttachmentSizes,
+    ...newInvoices.map((f) => f.size),
+    ...supportingFilesForSizeCheck.map((f) => f.size),
+    ...newUploadedRefs.map((r) => r.fileSize),
+  ]);
+  if (totalSizeError) return { ok: false, error: totalSizeError };
+
   // Apply removals (only attachments belonging to this request)
   if (removeIds.length > 0) {
     await db.attachment.deleteMany({ where: { id: { in: removeIds }, requestId } });
   }
 
-  // Add new invoices (if any) + supporting documents
+  // Add new invoices + supporting documents. newUploadedRefs (Stage 3) and the file-based
+  // lists below (old path) are mutually exclusive.
+  for (const ref of newUploadedRefs) {
+    await db.attachment.create({
+      data: { requestId, fileUrl: `/api/uploads/${ref.key}`, fileName: ref.fileName, fileSize: ref.fileSize, docType: ref.docType ?? "Other" },
+    });
+  }
   for (const file of newInvoices) {
     const { url, fileName, fileSize } = await uploadAttachment(file, requestId);
     await db.attachment.create({ data: { requestId, fileUrl: url, fileName, fileSize, docType: "Invoice" } });
