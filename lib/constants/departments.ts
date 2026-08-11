@@ -88,3 +88,26 @@ const NO_EXEC_REVIEW_DEPARTMENTS = new Set<string>(["NGES Consultancy", "Profess
 export function skipsExecReviewForDepartment(department: string, requestType: string): boolean {
   return requestType !== "SUPPLIER_PAYMENT" && NO_EXEC_REVIEW_DEPARTMENTS.has(department);
 }
+
+// --- SPV exec-route choice (SUPPLIER_PAYMENT only) ---
+// Separate mechanism from NO_EXEC_REVIEW_DEPARTMENTS above - that one is PAYMENT/REIMBURSEMENT-only
+// and is never touched by this. Departments listed here let the SPV creator choose, at submission
+// time, whether the voucher routes to the CEO for exec sign-off or skips straight to the Finance
+// Director. Departments NOT listed here get no choice - they're always auto-routed to FD.
+// All entries below are NEG departments (SPV_EXEC_CONFIG maps each to "CEO"), so this can never
+// apply to an NC/COO-routed request; NC is unaffected by construction, not by a runtime guard.
+export const SPV_CEO_ELIGIBLE_DEPARTMENTS = new Set<string>([
+  "NGES Development",
+  "NGES Marketing",
+  "DXB Operations",
+  "NGES Finance",
+]);
+
+// --- Faculty Payments (Stage 2+) ---
+// Departments whose SPV creators see "Faculty Payments" instead of the standard "DXB Requests
+// (Route to CEO)" label as their second exec-route-modal option, and whose resulting
+// spvExecRoute is "FACULTY" rather than "CEO". Currently DXB Operations only. Must remain a
+// subset of SPV_CEO_ELIGIBLE_DEPARTMENTS - Faculty Payments still needs a real SPV_EXEC_CONFIG
+// entry (CEO) for the temporary Stage 2 fallback, until Stage 3 replaces that executive step
+// with Head of Academics approval.
+export const FACULTY_PAYMENT_DEPARTMENTS = new Set<string>(["DXB Operations"]);

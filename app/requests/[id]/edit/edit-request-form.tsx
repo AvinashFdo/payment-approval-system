@@ -183,15 +183,25 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
+    <form onSubmit={handleSubmit(onSubmit)} autoComplete="off">
       <Card>
         <CardContent className="pt-6 space-y-5">
 
           <Field label="Description / Purpose" error={errors.description?.message}>
-            <Input
-              placeholder={isReimbursement ? "e.g. Team lunch expense" : "e.g. Annual software license"}
-              {...register("description")}
-            />
+            {isReimbursement ? (
+              <Textarea
+                rows={3}
+                placeholder="e.g. Team lunch expense"
+                autoComplete="off-description"
+                {...register("description")}
+              />
+            ) : (
+              <Input
+                placeholder="e.g. Annual software license"
+                autoComplete="off-description"
+                {...register("description")}
+              />
+            )}
           </Field>
 
           <div className="grid grid-cols-2 gap-4">
@@ -200,6 +210,7 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
                 type="text"
                 inputMode="decimal"
                 placeholder="0.00"
+                autoComplete="off-amount"
                 {...amountField}
                 onChange={(e) => {
                   e.target.value = sanitizeAmountInput(e.target.value);
@@ -217,14 +228,14 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
           {isReimbursement ? (
             /* ── Reimbursement fields ── */
             <Field label="Expense Date" error={errors.expenseDate?.message}>
-              <Input type="date" {...register("expenseDate")} className="max-w-[200px]" />
+              <Input type="date" autoComplete="off-expenseDate" {...register("expenseDate")} className="max-w-[200px]" />
             </Field>
           ) : (
             /* ── Payment fields ── */
             <>
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Payee / Vendor" error={errors.vendor?.message}>
-                  <Input placeholder="e.g. Adobe Inc." {...register("vendor")} />
+                  <Input placeholder="e.g. Adobe Inc." autoComplete="off-vendor" {...register("vendor")} />
                 </Field>
                 <Field label="Payment Frequency" error={errors.billingCycle?.message}>
                   <Select {...register("billingCycle")}>
@@ -241,6 +252,7 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
                     step="1"
                     placeholder="e.g. 12"
                     className="max-w-[160px]"
+                    autoComplete="off-duration"
                     {...register("duration")}
                   />
                   <p className="text-xs text-gray-500 mt-1">
@@ -253,6 +265,7 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
                 <Textarea
                   rows={4}
                   placeholder="Explain why this payment is required…"
+                  autoComplete="off-businessJustification"
                   {...register("businessJustification")}
                 />
               </Field>
@@ -262,6 +275,7 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
                   type="date"
                   min={getMinNeededByDateString()}
                   className="max-w-[200px]"
+                  autoComplete="off-neededByDate"
                   {...register("neededByDate")}
                 />
               </Field>
@@ -281,6 +295,7 @@ export function EditRequestForm({ requestId, isResubmit, isReimbursement, budget
                   <Textarea
                     rows={3}
                     placeholder="Please justify why this expense is not in an existing budget…"
+                    autoComplete="off-budgetJustification"
                     {...register("budgetJustification")}
                   />
                 </Field>

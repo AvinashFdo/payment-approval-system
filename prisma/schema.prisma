@@ -17,6 +17,7 @@ enum Role {
   CHAIRMAN
   CEO
   COO
+  HEAD_OF_ACADEMICS
 }
 
 enum Company {
@@ -44,6 +45,9 @@ enum RequestStatus {
   SPV_AWAITING_VERIFICATION
   SPV_AWAITING_APPROVAL
   SPV_AWAITING_FD
+  // Faculty Payments (DXB Operations only) - Stage 1: enum values only, no routing/behavior yet
+  SPV_AWAITING_LM_APPROVAL
+  SPV_AWAITING_HOA_APPROVAL
 }
 
 enum ApprovalStage {
@@ -186,6 +190,7 @@ model PaymentRequest {
   postingDate          DateTime? // Finance Use Only
   processedByName      String?   // Finance Use Only
   voucherPdfUrl        String?   // S3 key of generated final PDF
+  spvExecRoute         String?   // "CEO" | "FD" - set for every new SUPPLIER_PAYMENT going forward; null on historical rows (unused, not backfilled)
 
   createdAt               DateTime      @default(now())
   updatedAt               DateTime      @updatedAt
@@ -319,6 +324,10 @@ enum VoucherSignatureRole {
   VERIFIED_BY
   APPROVED_BY
   RECEIVED_BY
+  // Faculty Payments (DXB Operations only) - Stage 1: enum values only, no routing/behavior yet.
+  // Deliberately distinct from APPROVED_BY, which keeps its existing CEO/COO-only meaning everywhere else.
+  LM_APPROVED_BY
+  HEAD_OF_ACADEMICS_APPROVED_BY
 }
 
 enum SignatureType {

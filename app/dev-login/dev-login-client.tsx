@@ -33,6 +33,14 @@ const GROUPS: Group[] = [
       { email: "demo.md@demo.local", label: "Managing Director", role: "CHAIRMAN" },
     ],
   },
+  {
+    title: "DXB Operations (Faculty Payments)",
+    accounts: [
+      { email: "demo.employee.dxb@demo.local", label: "Employee (DXB)", role: "EMPLOYEE" },
+      { email: "demo.lm.dxb@demo.local",        label: "Line Manager (DXB)", role: "LINE_MANAGER" },
+      { email: "demo.hoa.dxb@demo.local",       label: "Head of Academics (DXB)", role: "HEAD_OF_ACADEMICS" },
+    ],
+  },
 ];
 
 interface Props {

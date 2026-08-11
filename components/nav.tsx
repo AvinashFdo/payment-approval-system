@@ -43,6 +43,14 @@ const NAV_LINKS: Record<Role, { href: string; label: string }[]> = {
     { href: "/requests/my", label: "My Requests" },
     { href: "/payments",    label: "Payments" },
   ],
+  // Faculty Payments (DXB Operations only) - Stage 3: real permissions, scoped entirely to the
+  // Faculty Payments chain. See the matching comment in components/sidebar.tsx.
+  HEAD_OF_ACADEMICS: [
+    { href: "/requests/my",      label: "My Requests" },
+    { href: "/requests/new",     label: "New Request" },
+    { href: "/requests/faculty", label: "Faculty Payments" },
+    { href: "/approvals",        label: "Approvals" },
+  ],
   EMPLOYEE: [
     { href: "/requests/my",  label: "My Requests" },
     { href: "/requests/new", label: "New Request" },

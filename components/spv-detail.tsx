@@ -21,27 +21,57 @@ interface Props {
   requesterName: string;
   assignedExecName?: string | null;
   signatures: VoucherSig[];
+  spvExecRoute?: string | null;
 }
 
-export function SpvProgress({ status, requesterName, assignedExecName, signatures }: Props) {
+export function SpvProgress({ status, requesterName, assignedExecName, signatures, spvExecRoute }: Props) {
   const has = (role: VoucherSignatureRole) => signatures.some((s) => s.role === role);
 
+  // spvExecRoute === "FD" means this voucher's department routes straight to the Finance
+  // Director, skipping Exec Review entirely - there was never an Executive Approval stage,
+  // so the step is omitted rather than shown as skipped/blank. Any other value (including
+  // null, on historical pre-feature rows) keeps the step, matching today's behavior.
   const steps: { label: string; sublabel?: string; state: StepState }[] = [
     {
       label: "Prepared By",
       sublabel: requesterName,
       state: "done",
     },
+    // The LM step only ever exists for a Faculty Payment, and only when the Line Manager
+    // stage actually applies to THIS pass through the chain. A Faculty Payment can reach a
+    // point with no LM_APPROVED_BY signature for two different reasons that must not be
+    // conflated: (a) genuinely still awaiting it (status === SPV_AWAITING_LM_APPROVAL - show
+    // "pending"), or (b) it was skipped entirely and will never happen for this cycle - either
+    // the creator was the Line Manager himself (skipped from the start), or a full-restart
+    // changes-request wiped it and routed straight back to SPV_AWAITING_VERIFICATION (skipped
+    // for this resubmission cycle) - in both (b) cases the step must be omitted, not "pending".
+    // has("LM_APPROVED_BY") covers "already signed"; status === "SPV_AWAITING_LM_APPROVAL"
+    // covers "genuinely still pending". Anything else is case (b) - omitted.
+    ...(spvExecRoute === "FACULTY" && (has("LM_APPROVED_BY") || status === "SPV_AWAITING_LM_APPROVAL") ? [{
+      label: "Line Manager Approval",
+      sublabel: has("LM_APPROVED_BY") ? signatures.find((s) => s.role === "LM_APPROVED_BY")?.signedBy?.name ?? undefined : undefined,
+      state: (has("LM_APPROVED_BY") ? "done" : status === "SPV_AWAITING_LM_APPROVAL" ? "active" : "pending") as StepState,
+    }] : []),
     {
       label: "Finance Verification",
       sublabel: has("VERIFIED_BY") ? signatures.find((s) => s.role === "VERIFIED_BY")?.signedBy?.name ?? undefined : undefined,
       state: has("VERIFIED_BY") ? "done" : status === "SPV_AWAITING_VERIFICATION" ? "active" : "pending",
     },
-    {
-      label: "Executive Approval",
-      sublabel: assignedExecName ?? undefined,
-      state: has("APPROVED_BY") ? "done" : status === "SPV_AWAITING_APPROVAL" ? "active" : "pending",
-    },
+    // For Faculty Payments the exec approval step is Head of Academics, not CEO/COO - a
+    // distinct step from "Executive Approval" below (which never applies to a Faculty Payment;
+    // the two are mutually exclusive, mirroring how spvExecRoute === "FD" mutually excludes both).
+    ...(spvExecRoute === "FACULTY" ? [{
+      label: "Head of Academics Approval",
+      sublabel: has("HEAD_OF_ACADEMICS_APPROVED_BY") ? signatures.find((s) => s.role === "HEAD_OF_ACADEMICS_APPROVED_BY")?.signedBy?.name ?? undefined : undefined,
+      state: (has("HEAD_OF_ACADEMICS_APPROVED_BY") ? "done" : status === "SPV_AWAITING_HOA_APPROVAL" ? "active" : "pending") as StepState,
+    }] : []),
+    ...(spvExecRoute === "FD" || spvExecRoute === "FACULTY" ? [] : [
+      {
+        label: "Executive Approval",
+        sublabel: assignedExecName ?? undefined,
+        state: (has("APPROVED_BY") ? "done" : status === "SPV_AWAITING_APPROVAL" ? "active" : "pending") as StepState,
+      },
+    ]),
     {
       label: "Finance Director",
       sublabel: has("RECEIVED_BY") ? signatures.find((s) => s.role === "RECEIVED_BY")?.signedBy?.name ?? undefined : undefined,
@@ -104,10 +134,17 @@ export function SpvProgress({ status, requesterName, assignedExecName, signature
 // identical blocks. The form makes the Prepared By block interactive by passing
 // custom children; every other block reuses PendingSignatureBody.
 
+// LM_APPROVED_BY and HEAD_OF_ACADEMICS_APPROVED_BY are Faculty-Payments-only
+// (spvExecRoute === "FACULTY") - every consumer of this array filters them out by default,
+// same as APPROVED_BY is filtered out for spvExecRoute === "FD". For a Faculty Payment, both
+// LM_APPROVED_BY and HEAD_OF_ACADEMICS_APPROVED_BY show and APPROVED_BY does not - they are
+// mutually exclusive routes through this array, not additive.
 export const SIGNATURE_BLOCKS: { role: VoucherSignatureRole; label: string; sub: string }[] = [
   { role: "PREPARED_BY", label: "Prepared By", sub: "Requester" },
+  { role: "LM_APPROVED_BY", label: "LM Approved By", sub: "Line Manager" },
   { role: "VERIFIED_BY", label: "Verified By", sub: "Finance Team" },
   { role: "APPROVED_BY", label: "Approved By", sub: "CEO / COO" },
+  { role: "HEAD_OF_ACADEMICS_APPROVED_BY", label: "HOA Approved By", sub: "Head of Academics" },
   { role: "RECEIVED_BY", label: "Received By", sub: "Finance Director" },
 ];
 
@@ -170,10 +207,24 @@ export function SignedSignatureBody({ sig }: { sig: VoucherSig }) {
   );
 }
 
-export function SpvSignatures({ signatures }: { signatures: VoucherSig[] }) {
+export function SpvSignatures({
+  signatures, spvExecRoute, status,
+}: { signatures: VoucherSig[]; spvExecRoute?: string | null; status?: RequestStatus }) {
+  // Same "FD skips Exec Review entirely" rule as SpvProgress above - the APPROVED_BY block is
+  // omitted when this voucher's department routes straight to FD; HEAD_OF_ACADEMICS_APPROVED_BY
+  // is the mirror case, only ever shown for Faculty Payments (and mutually exclusive with
+  // APPROVED_BY, not additive to it). LM_APPROVED_BY needs the same "signed, genuinely pending,
+  // or skipped" distinction as SpvProgress above - see its comment for the full reasoning.
+  const hasLm = signatures.some((s) => s.role === "LM_APPROVED_BY");
+  const blocks = SIGNATURE_BLOCKS.filter((b) => {
+    if (b.role === "LM_APPROVED_BY") return spvExecRoute === "FACULTY" && (hasLm || status === "SPV_AWAITING_LM_APPROVAL");
+    if (b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return spvExecRoute === "FACULTY";
+    if (b.role === "APPROVED_BY") return spvExecRoute !== "FD" && spvExecRoute !== "FACULTY";
+    return true;
+  });
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      {SIGNATURE_BLOCKS.map(({ role, label, sub }) => {
+    <div className={cn("grid grid-cols-1 sm:grid-cols-2 gap-4", blocks.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4")}>
+      {blocks.map(({ role, label, sub }) => {
         const sig = signatures.find((s) => s.role === role);
         return (
           <SignatureBlockShell key={role} label={label} sub={sub} filled={!!sig}>

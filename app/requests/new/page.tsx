@@ -8,12 +8,18 @@ import { RequestForm } from "./request-form";
 import type { RequestTypeChoice } from "./request-type-selector";
 
 interface PageProps {
-  searchParams?: Promise<{ type?: string }>;
+  searchParams?: Promise<{ type?: string; started?: string }>;
 }
 
 export default async function NewRequestPage({ searchParams }: PageProps) {
   const params = await searchParams;
   const typeParam = params?.type;
+  // Part of the remount-on-fresh-request fix: "started" is a nonce NewRequestModal appends
+  // on every navigation so RequestForm's key below changes even when re-selecting the same
+  // type while already on this page - see the comment in new-request-modal.tsx for why that
+  // matters. Falls back to a fixed string for direct loads/refreshes (no modal involved),
+  // where a full page load already guarantees a fresh mount regardless of the key's value.
+  const startedParam = params?.started ?? "initial";
   const initialType: RequestTypeChoice =
     typeParam === "reimbursement" ? "REIMBURSEMENT" :
     typeParam === "supplier"      ? "SUPPLIER_PAYMENT" :
@@ -102,7 +108,7 @@ export default async function NewRequestPage({ searchParams }: PageProps) {
         </div>
 
         <RequestForm
-          key={initialType}
+          key={`${initialType}-${startedParam}`}
           userRole={user.role}
           userDepartment={currentUser?.department ?? null}
           userLineManager={currentUser?.lineManager ?? null}

@@ -16,10 +16,48 @@ const WHITE: [number, number, number] = [255, 255, 255];
 
 const SIG_BLOCKS = [
   { role: "PREPARED_BY", label: "Prepared By", sub: "Requester" },
+  { role: "LM_APPROVED_BY", label: "LM Approved By", sub: "Line Manager" },
   { role: "VERIFIED_BY", label: "Verified By", sub: "Finance Team" },
   { role: "APPROVED_BY", label: "Approved By", sub: "CEO / COO" },
+  { role: "HEAD_OF_ACADEMICS_APPROVED_BY", label: "HOA Approved By", sub: "Head of Academics" },
   { role: "RECEIVED_BY", label: "Received By", sub: "Finance Director" },
 ] as const;
+
+type SigBlock = (typeof SIG_BLOCKS)[number];
+
+// Faculty Payments (spvExecRoute === "FACULTY") replace the CEO/COO Executive Approval stage
+// with Head of Academics approval, and add a Line Manager approval stage before Finance
+// Verification - unless the original creator WAS the Line Manager, in which case that stage
+// was skipped entirely on the backend (see createSupplierPaymentRequest's initialStatus logic
+// in app/actions/vouchers.ts) and no LM_APPROVED_BY signature was ever created for this
+// voucher. By the time this PDF is generated the whole chain has resolved (FD is signing, or
+// has signed) - LM_APPROVED_BY is never "not yet signed", only "signed" or "genuinely
+// skipped" - so its presence/absence in voucherSignatures is a reliable, purely data-driven
+// signal, matching the exact same signature rows the live UI components already read via
+// their own has(role) checks (see SpvProgress/SpvSignatures in components/spv-detail.tsx) -
+// there is no separate "skip" flag to keep in sync with.
+function sigBlocksForRequest(
+  spvExecRoute: string | null,
+  voucherSignatures: { role: string }[],
+): SigBlock[] {
+  if (spvExecRoute === "FACULTY") {
+    const lmWasSkipped = !voucherSignatures.some((s) => s.role === "LM_APPROVED_BY");
+    return SIG_BLOCKS.filter((b) => {
+      if (b.role === "LM_APPROVED_BY") return !lmWasSkipped;
+      if (b.role === "APPROVED_BY") return false; // never applies to a Faculty Payment
+      if (b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return true;
+      return true;
+    });
+  }
+  // Unchanged from before: FD skips Exec Review entirely (no APPROVED_BY stage); everything
+  // else (including "CEO" and historical null) keeps the original four blocks. Neither
+  // LM_APPROVED_BY nor HEAD_OF_ACADEMICS_APPROVED_BY ever apply outside spvExecRoute === "FACULTY".
+  return SIG_BLOCKS.filter((b) => {
+    if (b.role === "LM_APPROVED_BY" || b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return false;
+    if (b.role === "APPROVED_BY") return spvExecRoute !== "FD";
+    return true;
+  });
+}
 
 function isS3Configured(): boolean {
   return !!(process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY && process.env.S3_BUCKET_NAME);
@@ -252,7 +290,7 @@ export async function generateVoucherPdf(requestId: string): Promise<Buffer> {
     doc.setTextColor(...GRAY_DARK);
   }
 
-  // ── Approval & Authorization (four signature blocks in one horizontal row) ───────
+  // ── Approval & Authorization (3-4 blocks: one row; 5 blocks: two rows of 3 + 2) ───────
   // Pre-fetch any uploaded signature images
   const sigImages = new Map<string, { dataUrl: string; format: "PNG" | "JPEG" }>();
   for (const s of request.voucherSignatures) {
@@ -262,10 +300,28 @@ export async function generateVoucherPdf(requestId: string): Promise<Buffer> {
     }
   }
 
-  // Signatures render as one horizontal row of four columns; keep the whole row together
+  const sigBlocks = sigBlocksForRequest(request.spvExecRoute, request.voucherSignatures);
+
+  // Up to 4 blocks still read cleanly as one row (unchanged from before). A Faculty Payment
+  // that wasn't LM-skipped has 5 - at 5 equal columns each box narrows to ~33mm (innerW ~27mm),
+  // which starts forcing role labels, signer names and the cursive signature mark down to
+  // their minimum font sizes and reads cramped on a printed page. Splitting into two rows of
+  // 3 + 2 lets every row reuse the exact same per-box width already used (and already legible)
+  // for the FD route's 3-column case - no new width math, just applied per-row. Rows split
+  // right after Finance Verification: row 1 is "how the voucher originated and was checked",
+  // row 2 is "the approvals that finalise it" - a natural reading break, not an arbitrary cut.
+  const ROW_SIZE = 3;
+  const rows: SigBlock[][] =
+    sigBlocks.length > 4
+      ? [sigBlocks.slice(0, ROW_SIZE), sigBlocks.slice(ROW_SIZE)]
+      : [sigBlocks];
+  const colsPerRow = Math.max(...rows.map((r) => r.length));
+
   const pageH = doc.internal.pageSize.getHeight();
   const boxH = 36;
-  if (y > pageH - (boxH + 26)) {
+  const rowGap = 5;
+  const totalBlockH = rows.length * boxH + (rows.length - 1) * rowGap;
+  if (y > pageH - (totalBlockH + 26)) {
     doc.addPage();
     y = 20;
   }
@@ -274,77 +330,80 @@ export async function generateVoucherPdf(requestId: string): Promise<Buffer> {
   const startX = 15;
   const contentW = pageW - 2 * startX; // 180mm on A4
   const gap = 4;
-  const boxW = (contentW - 3 * gap) / 4; // four equal columns
+  const boxW = (contentW - (colsPerRow - 1) * gap) / colsPerRow; // equal columns, shared across every row
   const pad = 3;
   const innerW = boxW - 2 * pad;
 
-  SIG_BLOCKS.forEach((block, i) => {
-    const x = startX + i * (boxW + gap);
-    const by = y;
+  rows.forEach((rowBlocks, rowIndex) => {
+    const by = y + rowIndex * (boxH + rowGap);
 
-    doc.setDrawColor(...GRAY_LIGHT);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(x, by, boxW, boxH, 1.5, 1.5, "S");
+    rowBlocks.forEach((block, i) => {
+      const x = startX + i * (boxW + gap);
 
-    // Header (role label + sub-label, both sized to fit the narrow column)
-    doc.setFont("helvetica", "bold");
-    doc.setTextColor(...GRAY_DARK);
-    const labelSize = fitFontSize(doc, block.label, innerW, 7.5, 6);
-    doc.setFontSize(labelSize);
-    doc.text(block.label, x + pad, by + 5);
-    doc.setFont("helvetica", "normal");
-    doc.setTextColor(...GRAY_MID);
-    const subSize = fitFontSize(doc, block.sub, innerW, 6, 5);
-    doc.setFontSize(subSize);
-    doc.text(block.sub, x + pad, by + 9);
+      doc.setDrawColor(...GRAY_LIGHT);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(x, by, boxW, boxH, 1.5, 1.5, "S");
 
-    const sig = request.voucherSignatures.find((s) => s.role === block.role);
-    if (sig) {
-      // Signature mark
-      if (sig.signatureType === "UPLOADED" && sigImages.has(block.role)) {
-        const img = sigImages.get(block.role)!;
-        try {
-          const props = doc.getImageProperties(img.dataUrl);
-          const maxW = innerW;
-          const maxH = 15;
-          const ratio = Math.min(maxW / props.width, maxH / props.height);
-          const w = props.width * ratio;
-          const h = props.height * ratio;
-          doc.addImage(img.dataUrl, img.format, x + pad, by + 13, w, h);
-        } catch {
-          // fall through to name only
-        }
-      } else {
-        // Typed signature - cursive font matching the UI's signature style, shrunk to fit
-        if (hasCursiveFont) {
-          doc.setFont(CURSIVE_FONT_NAME, "normal");
-        } else {
-          doc.setFont("times", "italic"); // fallback if the font file failed to load
-        }
-        doc.setTextColor(...GRAY_DARK);
-        const sigSize = fitFontSize(doc, sig.signatureValue, innerW, 16, 9);
-        doc.setFontSize(sigSize);
-        doc.text(sig.signatureValue, x + pad, by + 21);
-      }
-      // Signer name + date (sized to fit)
-      doc.setFont("helvetica", "normal");
+      // Header (role label + sub-label, both sized to fit the narrow column)
+      doc.setFont("helvetica", "bold");
       doc.setTextColor(...GRAY_DARK);
-      const nameSize = fitFontSize(doc, sig.signedBy?.name ?? "-", innerW, 7, 5);
-      doc.setFontSize(nameSize);
-      doc.text(sig.signedBy?.name ?? "-", x + pad, by + boxH - 5);
+      const labelSize = fitFontSize(doc, block.label, innerW, 7.5, 6);
+      doc.setFontSize(labelSize);
+      doc.text(block.label, x + pad, by + 5);
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(6);
       doc.setTextColor(...GRAY_MID);
-      doc.text(formatDate(sig.signedAt), x + pad, by + boxH - 1.5);
-    } else {
-      doc.setFont("helvetica", "italic");
-      doc.setFontSize(7);
-      doc.setTextColor(180, 180, 180);
-      doc.text("Pending", x + pad, by + 21);
-    }
+      const subSize = fitFontSize(doc, block.sub, innerW, 6, 5);
+      doc.setFontSize(subSize);
+      doc.text(block.sub, x + pad, by + 9);
+
+      const sig = request.voucherSignatures.find((s) => s.role === block.role);
+      if (sig) {
+        // Signature mark
+        if (sig.signatureType === "UPLOADED" && sigImages.has(block.role)) {
+          const img = sigImages.get(block.role)!;
+          try {
+            const props = doc.getImageProperties(img.dataUrl);
+            const maxW = innerW;
+            const maxH = 15;
+            const ratio = Math.min(maxW / props.width, maxH / props.height);
+            const w = props.width * ratio;
+            const h = props.height * ratio;
+            doc.addImage(img.dataUrl, img.format, x + pad, by + 13, w, h);
+          } catch {
+            // fall through to name only
+          }
+        } else {
+          // Typed signature - cursive font matching the UI's signature style, shrunk to fit
+          if (hasCursiveFont) {
+            doc.setFont(CURSIVE_FONT_NAME, "normal");
+          } else {
+            doc.setFont("times", "italic"); // fallback if the font file failed to load
+          }
+          doc.setTextColor(...GRAY_DARK);
+          const sigSize = fitFontSize(doc, sig.signatureValue, innerW, 16, 9);
+          doc.setFontSize(sigSize);
+          doc.text(sig.signatureValue, x + pad, by + 21);
+        }
+        // Signer name + date (sized to fit)
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(...GRAY_DARK);
+        const nameSize = fitFontSize(doc, sig.signedBy?.name ?? "-", innerW, 7, 5);
+        doc.setFontSize(nameSize);
+        doc.text(sig.signedBy?.name ?? "-", x + pad, by + boxH - 5);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(6);
+        doc.setTextColor(...GRAY_MID);
+        doc.text(formatDate(sig.signedAt), x + pad, by + boxH - 1.5);
+      } else {
+        doc.setFont("helvetica", "italic");
+        doc.setFontSize(7);
+        doc.setTextColor(180, 180, 180);
+        doc.text("Pending", x + pad, by + 21);
+      }
+    });
   });
 
-  y = y + boxH + 6;
+  y = y + totalBlockH + 6;
 
   // ── Footer ────────────────────────────────────────────────────────────────────
   doc.setFillColor(249, 250, 251);

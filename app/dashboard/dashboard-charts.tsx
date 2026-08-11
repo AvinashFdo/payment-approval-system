@@ -22,6 +22,9 @@ const STATUS_COLOR: Record<string, string> = {
   SPV_AWAITING_VERIFICATION: "#0d9488",
   SPV_AWAITING_APPROVAL:     "#ea580c",
   SPV_AWAITING_FD:           "#7c3aed",
+  // Faculty Payments (DXB Operations only) - Stage 1: color only, no routing/behavior yet
+  SPV_AWAITING_LM_APPROVAL:  "#0891b2",
+  SPV_AWAITING_HOA_APPROVAL: "#c026d3",
 };
 
 const CURRENCIES = ["USD", "LKR", "AED"] as const;

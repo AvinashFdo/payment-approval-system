@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDate, downloadUrl } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { SignatureCapture, type SignaturePayload } from "@/components/signature-capture";
 import {
   SIGNATURE_BLOCKS,
@@ -17,13 +19,15 @@ import {
   type VoucherSig,
 } from "@/components/spv-detail";
 import {
+  lmApproveAndSignVoucher,
   verifyAndSignVoucher,
   approveAndSignVoucher,
+  hoaApproveAndSignVoucher,
   fdSignVoucher,
   type VoucherSignResult,
 } from "@/app/actions/vouchers";
 
-type SignStage = "VERIFY" | "APPROVE" | "FD";
+type SignStage = "LM_APPROVE" | "VERIFY" | "APPROVE" | "HOA_APPROVE" | "FD";
 
 export interface VoucherData {
   id: string;
@@ -52,6 +56,8 @@ export interface VoucherData {
   postingDateISO: string | null;
   processedByName: string | null;
   voucherPdfUrl: string | null;
+  spvExecRoute: string | null;
+  status: string;
 }
 
 interface Props {
@@ -64,13 +70,17 @@ interface Props {
 }
 
 const STAGE_BLOCK: Record<SignStage, string> = {
+  LM_APPROVE: "LM_APPROVED_BY",
   VERIFY: "VERIFIED_BY",
   APPROVE: "APPROVED_BY",
+  HOA_APPROVE: "HEAD_OF_ACADEMICS_APPROVED_BY",
   FD: "RECEIVED_BY",
 };
 const STAGE_SUBMIT: Record<SignStage, string> = {
+  LM_APPROVE: "Approve & Sign",
   VERIFY: "Verify & Sign",
   APPROVE: "Approve & Sign",
+  HOA_APPROVE: "Approve & Sign",
   FD: "Sign & Complete Authorization",
 };
 
@@ -113,6 +123,11 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
   const [signature, setSignature] = useState<SignaturePayload | null>(null);
   const [showCapture, setShowCapture] = useState(false);
 
+  // Optional comment on approve/sign - same Approval-row storage as Reject/Request Changes'
+  // (mandatory) reason, matching Payment/Reimbursement's approval UI pattern where the comment
+  // box is always present and only required for the negative decisions.
+  const [comment, setComment] = useState("");
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -120,6 +135,26 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
   const hasFinanceUseOnly = !!(voucher.paymentReference || voucher.postingDateISO || voucher.processedByName);
   const editingFinanceUse = signStage === "VERIFY";
   const activeBlockRole = signStage ? STAGE_BLOCK[signStage] : null;
+
+  // spvExecRoute === "FD" means this voucher's department skips Exec Review entirely - there
+  // was never an APPROVED_BY stage, so the block is omitted rather than shown pending. Note:
+  // signStage can never be "APPROVE" when this is true - the backend never puts an FD-routed
+  // voucher into SPV_AWAITING_APPROVAL, which is the only status that produces "APPROVE" (see
+  // app/requests/[id]/page.tsx's spvSignStage derivation), so no extra guard is needed here.
+  // HEAD_OF_ACADEMICS_APPROVED_BY is the mirror case - only ever shown for Faculty Payments,
+  // mutually exclusive with APPROVED_BY. LM_APPROVED_BY needs a three-way distinction instead
+  // of a plain boolean: signed (show done), genuinely still pending (status is exactly
+  // SPV_AWAITING_LM_APPROVAL - show pending), or skipped for this cycle - either the creator
+  // was the Line Manager himself, or a full-restart changes-request wiped it and routed
+  // straight back to SPV_AWAITING_VERIFICATION (omit either way, never show as "Pending"
+  // forever for something that will never be signed).
+  const hasLmSignature = signatures.some((s) => s.role === "LM_APPROVED_BY");
+  const signatureBlocks = SIGNATURE_BLOCKS.filter((b) => {
+    if (b.role === "LM_APPROVED_BY") return voucher.spvExecRoute === "FACULTY" && (hasLmSignature || voucher.status === "SPV_AWAITING_LM_APPROVAL");
+    if (b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return voucher.spvExecRoute === "FACULTY";
+    if (b.role === "APPROVED_BY") return voucher.spvExecRoute !== "FD" && voucher.spvExecRoute !== "FACULTY";
+    return true;
+  });
 
   function handleSubmit() {
     if (!signStage) return;
@@ -138,6 +173,7 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
     fd.append("signatureType", signature.signatureType);
     fd.append("signatureValue", signature.signatureValue);
     fd.append("signedDate", signature.signedDate);
+    fd.append("comment", comment.trim());
     if (signStage === "VERIFY") {
       fd.append("paymentReference", paymentReference.trim());
       fd.append("postingDate", postingDate);
@@ -147,8 +183,10 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
     setSubmitting(true);
     (async () => {
       let result: VoucherSignResult;
-      if (signStage === "VERIFY") result = await verifyAndSignVoucher(voucher.id, fd);
+      if (signStage === "LM_APPROVE") result = await lmApproveAndSignVoucher(voucher.id, fd);
+      else if (signStage === "VERIFY") result = await verifyAndSignVoucher(voucher.id, fd);
       else if (signStage === "APPROVE") result = await approveAndSignVoucher(voucher.id, fd);
+      else if (signStage === "HOA_APPROVE") result = await hoaApproveAndSignVoucher(voucher.id, fd);
       else result = await fdSignVoucher(voucher.id, fd);
 
       if (result.ok) {
@@ -262,8 +300,8 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
       <Card>
         <CardHeader><CardTitle>Approval &amp; Authorization</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {SIGNATURE_BLOCKS.map(({ role, label, sub }) => {
+          <div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", signatureBlocks.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4")}>
+            {signatureBlocks.map(({ role, label, sub }) => {
               const existing = signatures.find((s) => s.role === role);
               if (existing) {
                 return (
@@ -325,9 +363,25 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
             />
           )}
 
+          {/* Comment - optional on approve/sign, same field Reject/Request Changes use for
+              their (mandatory) reason, in "Other Actions" below. */}
+          {signStage && (
+            <div className="border-t border-gray-200 pt-4 space-y-1.5">
+              <Label htmlFor="spv-sign-comment">Comment</Label>
+              <Textarea
+                id="spv-sign-comment"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="Add context for your decision (optional)…"
+                rows={3}
+                disabled={submitting}
+              />
+            </div>
+          )}
+
           {/* Submit action for the acting role */}
           {signStage && (
-            <div className="border-t border-gray-200 pt-4">
+            <div className="pt-4">
               {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
               <Button
                 type="button"

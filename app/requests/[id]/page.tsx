@@ -33,8 +33,10 @@ const ACTION_LABEL: Record<string, string> = {
   PAYMENT_COMPLETED:          "Payment completed",
   CYCLE_COMPLETED:            "Payment cycle completed",
   APPROVAL_CHANGES_REQUESTED: "Changes requested",
+  SPV_LM_APPROVED:            "Approved by Line Manager",
   SPV_VERIFIED:               "Verified by Finance Team",
   SPV_APPROVED:               "Approved by Executive",
+  SPV_HOA_APPROVED:           "Approved by Head of Academics",
   SPV_FD_SIGNED:              "Signed by Finance Director",
   SPV_PAYMENT_COMPLETED:      "Payment completed",
   SPV_REJECTED:               "Voucher rejected",
@@ -98,19 +100,29 @@ export default async function RequestDetailPage({ params }: Props) {
     (user.role === "FINANCE_DIRECTOR" && request.status === "FD_REVIEW");
 
   const isRequester = request.requesterId === user.id;
-  const canEdit = isRequester && (request.status === "LM_REVIEW" || request.status === "CHANGES_REQUESTED");
+  // SPV's voluntary-edit window is SPV_AWAITING_VERIFICATION (before Finance Team verifies);
+  // PAYMENT/REIMBURSEMENT's is LM_REVIEW (before the Line Manager acts). Written explicitly per
+  // type rather than relying on "PAYMENT/REIMBURSEMENT can never hold an SPV_* status anyway".
+  const canEdit = isRequester && (
+    request.status === "CHANGES_REQUESTED" ||
+    (isSpv ? request.status === "SPV_AWAITING_VERIFICATION" : request.status === "LM_REVIEW")
+  );
   const canWithdraw = isRequester && ["LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "CHANGES_REQUESTED"].includes(request.status);
   const canWithdrawSpv = isRequester && isSpv && request.status === "SPV_AWAITING_VERIFICATION";
 
   // ── SPV signing: determine if the current user must act at this stage ──────────
   const requesterIsFD = request.requester.role === "FINANCE_DIRECTOR";
   const ftEntityMatch = requesterIsFD || !user.company || request.requester.company === user.company;
-  let spvSignStage: "VERIFY" | "APPROVE" | "FD" | null = null;
+  let spvSignStage: "LM_APPROVE" | "VERIFY" | "APPROVE" | "HOA_APPROVE" | "FD" | null = null;
   if (isSpv) {
-    if (user.role === "FINANCE_TEAM" && request.status === "SPV_AWAITING_VERIFICATION" && ftEntityMatch) {
+    if (user.role === "LINE_MANAGER" && request.status === "SPV_AWAITING_LM_APPROVAL" && request.requester.lineManagerId === user.id) {
+      spvSignStage = "LM_APPROVE";
+    } else if (user.role === "FINANCE_TEAM" && request.status === "SPV_AWAITING_VERIFICATION" && ftEntityMatch) {
       spvSignStage = "VERIFY";
     } else if (EXEC_ROLES.includes(user.role) && request.status === "SPV_AWAITING_APPROVAL" && request.assignedExecId === user.id) {
       spvSignStage = "APPROVE";
+    } else if (user.role === "HEAD_OF_ACADEMICS" && request.status === "SPV_AWAITING_HOA_APPROVAL") {
+      spvSignStage = "HOA_APPROVE";
     } else if (user.role === "FINANCE_DIRECTOR" && request.status === "SPV_AWAITING_FD") {
       spvSignStage = "FD";
     }
@@ -151,6 +163,8 @@ export default async function RequestDetailPage({ params }: Props) {
         postingDateISO: request.postingDate ? request.postingDate.toISOString() : null,
         processedByName: request.processedByName,
         voucherPdfUrl: request.voucherPdfUrl,
+        spvExecRoute: request.spvExecRoute,
+        status: request.status,
       }
     : null;
   const spvSignatures = request.voucherSignatures.map((s) => ({
@@ -568,7 +582,17 @@ export default async function RequestDetailPage({ params }: Props) {
                       metadata: unknown; createdAt: Date;
                     }) => {
                       const isResubmit = log.action === "REQUEST_RESUBMITTED";
-                      const isChangesReq = log.action === "APPROVAL_CHANGES_REQUESTED";
+                      const isChangesReq = log.action === "APPROVAL_CHANGES_REQUESTED" || log.action === "SPV_CHANGES_REQUESTED";
+                      // Captured on the audit log entry itself at the time of the action (regular
+                      // flow writes it as metadata.comment, SPV as metadata.comment or metadata.reason
+                      // depending on action) - stays visible in History permanently, independent of
+                      // the request's current status. Not just changes-requested: SPV approve/sign
+                      // actions now carry an optional comment the same way, and reject's mandatory
+                      // reason is surfaced here too - any action with a non-empty comment shows it.
+                      const commentRaw = log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+                        ? (log.metadata as Record<string, unknown>).comment ?? (log.metadata as Record<string, unknown>).reason
+                        : null;
+                      const commentText = typeof commentRaw === "string" && commentRaw.trim() ? commentRaw : null;
                       return (
                         <li key={log.id} className="flex gap-3 text-sm">
                           <div className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
@@ -596,6 +620,15 @@ export default async function RequestDetailPage({ params }: Props) {
                             <p className="text-xs text-gray-500 mt-0.5">
                               {actorMap[log.actorId] ?? log.actorId} · <LocalTimestamp date={log.createdAt} />
                             </p>
+                            {commentText && (
+                              <p className={`mt-1.5 text-sm rounded border px-2.5 py-1.5 italic ${
+                                isChangesReq
+                                  ? "text-yellow-800 bg-yellow-50 border-yellow-200"
+                                  : "text-gray-700 bg-gray-50 border-gray-200"
+                              }`}>
+                                &ldquo;{commentText}&rdquo;
+                              </p>
+                            )}
                           </div>
                         </li>
                       );
@@ -617,6 +650,7 @@ export default async function RequestDetailPage({ params }: Props) {
                     requesterName={request.requester.name}
                     assignedExecName={request.assignedExec?.name}
                     signatures={request.voucherSignatures}
+                    spvExecRoute={request.spvExecRoute}
                   />
                 ) : (
                   <ApprovalTimeline

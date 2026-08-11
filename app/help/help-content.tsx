@@ -16,6 +16,7 @@ const ROLE_LABEL: Record<Role, string> = {
   CHAIRMAN:         "Managing Director",
   CEO:              "CEO",
   COO:              "COO",
+  HEAD_OF_ACADEMICS: "Head of Academics",
 };
 
 // ── Shared small components ───────────────────────────────────────────────────

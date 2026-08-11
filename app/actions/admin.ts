@@ -10,7 +10,7 @@ import { createNotification } from "@/lib/notifications";
 const schema = z.object({
   name:  z.string().min(1, "Name is required"),
   email: z.string().email("Invalid email address"),
-  role: z.enum(["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO"]),
+  role: z.enum(["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO", "HEAD_OF_ACADEMICS"]),
   company: z.enum(["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS"]).optional(),
   department: z.string().optional(),
   lineManagerId: z.string().optional(),
@@ -90,9 +90,11 @@ export async function updateUser(
       department: department ?? null,
       lineManagerId: lineManagerId ?? null,
       isSpvSeniorContact: isSpvSeniorContact ?? false,
-      // Only meaningful for EMPLOYEE (rare direct-to-executive reports, e.g. an exec's PA) -
-      // reset to false for any other role so the flag can't linger unseen after a role change.
-      skipsLineManagerReview: role === "EMPLOYEE" ? (skipsLineManagerReview ?? false) : false,
+      // Only meaningful for EMPLOYEE (rare direct-to-executive reports, e.g. an exec's PA) and
+      // HEAD_OF_ACADEMICS (same direct-to-executive scenario, for Faculty Payments' Head of
+      // Academics) - reset to false for any other role so the flag can't linger unseen after a
+      // role change.
+      skipsLineManagerReview: role === "EMPLOYEE" || role === "HEAD_OF_ACADEMICS" ? (skipsLineManagerReview ?? false) : false,
     },
     select: { id: true, name: true, email: true, role: true },
   });

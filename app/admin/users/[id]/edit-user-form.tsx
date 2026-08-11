@@ -10,11 +10,14 @@ import { SELECTABLE_DEPARTMENTS } from "@/lib/constants/departments";
 import { Button } from "@/components/ui/button";
 import { humanRole, humanDepartment } from "@/lib/format";
 
-type Role = "EMPLOYEE" | "LINE_MANAGER" | "FINANCE_DIRECTOR" | "FINANCE_TEAM" | "ADMIN" | "CHAIRMAN" | "CEO" | "COO";
+// Stage 3: Faculty Payments routing/approval behavior for HEAD_OF_ACADEMICS is now real (see
+// app/actions/vouchers.ts's hoaApproveAndSignVoucher), so it's included in ALL_ROLES below -
+// an Admin can assign it to a real user going forward.
+type Role = "EMPLOYEE" | "LINE_MANAGER" | "FINANCE_DIRECTOR" | "FINANCE_TEAM" | "ADMIN" | "CHAIRMAN" | "CEO" | "COO" | "HEAD_OF_ACADEMICS";
 type UserStatus = "PENDING" | "ACTIVE" | "INACTIVE";
 type Company = "NEXT_EDUCATION_GROUP" | "NEXT_CAMPUS";
 
-const ALL_ROLES: Role[] = ["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO"];
+const ALL_ROLES: Role[] = ["EMPLOYEE", "LINE_MANAGER", "FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN", "CHAIRMAN", "CEO", "COO", "HEAD_OF_ACADEMICS"];
 const ALL_STATUSES: UserStatus[] = ["PENDING", "ACTIVE", "INACTIVE"];
 const ALL_COMPANIES: { value: Company; label: string }[] = [
   { value: "NEXT_EDUCATION_GROUP", label: "NEXT Education Group" },
@@ -172,7 +175,7 @@ export function EditUserForm({
         </Select>
       </Field>
 
-      {selectedRole === "EMPLOYEE" && (
+      {(selectedRole === "EMPLOYEE" || selectedRole === "HEAD_OF_ACADEMICS") && (
         <div className="rounded-lg border border-gray-200 px-3 py-3">
           <input type="hidden" name="skipsLineManagerReview" value={skipsLM ? "true" : "false"} />
           <label className="flex items-start gap-2.5 cursor-pointer">

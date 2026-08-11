@@ -15,7 +15,12 @@ export function NewRequestModal({ open, onClose }: Props) {
 
   function navigate(type: string) {
     onClose();
-    router.push(`/requests/new?type=${type}`);
+    // `started` makes every push a genuinely different URL, even when re-selecting the same
+    // type while already on this page - otherwise Next's router treats a push to an identical
+    // URL as a no-op (it aborts the RSC fetch), the page never re-renders, and any client state
+    // inside the form (e.g. the SPV exec-route modal's choice) wrongly survives into what the
+    // user expects to be a fresh request.
+    router.push(`/requests/new?type=${type}&started=${Date.now()}`);
   }
 
   return (

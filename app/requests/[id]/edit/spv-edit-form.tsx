@@ -20,6 +20,8 @@ import {
   SignatureValueMark,
 } from "@/components/spv-detail";
 import { downloadUrl, sanitizeAmountInput } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Paperclip, X } from "lucide-react";
 
 const CURRENCIES = [
   { value: "USD", label: "USD - US Dollar" },
@@ -63,11 +65,21 @@ export interface ExistingAttachment { id: string; fileName: string; docType: str
 interface Props {
   requestId: string;
   userName: string;
+  isResubmit: boolean;
   defaultValues: SpvEditDefaults;
   existingAttachments: ExistingAttachment[];
   changeReason: { by: string; date: string; comment: string | null } | null;
   previousTypedSignature?: string | null;
   previousUploadedSignature?: string | null;
+  spvExecRoute?: string | null;
+  // True only when a Faculty Payment's Line Manager (not Finance/Exec/FD) requested the changes -
+  // resubmitting then returns to SPV_AWAITING_LM_APPROVAL rather than the SPV default.
+  restartsAtLmApproval?: boolean;
+  // Whether the LM Approved By block should render at all in this session - true only when the
+  // Line Manager stage genuinely still applies (either it already signed, for a voluntary edit,
+  // or resubmitting will send it back to them). False omits the block entirely rather than
+  // showing it as "Pending" forever - see the computation in app/requests/[id]/edit/page.tsx.
+  showLmApprovalBlock?: boolean;
 }
 
 interface FieldProps { label: string; error?: string; required?: boolean; children: React.ReactNode }
@@ -98,8 +110,9 @@ function OptionalFileInput({ label, file, onChange, disabled }: { label: string;
 }
 
 export function SpvEditForm({
-  requestId, userName, defaultValues, existingAttachments, changeReason,
-  previousTypedSignature, previousUploadedSignature,
+  requestId, userName, isResubmit, defaultValues, existingAttachments, changeReason,
+  previousTypedSignature, previousUploadedSignature, spvExecRoute, restartsAtLmApproval,
+  showLmApprovalBlock,
 }: Props) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
@@ -107,7 +120,7 @@ export function SpvEditForm({
 
   // Attachment management
   const [removedIds, setRemovedIds] = useState<Set<string>>(new Set());
-  const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [invoiceFiles, setInvoiceFiles] = useState<File[]>([]);
   const [poFile, setPoFile] = useState<File | null>(null);
   const [grnFile, setGrnFile] = useState<File | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
@@ -125,6 +138,20 @@ export function SpvEditForm({
 
   const amountField = register("amount");
 
+  // spvExecRoute === "FD" means this voucher's department skips Exec Review entirely - there
+  // was never an APPROVED_BY stage, so resubmission must not show one pending either.
+  // HEAD_OF_ACADEMICS_APPROVED_BY is the mirror case - only ever shown for Faculty Payments,
+  // mutually exclusive with APPROVED_BY. LM_APPROVED_BY uses showLmApprovalBlock (computed in
+  // the parent page - see its comment) rather than spvExecRoute alone, since whether the Line
+  // Manager stage still applies depends on which edit/resubmit window this is, not just on
+  // the department being a Faculty Payment.
+  const signatureBlocks = SIGNATURE_BLOCKS.filter((b) => {
+    if (b.role === "LM_APPROVED_BY") return !!showLmApprovalBlock;
+    if (b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return spvExecRoute === "FACULTY";
+    if (b.role === "APPROVED_BY") return spvExecRoute !== "FD" && spvExecRoute !== "FACULTY";
+    return true;
+  });
+
   function toggleRemove(id: string) {
     setRemovedIds((prev) => {
       const next = new Set(prev);
@@ -134,11 +161,18 @@ export function SpvEditForm({
   }
 
   const keptInvoiceCount = existingAttachments.filter((a) => a.docType === "Invoice" && !removedIds.has(a.id)).length;
+  // Mirrors the server check in resubmitSupplierPaymentRequest: resulting count (kept
+  // existing + newly staged) must be between 1 and 10 inclusive.
+  const resultingInvoiceCount = keptInvoiceCount + invoiceFiles.length;
 
   function onSubmit(values: FormValues) {
     setServerError(null);
-    if (keptInvoiceCount === 0 && !invoiceFile) {
+    if (resultingInvoiceCount === 0) {
       setServerError("The invoice document is required - keep the existing one or upload a replacement.");
+      return;
+    }
+    if (resultingInvoiceCount > 10) {
+      setServerError("Maximum 10 invoice attachments allowed - please remove some before adding more.");
       return;
     }
     if (!signature) {
@@ -152,7 +186,7 @@ export function SpvEditForm({
     fd.append("signatureValue", signature.signatureValue);
     fd.append("signedDate", signature.signedDate);
     removedIds.forEach((id) => fd.append("removeAttachmentId", id));
-    if (invoiceFile) fd.append("invoice", invoiceFile);
+    invoiceFiles.forEach((f) => fd.append("invoice", f));
     const supporting: { file: File | null; type: string }[] = [
       { file: poFile, type: "Purchase Order" },
       { file: grnFile, type: "Goods Received Note" },
@@ -170,7 +204,7 @@ export function SpvEditForm({
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
+    <form onSubmit={handleSubmit(onSubmit)} autoComplete="off">
       <div className="space-y-6">
         {/* Change request reason */}
         {changeReason && (
@@ -185,7 +219,9 @@ export function SpvEditForm({
               </p>
             )}
             <p className="mt-2 text-xs text-yellow-700">
-              Resubmitting restarts the voucher from Finance verification.
+              {restartsAtLmApproval
+                ? "Resubmitting sends the voucher back to your Line Manager for approval."
+                : "Resubmitting restarts the voucher from Finance verification."}
             </p>
           </div>
         )}
@@ -195,7 +231,7 @@ export function SpvEditForm({
           <CardHeader><CardTitle>Voucher Details</CardTitle></CardHeader>
           <CardContent className="space-y-5">
             <Field label="Date" required error={errors.voucherDate?.message}>
-              <Input type="date" min={todayStr()} {...register("voucherDate")} />
+              <Input type="date" min={todayStr()} autoComplete="off-voucherDate" {...register("voucherDate")} />
             </Field>
             <Field label="Payment Type" required error={errors.paymentTypeMethod?.message}>
               <Select {...register("paymentTypeMethod")}>
@@ -210,10 +246,10 @@ export function SpvEditForm({
           <CardHeader><CardTitle>Payee Information</CardTitle></CardHeader>
           <CardContent className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Payee Name" required error={errors.payeeName?.message}><Input {...register("payeeName")} /></Field>
-              <Field label="Vendor Code" error={errors.vendorCode?.message}><Input {...register("vendorCode")} /></Field>
+              <Field label="Payee Name" required error={errors.payeeName?.message}><Input autoComplete="off-payeeName" {...register("payeeName")} /></Field>
+              <Field label="Vendor Code" error={errors.vendorCode?.message}><Input autoComplete="off-vendorCode" {...register("vendorCode")} /></Field>
             </div>
-            <Field label="Address" required error={errors.payeeAddress?.message}><Textarea rows={2} {...register("payeeAddress")} /></Field>
+            <Field label="Address" required error={errors.payeeAddress?.message}><Textarea rows={2} autoComplete="off-payeeAddress" {...register("payeeAddress")} /></Field>
           </CardContent>
         </Card>
 
@@ -222,10 +258,10 @@ export function SpvEditForm({
           <CardHeader><CardTitle>Payment Information</CardTitle></CardHeader>
           <CardContent className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Invoice No." required error={errors.invoiceNo?.message}><Input {...register("invoiceNo")} /></Field>
-              <Field label="Invoice Date" required error={errors.invoiceDate?.message}><Input type="date" {...register("invoiceDate")} /></Field>
+              <Field label="Invoice No." required error={errors.invoiceNo?.message}><Input autoComplete="off-invoiceNo" {...register("invoiceNo")} /></Field>
+              <Field label="Invoice Date" required error={errors.invoiceDate?.message}><Input type="date" autoComplete="off-invoiceDate" {...register("invoiceDate")} /></Field>
             </div>
-            <Field label="Description of Payment" required error={errors.description?.message}><Textarea rows={3} {...register("description")} /></Field>
+            <Field label="Description of Payment" required error={errors.description?.message}><Textarea rows={3} autoComplete="off-description" {...register("description")} /></Field>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Currency" required error={errors.currency?.message}>
                 <Select {...register("currency")}>
@@ -236,6 +272,7 @@ export function SpvEditForm({
                 <Input
                   type="text"
                   inputMode="decimal"
+                  autoComplete="off-amount"
                   {...amountField}
                   onChange={(e) => {
                     e.target.value = sanitizeAmountInput(e.target.value);
@@ -244,7 +281,7 @@ export function SpvEditForm({
                 />
               </Field>
             </div>
-            <Field label="Amount in Words" required error={errors.amountInWords?.message}><Input {...register("amountInWords")} /></Field>
+            <Field label="Amount in Words" required error={errors.amountInWords?.message}><Input autoComplete="off-amountInWords" {...register("amountInWords")} /></Field>
           </CardContent>
         </Card>
 
@@ -253,12 +290,12 @@ export function SpvEditForm({
           <CardHeader><CardTitle>Accounting Information (Internal)</CardTitle></CardHeader>
           <CardContent className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="GL Account" error={errors.glAccount?.message}><Input {...register("glAccount")} /></Field>
-              <Field label="Cost Centre" error={errors.costCentre?.message}><Input {...register("costCentre")} /></Field>
+              <Field label="GL Account" error={errors.glAccount?.message}><Input autoComplete="off-glAccount" {...register("glAccount")} /></Field>
+              <Field label="Cost Centre" error={errors.costCentre?.message}><Input autoComplete="off-costCentre" {...register("costCentre")} /></Field>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Department" error={errors.accountingDept?.message}><Input {...register("accountingDept")} /></Field>
-              <Field label="Project / Activity Code" error={errors.projectCode?.message}><Input {...register("projectCode")} /></Field>
+              <Field label="Department" error={errors.accountingDept?.message}><Input autoComplete="off-accountingDept" {...register("accountingDept")} /></Field>
+              <Field label="Project / Activity Code" error={errors.projectCode?.message}><Input autoComplete="off-projectCode" {...register("projectCode")} /></Field>
             </div>
           </CardContent>
         </Card>
@@ -268,12 +305,12 @@ export function SpvEditForm({
           <CardHeader><CardTitle>Bank Details <span className="text-xs font-normal text-gray-400">(optional)</span></CardTitle></CardHeader>
           <CardContent className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Bank Name" error={errors.payeeBankName?.message}><Input {...register("payeeBankName")} /></Field>
-              <Field label="Account Name" error={errors.bankAccountName?.message}><Input {...register("bankAccountName")} /></Field>
+              <Field label="Bank Name" error={errors.payeeBankName?.message}><Input autoComplete="off-payeeBankName" {...register("payeeBankName")} /></Field>
+              <Field label="Account Name" error={errors.bankAccountName?.message}><Input autoComplete="off-bankAccountName" {...register("bankAccountName")} /></Field>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Account Number" error={errors.bankAccountNumber?.message}><Input {...register("bankAccountNumber")} /></Field>
-              <Field label="Reference Number" error={errors.bankReferenceNumber?.message}><Input {...register("bankReferenceNumber")} /></Field>
+              <Field label="Account Number" error={errors.bankAccountNumber?.message}><Input autoComplete="off-bankAccountNumber" {...register("bankAccountNumber")} /></Field>
+              <Field label="Reference Number" error={errors.bankReferenceNumber?.message}><Input autoComplete="off-bankReferenceNumber" {...register("bankReferenceNumber")} /></Field>
             </div>
           </CardContent>
         </Card>
@@ -286,10 +323,10 @@ export function SpvEditForm({
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Payment Reference"><Input disabled placeholder="-" className="bg-gray-50 text-gray-400" /></Field>
-              <Field label="Posting Date"><Input type="date" disabled className="bg-gray-50 text-gray-400" /></Field>
+              <Field label="Payment Reference"><Input disabled placeholder="-" autoComplete="off" className="bg-gray-50 text-gray-400" /></Field>
+              <Field label="Posting Date"><Input type="date" disabled autoComplete="off" className="bg-gray-50 text-gray-400" /></Field>
             </div>
-            <Field label="Processed By"><Input disabled placeholder="-" className="bg-gray-50 text-gray-400" /></Field>
+            <Field label="Processed By"><Input disabled placeholder="-" autoComplete="off" className="bg-gray-50 text-gray-400" /></Field>
           </CardContent>
         </Card>
 
@@ -317,23 +354,58 @@ export function SpvEditForm({
                     );
                   })}
                 </ul>
-                {keptInvoiceCount === 0 && !invoiceFile && (
+                {resultingInvoiceCount === 0 && (
                   <p className="text-xs text-red-500">An invoice is required - keep the existing one or upload a replacement below.</p>
                 )}
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <Label>{keptInvoiceCount === 0 ? <>Invoice <span className="text-red-500">*</span></> : "Replace / add Invoice"}</Label>
+            <div className="space-y-2">
+              <Label>{keptInvoiceCount === 0 ? <>Invoice <span className="text-red-500">*</span></> : "Add Invoice"}</Label>
+              {invoiceFiles.map((f, i) => (
+                <div key={i} className="flex items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-700">
+                  <Paperclip className="h-4 w-4 shrink-0" />
+                  <span className="truncate flex-1">{f.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                    disabled={submitting}
+                    className="shrink-0 text-indigo-400 hover:text-red-500"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+              {resultingInvoiceCount < 10 && (
+                <button
+                  type="button"
+                  onClick={() => invoiceRef.current?.click()}
+                  disabled={submitting}
+                  className="flex items-center gap-2 w-full rounded-md border border-dashed border-gray-300 bg-gray-50 px-3 py-2 text-sm text-gray-500 hover:border-indigo-400 hover:text-indigo-600 transition-colors disabled:opacity-50"
+                >
+                  <span className="font-semibold">+</span>
+                  <span>Add invoice</span>
+                </button>
+              )}
               <input
                 ref={invoiceRef}
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg"
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-gray-500 file:mr-3 file:border-0 file:bg-indigo-50 file:text-indigo-700 file:text-xs file:font-medium file:rounded file:px-2 file:py-1 cursor-pointer"
-                onChange={(e) => setInvoiceFile(e.target.files?.[0] ?? null)}
+                multiple
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.zip,application/zip,application/x-zip-compressed"
+                className="hidden"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  if (files.length > 0) {
+                    const room = 10 - (keptInvoiceCount + invoiceFiles.length);
+                    if (room > 0) setInvoiceFiles((prev) => [...prev, ...files.slice(0, room)]);
+                  }
+                  if (invoiceRef.current) invoiceRef.current.value = "";
+                }}
                 disabled={submitting}
               />
-              {invoiceFile && <p className="text-xs text-green-600">{invoiceFile.name} selected</p>}
+              {resultingInvoiceCount >= 10 && (
+                <p className="text-xs text-red-500">Maximum 10 invoice attachments reached</p>
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <OptionalFileInput label="Purchase Order" file={poFile} onChange={setPoFile} disabled={submitting} />
@@ -349,10 +421,10 @@ export function SpvEditForm({
           <CardHeader><CardTitle>Approval &amp; Authorization</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-gray-500">
-              Re-sign as <span className="font-medium text-gray-700">Prepared By</span> to resubmit.
+              Re-sign as <span className="font-medium text-gray-700">Prepared By</span> to {isResubmit ? "resubmit" : "save your changes"}.
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {SIGNATURE_BLOCKS.map(({ role, label, sub }) => {
+            <div className={cn("grid grid-cols-1 sm:grid-cols-2 gap-4", signatureBlocks.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4")}>
+              {signatureBlocks.map(({ role, label, sub }) => {
                 if (role !== "PREPARED_BY") {
                   return (
                     <SignatureBlockShell key={role} label={label} sub={sub}>
@@ -403,7 +475,9 @@ export function SpvEditForm({
         <div className="flex items-center gap-3">
           <Button type="button" variant="outline" onClick={() => router.push(`/requests/${requestId}`)} disabled={submitting}>Cancel</Button>
           <Button type="submit" disabled={submitting} className="bg-indigo-600 hover:bg-indigo-700 text-white">
-            {submitting ? "Resubmitting…" : "Resubmit Voucher"}
+            {submitting
+              ? (isResubmit ? "Resubmitting…" : "Saving…")
+              : (isResubmit ? "Resubmit Voucher" : "Save Changes")}
           </Button>
         </div>
       </div>

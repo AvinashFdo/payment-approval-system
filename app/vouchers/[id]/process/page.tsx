@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getRequestById } from "@/lib/data/requests";
 import { SpvSignatures } from "@/components/spv-detail";
 import { VoucherProcessPanel } from "@/components/voucher-process-panel";
-import { formatCurrency, formatDate, shortId, humanCompany } from "@/lib/format";
+import { formatCurrency, formatDate, shortId, humanCompany, downloadUrl } from "@/lib/format";
 
 interface Props { params: Promise<{ id: string }> }
 
@@ -71,10 +71,47 @@ export default async function VoucherProcessPage({ params }: Props) {
               </CardContent>
             </Card>
 
+            {/* Supporting Documents - every Attachment row regardless of docType (Invoice,
+                Purchase Order, Goods Received Note, Receipt, Other). Shown before Approval &
+                Authorization so Finance Team reviews the documents before processing payment. */}
+            {(request.attachments?.length ?? 0) > 0 && (
+              <Card>
+                <CardHeader><CardTitle>Supporting Documents</CardTitle></CardHeader>
+                <CardContent>
+                  <ul className="space-y-2">
+                    {request.attachments.map((att) => (
+                      <li key={att.id}>
+                        <a
+                          href={downloadUrl(att.fileUrl, att.fileName)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 text-sm text-indigo-600 hover:text-indigo-800"
+                        >
+                          <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                              d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                          </svg>
+                          {att.docType ? (
+                            <span>
+                              <span className="font-medium text-gray-700">{att.docType}</span>
+                              <span className="text-gray-400"> - </span>
+                              {att.fileName}
+                            </span>
+                          ) : (
+                            att.fileName
+                          )}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )}
+
             <Card>
               <CardHeader><CardTitle>Approval &amp; Authorization</CardTitle></CardHeader>
               <CardContent>
-                <SpvSignatures signatures={request.voucherSignatures} />
+                <SpvSignatures signatures={request.voucherSignatures} spvExecRoute={request.spvExecRoute} status={request.status} />
               </CardContent>
             </Card>
           </div>

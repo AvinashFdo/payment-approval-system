@@ -40,6 +40,17 @@ const DEMO_USERS: DemoUser[] = [
   // Global
   { email: "demo.fd@demo.local",           name: "Demo Finance Director",   role: "FINANCE_DIRECTOR", company: null, department: null },
   { email: "demo.md@demo.local",           name: "Demo Managing Director",  role: "CHAIRMAN",         company: null, department: null },
+
+  // DXB Operations (NEG) — Faculty Payments testing. No existing demo/real user in this
+  // department fits either role (checked: the only DXB Operations user found is an EMPLOYEE
+  // with skipsLineManagerReview=true and a line manager in a different department), so these
+  // are new accounts rather than reuses of anything already seeded above.
+  { email: "demo.lm.dxb@demo.local",       name: "Demo Line Manager (DXB)", role: "LINE_MANAGER",     company: "NEXT_EDUCATION_GROUP", department: "DXB Operations" },
+  { email: "demo.hoa.dxb@demo.local",      name: "Demo Head of Academics (DXB)", role: "HEAD_OF_ACADEMICS", company: "NEXT_EDUCATION_GROUP", department: "DXB Operations" },
+  // Stage 2 addition: a DXB Operations team member reporting to demo.lm.dxb, needed to test the
+  // Faculty Payments Line Manager approval stage (submitting as demo.lm.dxb itself always skips
+  // straight past that stage, so a separate reporting employee is required to exercise it).
+  { email: "demo.employee.dxb@demo.local", name: "Demo Employee (DXB)",     role: "EMPLOYEE",         company: "NEXT_EDUCATION_GROUP", department: "DXB Operations", lineManagerEmail: "demo.lm.dxb@demo.local" },
 ];
 
 async function main() {

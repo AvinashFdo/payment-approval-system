@@ -75,6 +75,17 @@ const NAV_LINKS: Record<Role, NavLink[]> = {
     { href: "/finance/budget-sources", label: "Budget Sources", icon: Landmark },
     { href: "/finance/cards",          label: "Credit Cards",   icon: CreditCard },
   ],
+  // Faculty Payments (DXB Operations only) - Stage 3: real permissions. Narrower than every
+  // other approver role here on purpose - this role is scoped entirely to the Faculty Payments
+  // chain, so no Dashboard/All Requests/Credit Cards access (never needed - flag if that ever
+  // changes). He can still submit his own requests like any other requester, hence My Requests
+  // and New Request.
+  HEAD_OF_ACADEMICS: [
+    { href: "/requests/my",      label: "My Requests",      icon: FileText },
+    { href: "/requests/new",     label: "New Request",      icon: PlusCircle },
+    { href: "/requests/faculty", label: "Faculty Payments",  icon: Users },
+    { href: "/approvals",        label: "Approvals",         icon: CheckSquare },
+  ],
   EMPLOYEE: [
     { href: "/requests/my",  label: "My Requests", icon: FileText },
     { href: "/requests/new", label: "New Request", icon: PlusCircle },
@@ -90,6 +101,7 @@ const ROLE_LABEL: Record<Role, string> = {
   CHAIRMAN:         "Managing Director",
   CEO:              "CEO",
   COO:              "COO",
+  HEAD_OF_ACADEMICS: "Head of Academics",
 };
 
 const ROLE_AVATAR_BG: Record<Role, string> = {
@@ -101,6 +113,7 @@ const ROLE_AVATAR_BG: Record<Role, string> = {
   CHAIRMAN:         "bg-rose-600",
   CEO:              "bg-pink-600",
   COO:              "bg-fuchsia-600",
+  HEAD_OF_ACADEMICS: "bg-cyan-600",
 };
 
 const ROLE_BADGE: Record<Role, string> = {
@@ -112,6 +125,7 @@ const ROLE_BADGE: Record<Role, string> = {
   CHAIRMAN:         "bg-rose-500/20 text-rose-300",
   CEO:              "bg-pink-500/20 text-pink-300",
   COO:              "bg-fuchsia-500/20 text-fuchsia-300",
+  HEAD_OF_ACADEMICS: "bg-cyan-500/20 text-cyan-300",
 };
 
 function getInitials(name: string | null | undefined): string {

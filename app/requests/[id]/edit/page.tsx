@@ -23,22 +23,45 @@ export default async function EditRequestPage({ params }: Props) {
   const request = await getRequestById(id, user.id, user.role);
   if (!request) notFound();
 
-  const isLMReview         = request.status === "LM_REVIEW";
-  const isChangesRequested = request.status === "CHANGES_REQUESTED";
-
-  if (request.requesterId !== user.id || (!isLMReview && !isChangesRequested)) notFound();
-
-  // ── Supplier Payment Voucher: dedicated edit form (CHANGES_REQUESTED only) ─────
+  // ── Supplier Payment Voucher: dedicated edit form ───────────────────────────
+  // Two windows share this form via the same isResubmit-flag pattern used below for
+  // PAYMENT/REIMBURSEMENT: a voluntary edit while SPV_AWAITING_VERIFICATION (before
+  // Finance Team verifies - status does not change on save), or the changes-requested
+  // resubmit flow (status restarts the chain at SPV_AWAITING_VERIFICATION). SPV has its
+  // own status set entirely separate from LM_REVIEW, so it needs its own gate here rather
+  // than sharing the PAYMENT/REIMBURSEMENT check below.
   if (request.requestType === "SUPPLIER_PAYMENT") {
-    if (!isChangesRequested) notFound();
+    const isVoluntaryEdit = request.status === "SPV_AWAITING_VERIFICATION";
+    const isChangesRequested = request.status === "CHANGES_REQUESTED";
+    if (request.requesterId !== user.id || (!isVoluntaryEdit && !isChangesRequested)) notFound();
 
     const [me, changesApproval] = [
       await db.user.findUnique({
         where: { id: user.id },
         select: { lastTypedSignature: true, lastUploadedSignature: true },
       }),
-      [...request.approvals].reverse().find((a) => a.decision === "CHANGES_REQUESTED"),
+      // Only relevant for the changes-requested window - a voluntary edit must never show a
+      // stale reason banner left over from an earlier changes-requested/resubmit cycle.
+      isChangesRequested
+        ? [...request.approvals].reverse().find((a) => a.decision === "CHANGES_REQUESTED")
+        : undefined,
     ];
+
+    // Whether the LM Approved By block should appear at all in this edit/resubmit session -
+    // NOT the same "spvExecRoute === FACULTY" check used elsewhere, because the edit form only
+    // ever shows future blocks as pending placeholders (see spv-edit-form.tsx), and the LM
+    // stage may or may not still be part of the remaining chain depending on which window this
+    // is: a voluntary edit (isVoluntaryEdit) happens only once the LM stage has already
+    // resolved (signed, if hasLmSignature - or skipped, if not - status can't still be
+    // SPV_AWAITING_LM_APPROVAL at this point), so hasLmSignature alone tells us whether it
+    // ever applied. A changes-requested resubmit instead cares about what happens NEXT: only
+    // routing back to SPV_AWAITING_LM_APPROVAL (changesRequestedByStage === "LINE_MANAGER")
+    // means the Line Manager will need to act again; every other changes-requested case is a
+    // full restart that bypasses the LM stage for this cycle regardless of signature history.
+    const hasLmSignature = request.voucherSignatures.some((s) => s.role === "LM_APPROVED_BY");
+    const showLmApprovalBlock = isVoluntaryEdit
+      ? hasLmSignature
+      : request.changesRequestedByStage === "LINE_MANAGER";
 
     const today = new Date().toISOString().split("T")[0];
     const storedVoucherDate = new Date(request.neededByDate).toISOString().split("T")[0];
@@ -69,16 +92,23 @@ export default async function EditRequestPage({ params }: Props) {
       <AppShell user={user}>
         <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="mb-6">
-            <h1 className="text-2xl font-bold text-gray-900">Edit &amp; Resubmit Voucher</h1>
+            <h1 className="text-2xl font-bold text-gray-900">
+              {isChangesRequested ? "Edit & Resubmit Voucher" : "Edit Voucher"}
+            </h1>
             <p className="text-sm text-gray-500 mt-0.5">
-              Editing <span className="font-medium">{request.requestNumber || `#${shortId(id)}`}</span>.
-              Resubmitting restarts the voucher from Finance verification.
+              Editing <span className="font-medium">{request.requestNumber || `#${shortId(id)}`}</span>.{" "}
+              {isChangesRequested
+                ? request.changesRequestedByStage === "LINE_MANAGER"
+                  ? "Resubmitting sends the voucher back to your Line Manager for approval."
+                  : "Resubmitting restarts the voucher from Finance verification."
+                : "Changes are only allowed while the voucher is awaiting Finance Team verification."}
             </p>
           </div>
 
           <SpvEditForm
             requestId={id}
             userName={user.name ?? user.email ?? ""}
+            isResubmit={isChangesRequested}
             defaultValues={spvDefaults}
             existingAttachments={request.attachments.map((a) => ({
               id: a.id, fileName: a.fileName, docType: a.docType, fileUrl: a.fileUrl,
@@ -88,11 +118,19 @@ export default async function EditRequestPage({ params }: Props) {
               : null}
             previousTypedSignature={me?.lastTypedSignature ?? null}
             previousUploadedSignature={me?.lastUploadedSignature ?? null}
+            spvExecRoute={request.spvExecRoute}
+            restartsAtLmApproval={request.changesRequestedByStage === "LINE_MANAGER"}
+            showLmApprovalBlock={showLmApprovalBlock}
           />
         </main>
       </AppShell>
     );
   }
+
+  const isLMReview         = request.status === "LM_REVIEW";
+  const isChangesRequested = request.status === "CHANGES_REQUESTED";
+
+  if (request.requesterId !== user.id || (!isLMReview && !isChangesRequested)) notFound();
 
   const isReimbursement = request.requestType === "REIMBURSEMENT";
 

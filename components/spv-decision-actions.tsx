@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { rejectVoucher, requestVoucherChanges } from "@/app/actions/vouchers";
 
-type SignStage = "VERIFY" | "APPROVE" | "FD";
+type SignStage = "LM_APPROVE" | "VERIFY" | "APPROVE" | "HOA_APPROVE" | "FD";
 type Mode = "reject" | "changes";
 
 interface Props {
@@ -17,7 +17,7 @@ interface Props {
 
 export function SpvDecisionActions({ requestId, stage }: Props) {
   const router = useRouter();
-  const canReject = stage === "APPROVE" || stage === "FD"; // FT verification cannot reject
+  const canReject = stage === "LM_APPROVE" || stage === "APPROVE" || stage === "HOA_APPROVE" || stage === "FD"; // FT verification cannot reject
   const [mode, setMode] = useState<Mode | null>(null);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);

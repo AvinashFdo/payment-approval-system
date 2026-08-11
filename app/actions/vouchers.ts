@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma, ApprovalStage, Company } from "@prisma/client";
 import { z } from "zod";
 import { uploadAttachment, uploadSignature } from "@/lib/upload";
-import { getEntityForDepartment, getSpvExecApprover } from "@/lib/constants/departments";
+import { getEntityForDepartment, getSpvExecApprover, SPV_CEO_ELIGIBLE_DEPARTMENTS, FACULTY_PAYMENT_DEPARTMENTS } from "@/lib/constants/departments";
 import { humanRole, formatCurrency } from "@/lib/format";
 import { generateVoucherNumber } from "@/lib/voucher";
 import { renderAndStoreVoucherPdf } from "@/lib/voucher-pdf";
@@ -17,7 +17,9 @@ import { getS3ObjectBytes } from "@/lib/s3-upload";
 import {
   spvCreatedToFinanceTeam,
   spvVerifiedToExec,
+  spvVerifiedSkippedToFD,
   spvApprovedToFD,
+  spvFacultyHoaApprovedToCeo,
   spvFDSignedToRequester,
   spvFDSignedToFinanceTeam,
   spvCompletedToRequester,
@@ -184,10 +186,74 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
     return { ok: false, error: `No active ${humanRole(execRole)} found - contact Admin.` };
   }
 
-  // Invoice attachment is required
-  const invoiceFile = formData.get("invoice");
-  if (!(invoiceFile instanceof File) || invoiceFile.size === 0) {
+  // spvExecRoute: separate from NO_EXEC_REVIEW_DEPARTMENTS (PAYMENT/REIMBURSEMENT-only, untouched here).
+  // This mechanism is NEG-only - entity must be checked first, not just department membership in
+  // SPV_CEO_ELIGIBLE_DEPARTMENTS. Getting this wrong previously caused every NC voucher to be
+  // auto-stamped "FD" (since NC departments are never in that NEG-only list either), which then
+  // made the backend/UI skip the COO's Executive Approval stage entirely for NC - a live bug that
+  // silently broke an unrelated, working approval flow. NC (and any unmapped entity) must always
+  // leave spvExecRoute null - "not applicable", never "FD" - so every downstream check that reads
+  // it (=== "FD" to skip, historical null/anything-but-"FD" to show) behaves correctly for NC too.
+  // "FACULTY" is a third valid choice, exclusive to FACULTY_PAYMENT_DEPARTMENTS (currently DXB
+  // Operations only) - it replaces "CEO" as that department's option, never adds a third button.
+  let spvExecRoute: "CEO" | "FD" | "FACULTY" | null = null;
+  const isFacultyDept = FACULTY_PAYMENT_DEPARTMENTS.has(dbUser.department);
+  if (entity === "NEG") {
+    // Override, checked before the department-based choice below: the Head of Academics
+    // himself must never be offered "Faculty Payments" for his own SPVs - he's the one who
+    // approves that stage, so a Head-of-Academics-created Faculty Payment would need to be
+    // self-approved, a scenario we deliberately don't support. Forcing "FD" here (rather than
+    // building self-approval handling) makes that combination impossible, regardless of which
+    // department he happens to be in. Other users in his same department are unaffected - this
+    // only overrides the creator's own resolution, not the department's eligibility itself.
+    if (dbUser.role === "HEAD_OF_ACADEMICS") {
+      spvExecRoute = "FD";
+    } else if (SPV_CEO_ELIGIBLE_DEPARTMENTS.has(dbUser.department)) {
+      const routeInput = formData.get("spvExecRoute");
+      const validChoices = isFacultyDept ? ["FACULTY", "FD"] : ["CEO", "FD"];
+      if (typeof routeInput !== "string" || !validChoices.includes(routeInput)) {
+        return { ok: false, error: "Please select whether this voucher routes to the CEO or directly to the Finance Director." };
+      }
+      spvExecRoute = routeInput as "CEO" | "FD" | "FACULTY";
+    } else {
+      spvExecRoute = "FD";
+    }
+  }
+
+  // Faculty Payments (DXB Operations): route straight to the Line Manager approval stage,
+  // unless the creator IS themselves the DXB Operations Line Manager - same skip principle as
+  // userRole === "LINE_MANAGER" skipping LM_REVIEW for standard PAYMENT/REIMBURSEMENT requests.
+  const initialStatus: "SPV_AWAITING_VERIFICATION" | "SPV_AWAITING_LM_APPROVAL" =
+    spvExecRoute === "FACULTY" && dbUser.role !== "LINE_MANAGER"
+      ? "SPV_AWAITING_LM_APPROVAL"
+      : "SPV_AWAITING_VERIFICATION";
+
+  // A Faculty Payment awaiting LM approval needs a real Line Manager to route to - fail fast
+  // here (before creating the request) rather than leaving a voucher stuck with nobody able to
+  // act on it.
+  let facultyLm: { id: string; email: string | null; name: string | null } | null = null;
+  if (initialStatus === "SPV_AWAITING_LM_APPROVAL") {
+    if (!dbUser.lineManagerId) {
+      return { ok: false, error: "Your profile has no Line Manager assigned. Please contact Admin." };
+    }
+    facultyLm = await db.user.findUnique({
+      where: { id: dbUser.lineManagerId },
+      select: { id: true, email: true, name: true },
+    });
+    if (!facultyLm) {
+      return { ok: false, error: "Your assigned Line Manager could not be found. Please contact Admin." };
+    }
+  }
+
+  // Invoice attachments: 1 to 10 required (the other 4 categories stay single-file, untouched)
+  const invoiceFiles = formData.getAll("invoice").filter(
+    (f): f is File => f instanceof File && f.size > 0
+  );
+  if (invoiceFiles.length === 0) {
     return { ok: false, error: "The invoice document is required." };
+  }
+  if (invoiceFiles.length > 10) {
+    return { ok: false, error: "Maximum 10 invoice attachments allowed." };
   }
 
   const voucherNumber = await generateVoucherNumber(entity);
@@ -199,7 +265,7 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
       company: dbUser.company,
       department: dbUser.department,
       requestType: "SUPPLIER_PAYMENT",
-      status: "SPV_AWAITING_VERIFICATION",
+      status: initialStatus,
       description: data.description,
       vendor: null,
       amount: new Prisma.Decimal(data.amount),
@@ -209,6 +275,7 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
       neededByDate: new Date(data.voucherDate),
       businessJustification: data.description,
       assignedExecId: exec.id,
+      spvExecRoute,
       // SPV-specific fields
       paymentTypeMethod: data.paymentTypeMethod,
       payeeName: data.payeeName,
@@ -233,7 +300,7 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
       requestId: request.id,
       actorId: user.id,
       action: "REQUEST_CREATED",
-      metadata: { initialStatus: "SPV_AWAITING_VERIFICATION", entity, voucherNumber },
+      metadata: { initialStatus, entity, voucherNumber },
     },
   });
 
@@ -241,7 +308,7 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
   const supportingUploads = formData.getAll("supporting");
   const supportingTypes = formData.getAll("supportingType");
   const attachments: { file: File; docType: string }[] = [
-    { file: invoiceFile, docType: "Invoice" },
+    ...invoiceFiles.map((file) => ({ file, docType: "Invoice" })),
     ...supportingUploads
       .map((f, i) => ({ file: f, docType: (supportingTypes[i] as string) || "Other" }))
       .filter((a): a is { file: File; docType: string } => a.file instanceof File && a.file.size > 0),
@@ -273,27 +340,41 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
       : { lastUploadedSignature: data.signatureValue },
   });
 
-  // Notify Finance Team of new voucher awaiting verification
+  // Notify whoever must act next: the assigned Line Manager for a Faculty Payment awaiting
+  // LM approval, otherwise Finance Team as before (a Faculty Payment created by the LM
+  // themselves skips straight to SPV_AWAITING_VERIFICATION and falls into this same FT branch).
   try {
-    const ft = await getSpvNotificationTargets(dbUser.company ?? null);
-    await createNotificationForMany(
-      ft.map((f) => f.id),
-      "New voucher awaiting verification",
-      `Voucher ${request.requestNumber} was submitted by ${user.name ?? user.email ?? ""} and needs your verification.`,
-      request.id,
-      `/requests/${request.id}`,
-    );
-    const ftEmails = ft.map((f) => f.email).filter(Boolean) as string[];
-    if (ftEmails.length > 0) {
-      const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/vouchers/${request.id}/process`;
-      const html = spvCreatedToFinanceTeam(
-        user.name ?? user.email ?? "",
-        request.requestNumber ?? request.id,
-        data.payeeName,
-        formatCurrency(Number(data.amount), data.currency),
-        viewUrl,
+    if (initialStatus === "SPV_AWAITING_LM_APPROVAL" && facultyLm) {
+      await createNotification(
+        facultyLm.id,
+        "New Faculty Payment awaiting your approval",
+        `Voucher ${request.requestNumber} was submitted by ${user.name ?? user.email ?? ""} and needs your approval.`,
+        request.id,
+        `/requests/${request.id}`,
       );
-      await sendEmail(ftEmails, `New Supplier Payment Voucher - ${request.requestNumber}`, html);
+      // No email template exists yet for this stage - in-app notification only. Stage 3/4 can
+      // add one if the Faculty Payments flow ends up needing email parity with the other stages.
+    } else {
+      const ft = await getSpvNotificationTargets(dbUser.company ?? null);
+      await createNotificationForMany(
+        ft.map((f) => f.id),
+        "New voucher awaiting verification",
+        `Voucher ${request.requestNumber} was submitted by ${user.name ?? user.email ?? ""} and needs your verification.`,
+        request.id,
+        `/requests/${request.id}`,
+      );
+      const ftEmails = ft.map((f) => f.email).filter(Boolean) as string[];
+      if (ftEmails.length > 0) {
+        const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/vouchers/${request.id}/process`;
+        const html = spvCreatedToFinanceTeam(
+          user.name ?? user.email ?? "",
+          request.requestNumber ?? request.id,
+          data.payeeName,
+          formatCurrency(Number(data.amount), data.currency),
+          viewUrl,
+        );
+        await sendEmail(ftEmails, `New Supplier Payment Voucher - ${request.requestNumber}`, html);
+      }
     }
   } catch (err) {
     console.error("SPV create notification failed:", err);
@@ -322,7 +403,7 @@ type SignaturePayload = z.infer<typeof signatureSchema>;
 // The @@unique([paymentRequestId, role]) constraint guards against double-signing.
 async function recordVoucherSignature(
   requestId: string,
-  role: "VERIFIED_BY" | "APPROVED_BY" | "RECEIVED_BY",
+  role: "LM_APPROVED_BY" | "VERIFIED_BY" | "APPROVED_BY" | "HEAD_OF_ACADEMICS_APPROVED_BY" | "RECEIVED_BY",
   signerId: string,
   sig: SignaturePayload,
 ): Promise<VoucherSignResult> {
@@ -359,6 +440,75 @@ function revalidateVoucherViews(requestId: string) {
   revalidatePath("/requests");
   revalidatePath("/requests/my");
   revalidatePath("/approvals");
+}
+
+// STEP 1.5 (Faculty Payments only) — Line Manager approval + signing
+// (SPV_AWAITING_LM_APPROVAL → SPV_AWAITING_VERIFICATION)
+export async function lmApproveAndSignVoucher(requestId: string, formData: FormData): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  if (user.role !== "LINE_MANAGER") return { ok: false, error: "Not authorised for this stage." };
+
+  const parsed = signatureSchema.safeParse({
+    signatureType: formData.get("signatureType"),
+    signatureValue: formData.get("signatureValue"),
+    signedDate: formData.get("signedDate"),
+  });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Signature is required." };
+  }
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    include: { requester: { select: { lineManagerId: true, name: true, email: true } } },
+  });
+  if (!request) return { ok: false, error: "Voucher not found." };
+  if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
+  if (request.status !== "SPV_AWAITING_LM_APPROVAL") return { ok: false, error: "This voucher is not awaiting Line Manager approval." };
+  if (request.requester.lineManagerId !== user.id) return { ok: false, error: "You are not the assigned Line Manager for this voucher." };
+
+  const sigResult = await recordVoucherSignature(requestId, "LM_APPROVED_BY", user.id, parsed.data);
+  if (!sigResult.ok) return sigResult;
+
+  // Optional comment on approve/sign - same storage as reject/changes-requested (an Approval
+  // row), so every SPV comment ends up in one place. Unlike those two, empty is fine here.
+  const comment = (formData.get("comment") as string | null)?.trim() || null;
+  await db.approval.create({
+    data: { requestId, approverId: user.id, stage: spvActingStage(user.role), decision: "APPROVED", comment },
+  });
+
+  await db.paymentRequest.update({
+    where: { id: requestId },
+    data: { status: "SPV_AWAITING_VERIFICATION" },
+  });
+
+  await db.auditLog.create({
+    data: {
+      requestId,
+      actorId: user.id,
+      action: "SPV_LM_APPROVED",
+      metadata: { newStatus: "SPV_AWAITING_VERIFICATION", comment },
+    },
+  });
+
+  // Notify Finance Team now that the voucher has cleared the Line Manager stage
+  try {
+    const ft = await getSpvNotificationTargets(request.company ?? null);
+    await createNotificationForMany(
+      ft.map((f) => f.id),
+      "New voucher awaiting verification",
+      `Voucher ${request.requestNumber} was approved by its Line Manager and needs your verification.`,
+      requestId,
+      `/requests/${requestId}`,
+    );
+  } catch (err) {
+    console.error("SPV LM-approve notification failed:", err);
+  }
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
 }
 
 // STEP 2 — Finance Team verification + signing (SPV_AWAITING_VERIFICATION → SPV_AWAITING_APPROVAL)
@@ -406,13 +556,34 @@ export async function verifyAndSignVoucher(requestId: string, formData: FormData
   const sigResult = await recordVoucherSignature(requestId, "VERIFIED_BY", user.id, data);
   if (!sigResult.ok) return sigResult;
 
+  // Optional comment on approve/sign - same storage as reject/changes-requested (an Approval
+  // row), so every SPV comment ends up in one place. Unlike those two, empty is fine here.
+  const comment = (formData.get("comment") as string | null)?.trim() || null;
+  await db.approval.create({
+    data: { requestId, approverId: user.id, stage: spvActingStage(user.role), decision: "APPROVED", comment },
+  });
+
+  // spvExecRoute === "FD" skips SPV_AWAITING_APPROVAL as a status entirely (never entered),
+  // mirroring the NO_EXEC_REVIEW_DEPARTMENTS skip-exec pattern for PAYMENT/REIMBURSEMENT.
+  // spvExecRoute === "FACULTY" routes to the Head of Academics stage instead of the
+  // department's real executive (Stage 2's temporary gap, fixed here in Stage 3 - previously
+  // this fell into the same branch as "CEO" and incorrectly waited on the CEO to approve).
+  // Any other value (including null on historical/pre-feature rows) keeps today's behavior.
+  const skipsExecApproval = request.spvExecRoute === "FD";
+  const isFacultyPayment = request.spvExecRoute === "FACULTY";
+  const nextStatus = skipsExecApproval
+    ? "SPV_AWAITING_FD"
+    : isFacultyPayment
+    ? "SPV_AWAITING_HOA_APPROVAL"
+    : "SPV_AWAITING_APPROVAL";
+
   await db.paymentRequest.update({
     where: { id: requestId },
     data: {
       paymentReference: data.paymentReference,
       postingDate: new Date(data.postingDate),
       processedByName: data.processedByName,
-      status: "SPV_AWAITING_APPROVAL",
+      status: nextStatus,
     },
   });
 
@@ -421,13 +592,68 @@ export async function verifyAndSignVoucher(requestId: string, formData: FormData
       requestId,
       actorId: user.id,
       action: "SPV_VERIFIED",
-      metadata: { newStatus: "SPV_AWAITING_APPROVAL" },
+      metadata: { newStatus: nextStatus, comment },
     },
   });
 
-  // Notify the assigned executive that the voucher awaits their approval
   try {
-    if (request.assignedExecId) {
+    if (skipsExecApproval) {
+      // Department routes straight to FD - notify Finance Directors directly, same as approveAndSignVoucher does.
+      const fds = await db.user.findMany({ where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" }, select: { id: true, email: true } });
+      await createNotificationForMany(
+        fds.map((f) => f.id),
+        "Voucher awaiting Finance Director signature",
+        `Voucher ${request.requestNumber} has been verified and needs your signature.`,
+        requestId,
+        `/requests/${requestId}`,
+      );
+      const fdEmails = fds.map((f) => f.email).filter(Boolean) as string[];
+      if (fdEmails.length > 0) {
+        const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+        const html = spvVerifiedSkippedToFD(
+          request.requester.name ?? request.requester.email ?? "",
+          request.requestNumber ?? requestId,
+          request.department,
+          request.payeeName ?? "-",
+          formatCurrency(Number(request.amount), request.currency),
+          viewUrl,
+        );
+        await sendEmail(fdEmails, `Supplier Payment Voucher - Finance Director Signature Required - ${request.requestNumber}`, html);
+      }
+    } else if (isFacultyPayment) {
+      // Faculty Payment: notify the Head of Academics, not the department's real executive
+      // (assignedExecId holds the CEO's id, resolved at creation for the CEO-notify step later -
+      // it is not who acts next here).
+      const hoa = await db.user.findFirst({
+        where: { role: "HEAD_OF_ACADEMICS", status: "ACTIVE" },
+        select: { id: true, email: true, name: true },
+        orderBy: { createdAt: "asc" },
+      });
+      if (hoa) {
+        await createNotification(
+          hoa.id,
+          "Voucher awaiting your approval",
+          `Voucher ${request.requestNumber} has been verified and needs your signature.`,
+          requestId,
+          `/requests/${requestId}`,
+        );
+        if (hoa.email) {
+          const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+          const html = spvVerifiedToExec(
+            hoa.name ?? hoa.email,
+            request.requester.name ?? request.requester.email ?? "",
+            request.requestNumber ?? requestId,
+            request.payeeName ?? "-",
+            formatCurrency(Number(request.amount), request.currency),
+            viewUrl,
+          );
+          await sendEmail(hoa.email, `Supplier Payment Voucher - Awaiting Your Approval - ${request.requestNumber}`, html);
+        }
+      } else {
+        console.warn("[SPV Notification] No active HEAD_OF_ACADEMICS found - Faculty Payment left unnotified at SPV_AWAITING_HOA_APPROVAL.");
+      }
+    } else if (request.assignedExecId) {
+      // Notify the assigned executive that the voucher awaits their approval
       await createNotification(
         request.assignedExecId,
         "Voucher awaiting your approval",
@@ -435,8 +661,6 @@ export async function verifyAndSignVoucher(requestId: string, formData: FormData
         requestId,
         `/requests/${requestId}`,
       );
-    }
-    if (request.assignedExecId) {
       const exec = await db.user.findUnique({
         where: { id: request.assignedExecId },
         select: { email: true, name: true },
@@ -493,6 +717,13 @@ export async function approveAndSignVoucher(requestId: string, formData: FormDat
   const sigResult = await recordVoucherSignature(requestId, "APPROVED_BY", user.id, parsed.data);
   if (!sigResult.ok) return sigResult;
 
+  // Optional comment on approve/sign - same storage as reject/changes-requested (an Approval
+  // row), so every SPV comment ends up in one place. Unlike those two, empty is fine here.
+  const comment = (formData.get("comment") as string | null)?.trim() || null;
+  await db.approval.create({
+    data: { requestId, approverId: user.id, stage: spvActingStage(user.role), decision: "APPROVED", comment },
+  });
+
   await db.paymentRequest.update({
     where: { id: requestId },
     data: { status: "SPV_AWAITING_FD" },
@@ -503,7 +734,7 @@ export async function approveAndSignVoucher(requestId: string, formData: FormDat
       requestId,
       actorId: user.id,
       action: "SPV_APPROVED",
-      metadata: { newStatus: "SPV_AWAITING_FD" },
+      metadata: { newStatus: "SPV_AWAITING_FD", comment },
     },
   });
 
@@ -538,6 +769,127 @@ export async function approveAndSignVoucher(requestId: string, formData: FormDat
   return { ok: true };
 }
 
+// STEP 3.5 (Faculty Payments only) — Head of Academics approval + signing
+// (SPV_AWAITING_HOA_APPROVAL → SPV_AWAITING_FD)
+export async function hoaApproveAndSignVoucher(requestId: string, formData: FormData): Promise<VoucherSignResult> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return { ok: false, error: "Not authenticated" };
+  const { user } = session;
+
+  if (user.role !== "HEAD_OF_ACADEMICS") return { ok: false, error: "Not authorised for this stage." };
+
+  const parsed = signatureSchema.safeParse({
+    signatureType: formData.get("signatureType"),
+    signatureValue: formData.get("signatureValue"),
+    signedDate: formData.get("signedDate"),
+  });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Signature is required." };
+  }
+
+  const request = await db.paymentRequest.findUnique({
+    where: { id: requestId },
+    include: { requester: { select: { name: true, email: true } } },
+  });
+  if (!request) return { ok: false, error: "Voucher not found." };
+  if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
+  if (request.status !== "SPV_AWAITING_HOA_APPROVAL") return { ok: false, error: "This voucher is not awaiting Head of Academics approval." };
+
+  const sigResult = await recordVoucherSignature(requestId, "HEAD_OF_ACADEMICS_APPROVED_BY", user.id, parsed.data);
+  if (!sigResult.ok) return sigResult;
+
+  // Optional comment on approve/sign - same storage as reject/changes-requested (an Approval
+  // row), so every SPV comment ends up in one place. Unlike those two, empty is fine here.
+  const comment = (formData.get("comment") as string | null)?.trim() || null;
+  await db.approval.create({
+    data: { requestId, approverId: user.id, stage: spvActingStage(user.role), decision: "APPROVED", comment },
+  });
+
+  await db.paymentRequest.update({
+    where: { id: requestId },
+    data: { status: "SPV_AWAITING_FD" },
+  });
+
+  await db.auditLog.create({
+    data: {
+      requestId,
+      actorId: user.id,
+      action: "SPV_HOA_APPROVED",
+      metadata: { newStatus: "SPV_AWAITING_FD", comment },
+    },
+  });
+
+  // Two independent notifications fire from this same transition:
+  // 1. Finance Directors - a real action-required step, same pattern as approveAndSignVoucher.
+  // 2. The CEO - informational only. The CEO is never a gate in the Faculty Payments chain;
+  //    they are simply kept aware that the voucher cleared the Head of Academics and is moving
+  //    on to the Finance Director. request.assignedExecId already holds the specific CEO
+  //    resolved for this voucher at creation time (via SPV_EXEC_CONFIG), so that same person is
+  //    notified here rather than "whichever CEO happens to be first by createdAt" - the CEO who
+  //    was set as this voucher's exec at the time it was submitted.
+  try {
+    const fds = await db.user.findMany({ where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" }, select: { id: true, email: true } });
+    await createNotificationForMany(
+      fds.map((f) => f.id),
+      "Voucher awaiting Finance Director signature",
+      `Voucher ${request.requestNumber} has been approved and needs your signature.`,
+      requestId,
+      `/requests/${requestId}`,
+    );
+    const fdEmails = fds.map((f) => f.email).filter(Boolean) as string[];
+    if (fdEmails.length > 0) {
+      const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+      const html = spvApprovedToFD(
+        request.requester.name ?? request.requester.email ?? "",
+        user.name ?? user.email ?? "",
+        request.requestNumber ?? requestId,
+        request.payeeName ?? "-",
+        formatCurrency(Number(request.amount), request.currency),
+        viewUrl,
+      );
+      await sendEmail(fdEmails, `Supplier Payment Voucher - Finance Director Signature Required - ${request.requestNumber}`, html);
+    }
+  } catch (err) {
+    console.error("SPV HOA-approve FD notification failed:", err);
+  }
+
+  try {
+    if (request.assignedExecId) {
+      const ceo = await db.user.findUnique({
+        where: { id: request.assignedExecId },
+        select: { id: true, email: true, name: true },
+      });
+      if (ceo) {
+        await createNotification(
+          ceo.id,
+          "Faculty Payment approved by Head of Academics",
+          `Voucher ${request.requestNumber} was approved by the Head of Academics and is proceeding to the Finance Director. No action is needed from you.`,
+          requestId,
+          `/requests/${requestId}`,
+        );
+        if (ceo.email) {
+          const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
+          const html = spvFacultyHoaApprovedToCeo(
+            ceo.name ?? ceo.email,
+            request.requester.name ?? request.requester.email ?? "",
+            user.name ?? user.email ?? "",
+            request.requestNumber ?? requestId,
+            request.payeeName ?? "-",
+            formatCurrency(Number(request.amount), request.currency),
+            viewUrl,
+          );
+          await sendEmail(ceo.email, `Faculty Payment Approved by Head of Academics - ${request.requestNumber}`, html);
+        }
+      }
+    }
+  } catch (err) {
+    console.error("SPV HOA-approve CEO notification failed:", err);
+  }
+
+  revalidateVoucherViews(requestId);
+  return { ok: true };
+}
+
 // STEP 4 — Finance Director signing (SPV_AWAITING_FD → PENDING_PAYMENT)
 export async function fdSignVoucher(requestId: string, formData: FormData): Promise<VoucherSignResult> {
   const session = await getServerSession(authOptions);
@@ -566,6 +918,13 @@ export async function fdSignVoucher(requestId: string, formData: FormData): Prom
   const sigResult = await recordVoucherSignature(requestId, "RECEIVED_BY", user.id, parsed.data);
   if (!sigResult.ok) return sigResult;
 
+  // Optional comment on approve/sign - same storage as reject/changes-requested (an Approval
+  // row), so every SPV comment ends up in one place. Unlike those two, empty is fine here.
+  const comment = (formData.get("comment") as string | null)?.trim() || null;
+  await db.approval.create({
+    data: { requestId, approverId: user.id, stage: spvActingStage(user.role), decision: "APPROVED", comment },
+  });
+
   await db.paymentRequest.update({
     where: { id: requestId },
     data: { status: "PENDING_PAYMENT" },
@@ -576,7 +935,7 @@ export async function fdSignVoucher(requestId: string, formData: FormData): Prom
       requestId,
       actorId: user.id,
       action: "SPV_FD_SIGNED",
-      metadata: { newStatus: "PENDING_PAYMENT" },
+      metadata: { newStatus: "PENDING_PAYMENT", comment },
     },
   });
 
@@ -799,8 +1158,14 @@ export async function regenerateVoucherPdf(requestId: string): Promise<VoucherSi
 // Maps the acting user's role to an ApprovalStage value for the Approval row.
 function spvActingStage(role: string): ApprovalStage {
   if (role === "FINANCE_DIRECTOR") return ApprovalStage.FINANCE_DIRECTOR;
-  if (role === "CEO" || role === "COO" || role === "CHAIRMAN") return ApprovalStage.EXEC;
-  return ApprovalStage.LINE_MANAGER; // FINANCE_TEAM verification (stand-in; not shown for SPV)
+  // HEAD_OF_ACADEMICS maps to EXEC - it's the executive-tier approval step in the Faculty
+  // Payments chain (replacing what would otherwise be a CEO/COO EXEC approval), even though it
+  // isn't one of the three EXEC_SIGN_ROLES itself.
+  if (role === "CEO" || role === "COO" || role === "CHAIRMAN" || role === "HEAD_OF_ACADEMICS") return ApprovalStage.EXEC;
+  // Covers both FINANCE_TEAM verification (stand-in; not shown for SPV) and, for Faculty
+  // Payments, an actual LINE_MANAGER acting at SPV_AWAITING_LM_APPROVAL - the latter is the
+  // literal, correct meaning of this enum value, not a stand-in.
+  return ApprovalStage.LINE_MANAGER;
 }
 
 // Confirms the current user is the acting signer for the voucher's current stage.
@@ -808,20 +1173,31 @@ function spvActingStage(role: string): ApprovalStage {
 async function loadActingVoucher(requestId: string, userId: string, userRole: string, userCompany: string | null) {
   const request = await db.paymentRequest.findUnique({
     where: { id: requestId },
-    include: { requester: { select: { role: true, company: true, email: true, name: true } } },
+    include: { requester: { select: { role: true, company: true, email: true, name: true, lineManagerId: true } } },
   });
   if (!request) return { ok: false as const, error: "Voucher not found." };
   if (request.requestType !== "SUPPLIER_PAYMENT") return { ok: false as const, error: "Not a supplier payment voucher." };
 
+  const isLmStage =
+    userRole === "LINE_MANAGER" && request.status === "SPV_AWAITING_LM_APPROVAL" &&
+    request.requester.lineManagerId === userId;
   const isFTStage =
     userRole === "FINANCE_TEAM" && request.status === "SPV_AWAITING_VERIFICATION" &&
     (request.requester.role === "FINANCE_DIRECTOR" || !userCompany || request.requester.company === userCompany);
   const isExecStage =
     (userRole === "CEO" || userRole === "COO" || userRole === "CHAIRMAN") &&
     request.status === "SPV_AWAITING_APPROVAL" && request.assignedExecId === userId;
+  // No per-request "assigned HOA" field exists (there is currently exactly one Head of
+  // Academics, unlike CEO/COO which are scoped via assignedExecId) - role + status is the
+  // correct current analog to isFDStage below, which is scoped the same minimal way for the
+  // same reason (FINANCE_DIRECTOR is also a single-person-per-request-agnostic role here).
+  // If a second Head of Academics is ever added for a different department/context, this will
+  // need a real per-request assignment (or a department check) to disambiguate - flagged here
+  // deliberately so it isn't missed.
+  const isHoaStage = userRole === "HEAD_OF_ACADEMICS" && request.status === "SPV_AWAITING_HOA_APPROVAL";
   const isFDStage = userRole === "FINANCE_DIRECTOR" && request.status === "SPV_AWAITING_FD";
 
-  return { ok: true as const, request, isFTStage, isExecStage, isFDStage };
+  return { ok: true as const, request, isLmStage, isFTStage, isExecStage, isHoaStage, isFDStage };
 }
 
 export async function rejectVoucher(requestId: string, reason: string): Promise<VoucherSignResult> {
@@ -833,10 +1209,12 @@ export async function rejectVoucher(requestId: string, reason: string): Promise<
 
   const loaded = await loadActingVoucher(requestId, user.id, user.role, user.company ?? null);
   if (!loaded.ok) return { ok: false, error: loaded.error };
-  const { request, isExecStage, isFDStage } = loaded;
+  const { request, isLmStage, isExecStage, isHoaStage, isFDStage } = loaded;
 
-  // Reject is only available to the Exec (at approval) or the FD (at FD signing)
-  if (!isExecStage && !isFDStage) return { ok: false, error: "Not authorised to reject at this stage." };
+  // Reject is available to the Line Manager (Faculty Payments only), the Exec (at approval),
+  // the Head of Academics (Faculty Payments only), or the FD (at FD signing). FT verification
+  // cannot reject.
+  if (!isLmStage && !isExecStage && !isHoaStage && !isFDStage) return { ok: false, error: "Not authorised to reject at this stage." };
 
   await db.approval.create({
     data: {
@@ -890,10 +1268,12 @@ export async function requestVoucherChanges(requestId: string, reason: string): 
 
   const loaded = await loadActingVoucher(requestId, user.id, user.role, user.company ?? null);
   if (!loaded.ok) return { ok: false, error: loaded.error };
-  const { request, isFTStage, isExecStage, isFDStage } = loaded;
+  const { request, isLmStage, isFTStage, isExecStage, isHoaStage, isFDStage } = loaded;
 
-  // Request Changes is available to FT (verification), Exec (approval) and FD (signing)
-  if (!isFTStage && !isExecStage && !isFDStage) return { ok: false, error: "Not authorised to request changes at this stage." };
+  // Request Changes is available to the Line Manager (Faculty Payments only), FT
+  // (verification), Exec (approval), the Head of Academics (Faculty Payments only) and FD
+  // (signing)
+  if (!isLmStage && !isFTStage && !isExecStage && !isHoaStage && !isFDStage) return { ok: false, error: "Not authorised to request changes at this stage." };
 
   await db.approval.create({
     data: {
@@ -905,14 +1285,19 @@ export async function requestVoucherChanges(requestId: string, reason: string): 
     },
   });
 
-  // Clear ALL signatures and the Finance Use Only fields — the voucher restarts
-  // from the top when the requester resubmits (no changesRequestedByStage routing).
+  // Clear ALL signatures and the Finance Use Only fields — the voucher restarts from the top
+  // when the requester resubmits. changesRequestedByStage records only the Faculty-Payments
+  // LM stage ("LINE_MANAGER") so resubmit can route back there specifically; every other stage -
+  // including the Head of Academics, which deliberately falls through to null here rather than
+  // getting its own routing value - restarts at the SPV default (SPV_AWAITING_VERIFICATION).
+  // This means an HOA-requested change wipes Pradeep's LM_APPROVED_BY signature too, along with
+  // VERIFIED_BY - the full-restart bucket, not a return to any single earlier stage.
   await db.voucherSignature.deleteMany({ where: { paymentRequestId: requestId } });
   await db.paymentRequest.update({
     where: { id: requestId },
     data: {
       status: "CHANGES_REQUESTED",
-      changesRequestedByStage: null,
+      changesRequestedByStage: isLmStage ? "LINE_MANAGER" : null,
       paymentReference: null,
       postingDate: null,
       processedByName: null,
@@ -965,7 +1350,23 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
   if (!existing) return { ok: false, error: "Voucher not found." };
   if (existing.requestType !== "SUPPLIER_PAYMENT") return { ok: false, error: "Not a supplier payment voucher." };
   if (existing.requesterId !== user.id) return { ok: false, error: "You are not the requester." };
-  if (existing.status !== "CHANGES_REQUESTED") return { ok: false, error: "This voucher is not open for editing." };
+  // Two windows share this action: a voluntary edit while still SPV_AWAITING_VERIFICATION
+  // (status does not change - see the update below), or the changes-requested resubmit flow
+  // (status restarts the chain at SPV_AWAITING_VERIFICATION). Mirrors updateRequest()'s
+  // LM_REVIEW/CHANGES_REQUESTED split for PAYMENT/REIMBURSEMENT in app/actions/requests.ts.
+  const isVoluntaryEdit = existing.status === "SPV_AWAITING_VERIFICATION";
+  if (!isVoluntaryEdit && existing.status !== "CHANGES_REQUESTED") {
+    return { ok: false, error: "This voucher is not open for editing." };
+  }
+
+  // Faculty Payments: if the Line Manager was the one who requested changes, resubmitting must
+  // route back to SPV_AWAITING_LM_APPROVAL specifically, not the SPV default of
+  // SPV_AWAITING_VERIFICATION - mirrors updateRequest()'s changesRequestedByStage routing for
+  // PAYMENT/REIMBURSEMENT in app/actions/requests.ts, reusing the same field/enum value.
+  const restartStatus: "SPV_AWAITING_VERIFICATION" | "SPV_AWAITING_LM_APPROVAL" =
+    !isVoluntaryEdit && existing.changesRequestedByStage === "LINE_MANAGER"
+      ? "SPV_AWAITING_LM_APPROVAL"
+      : "SPV_AWAITING_VERIFICATION";
 
   const parsed = spvSchema.safeParse({
     voucherDate: formData.get("voucherDate"),
@@ -996,15 +1397,22 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
   }
   const data = parsed.data;
 
-  // Attachment reconciliation: removals + additions, invoice must survive
+  // Attachment reconciliation: removals + additions, resulting invoice count must be 1-10.
+  // Shared by both the voluntary-edit and changes-requested paths above - no separate logic
+  // needed per path, since both just reconcile the same existing/new invoice sets.
   const removeIds = formData.getAll("removeAttachmentId").map(String).filter(Boolean);
-  const newInvoice = formData.get("invoice");
-  const newInvoiceProvided = newInvoice instanceof File && newInvoice.size > 0;
+  const newInvoices = formData.getAll("invoice").filter(
+    (f): f is File => f instanceof File && f.size > 0
+  );
   const keptInvoiceCount = existing.attachments.filter(
     (a) => a.docType === "Invoice" && !removeIds.includes(a.id),
   ).length;
-  if (keptInvoiceCount === 0 && !newInvoiceProvided) {
+  const resultingInvoiceCount = keptInvoiceCount + newInvoices.length;
+  if (resultingInvoiceCount === 0) {
     return { ok: false, error: "The invoice document is required." };
+  }
+  if (resultingInvoiceCount > 10) {
+    return { ok: false, error: "Maximum 10 invoice attachments allowed - please remove some before adding more." };
   }
 
   // Apply removals (only attachments belonging to this request)
@@ -1012,9 +1420,9 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
     await db.attachment.deleteMany({ where: { id: { in: removeIds }, requestId } });
   }
 
-  // Add new invoice (if provided) + supporting documents
-  if (newInvoiceProvided) {
-    const { url, fileName, fileSize } = await uploadAttachment(newInvoice, requestId);
+  // Add new invoices (if any) + supporting documents
+  for (const file of newInvoices) {
+    const { url, fileName, fileSize } = await uploadAttachment(file, requestId);
     await db.attachment.create({ data: { requestId, fileUrl: url, fileName, fileSize, docType: "Invoice" } });
   }
   const supportingUploads = formData.getAll("supporting");
@@ -1031,7 +1439,7 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
   await db.paymentRequest.update({
     where: { id: requestId },
     data: {
-      status: "SPV_AWAITING_VERIFICATION",
+      status: restartStatus,
       changesRequestedByStage: null,
       description: data.description,
       amount: new Prisma.Decimal(data.amount),
@@ -1060,11 +1468,22 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
     },
   });
 
-  // Fresh Prepared By signature (old ones were wiped at request-changes)
-  await db.voucherSignature.create({
-    data: {
+  // Prepared By signature: on the changes-requested path the old one was already wiped by
+  // requestVoucherChanges, so this is a fresh create. On the voluntary-edit path the original
+  // PREPARED_BY row from creation is still there (nothing wipes it), and the @@unique
+  // ([paymentRequestId, role]) constraint means a plain create would throw - upsert handles
+  // both cases identically: re-sign in place for a voluntary edit, fresh row after a wipe.
+  await db.voucherSignature.upsert({
+    where: { paymentRequestId_role: { paymentRequestId: requestId, role: "PREPARED_BY" } },
+    create: {
       paymentRequestId: requestId,
       role: "PREPARED_BY",
+      signedById: user.id,
+      signatureType: data.signatureType,
+      signatureValue: data.signatureValue,
+      signedAt: new Date(data.signedDate),
+    },
+    update: {
       signedById: user.id,
       signatureType: data.signatureType,
       signatureValue: data.signatureValue,
@@ -1078,31 +1497,50 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
       : { lastUploadedSignature: data.signatureValue },
   });
 
+  // Voluntary edit reads exactly like PAYMENT/REIMBURSEMENT's voluntary edit ("Request edited",
+  // via the type-agnostic REQUEST_UPDATED action already in ACTION_LABEL) - SPV_RESUBMITTED stays
+  // exactly as it was for the changes-requested path ("Voucher edited and resubmitted"), unchanged.
   await db.auditLog.create({
-    data: { requestId, actorId: user.id, action: "SPV_RESUBMITTED", metadata: { newStatus: "SPV_AWAITING_VERIFICATION" } },
+    data: isVoluntaryEdit
+      ? { requestId, actorId: user.id, action: "REQUEST_UPDATED", metadata: {} }
+      : { requestId, actorId: user.id, action: "SPV_RESUBMITTED", metadata: { newStatus: restartStatus } },
   });
 
-  // Notify the entity's Finance Team that a resubmitted voucher awaits verification
+  // Notify whoever must act next: the Line Manager if this Faculty Payment restarts at their
+  // stage, otherwise the entity's Finance Team as before.
   try {
-    const ft = await getSpvNotificationTargets(existing.company ?? null);
-    await createNotificationForMany(
-      ft.map((f) => f.id),
-      "Voucher resubmitted for verification",
-      `Voucher ${existing.requestNumber} was updated and resubmitted.`,
-      requestId,
-      `/requests/${requestId}`,
-    );
-    const ftEmails = ft.map((f) => f.email).filter(Boolean) as string[];
-    if (ftEmails.length > 0) {
-      const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/vouchers/${requestId}/process`;
-      const html = spvResubmittedToFinanceTeam(
-        user.name ?? user.email ?? "",
-        existing.requestNumber ?? requestId,
-        existing.payeeName ?? "-",
-        formatCurrency(Number(existing.amount), existing.currency),
-        viewUrl,
+    if (restartStatus === "SPV_AWAITING_LM_APPROVAL") {
+      const requesterUser = await db.user.findUnique({ where: { id: user.id }, select: { lineManagerId: true } });
+      if (requesterUser?.lineManagerId) {
+        await createNotification(
+          requesterUser.lineManagerId,
+          "Faculty Payment resubmitted for your approval",
+          `Voucher ${existing.requestNumber} was updated and resubmitted.`,
+          requestId,
+          `/requests/${requestId}`,
+        );
+      }
+    } else {
+      const ft = await getSpvNotificationTargets(existing.company ?? null);
+      await createNotificationForMany(
+        ft.map((f) => f.id),
+        "Voucher resubmitted for verification",
+        `Voucher ${existing.requestNumber} was updated and resubmitted.`,
+        requestId,
+        `/requests/${requestId}`,
       );
-      await sendEmail(ftEmails, `Supplier Payment Voucher Resubmitted - ${existing.requestNumber}`, html);
+      const ftEmails = ft.map((f) => f.email).filter(Boolean) as string[];
+      if (ftEmails.length > 0) {
+        const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/vouchers/${requestId}/process`;
+        const html = spvResubmittedToFinanceTeam(
+          user.name ?? user.email ?? "",
+          existing.requestNumber ?? requestId,
+          existing.payeeName ?? "-",
+          formatCurrency(Number(existing.amount), existing.currency),
+          viewUrl,
+        );
+        await sendEmail(ftEmails, `Supplier Payment Voucher Resubmitted - ${existing.requestNumber}`, html);
+      }
     }
   } catch (err) {
     console.error("SPV resubmit notification failed:", err);

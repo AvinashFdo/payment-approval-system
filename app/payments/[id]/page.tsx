@@ -156,20 +156,17 @@ export default async function PaymentDetailPage({ params }: Props) {
           </Card>
         )}
 
-        {/* Expense Receipts (submitted by requester) - reimbursements with multi-file Attachment rows */}
-        {isReimbursement && (request.attachments?.length ?? 0) > 0 && (
+        {/* Supporting documents (submitted by requester) - Expense Receipts for reimbursements,
+            Quotations/Invoices for Credit Card Payments - same visual pattern for both, and the
+            same plain indigo-link/docType-aware pattern as the SPV Supporting Documents card. */}
+        {(request.attachments?.length ?? 0) > 0 && (
           <Card>
             <CardHeader>
               <CardTitle className="text-sm uppercase tracking-wide text-gray-500 font-semibold">
-                Expense Receipts (submitted by requester)
+                {isReimbursement ? "Expense Receipts (submitted by requester)" : "Supporting Documents (submitted by requester)"}
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 mb-3">
-                <p className="text-xs text-amber-700 font-medium">
-                  Review these receipts before processing the bank transfer.
-                </p>
-              </div>
               <ul className="space-y-2">
                 {request.attachments.map((att) => (
                   <li key={att.id}>
@@ -177,12 +174,21 @@ export default async function PaymentDetailPage({ params }: Props) {
                       href={downloadUrl(att.fileUrl, att.fileName)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 hover:bg-amber-100 transition-colors"
+                      className="flex items-center gap-2 text-sm text-indigo-600 hover:text-indigo-800"
                     >
-                      <svg className="h-5 w-5 shrink-0 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                          d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                       </svg>
-                      <span className="font-medium">{att.fileName}</span>
+                      {att.docType ? (
+                        <span>
+                          <span className="font-medium text-gray-700">{att.docType}</span>
+                          <span className="text-gray-400"> - </span>
+                          {att.fileName}
+                        </span>
+                      ) : (
+                        att.fileName
+                      )}
                     </a>
                   </li>
                 ))}

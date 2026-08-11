@@ -522,6 +522,57 @@ export function spvApprovedToFD(
   `);
 }
 
+// Sent to Finance Directors when a voucher's department routing skips Exec Review
+// entirely (spvExecRoute === "FD") - Finance Team verification goes straight to FD
+// signature with no CEO/COO approval step, so there is no "approved by" name to show.
+export function spvVerifiedSkippedToFD(
+  requesterName: string,
+  voucherNumber: string,
+  department: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Supplier Payment Voucher - Finance Director Signature Required")}
+    ${para(`A supplier payment voucher from <strong>${requesterName}</strong> has been verified by the Finance Team. Its department routes directly to the Finance Director, skipping Executive Review, and it is now awaiting your signature.`)}
+    ${detailBox([
+      ["Voucher No.", voucherNumber],
+      ["Department", department],
+      ["Payee",      payeeName],
+      ["Amount",     amount],
+    ])}
+    ${ctaButton("Review and Sign →", viewUrl)}
+  `);
+}
+
+// Faculty Payments (Stage 3): sent to the CEO when the Head of Academics approves a Faculty
+// Payment. Purely informational - the CEO is not a gate in this chain and no action is
+// expected or possible from them at this stage. Distinct heading/copy from spvVerifiedToExec
+// (a real action-required email) so the two are never confused.
+export function spvFacultyHoaApprovedToCeo(
+  ceoName: string,
+  requesterName: string,
+  hoaName: string,
+  voucherNumber: string,
+  payeeName: string,
+  amount: string,
+  viewUrl: string,
+): string {
+  return layout(`
+    ${heading("Faculty Payment Approved by Head of Academics")}
+    ${para(`Hi <strong>${ceoName}</strong>, this is an informational update. A Faculty Payment from <strong>${requesterName}</strong> has been approved by the Head of Academics, <strong>${hoaName}</strong>, and is now proceeding to the Finance Director for final signature.`)}
+    ${detailBox([
+      ["Voucher No.",  voucherNumber],
+      ["Payee",        payeeName],
+      ["Amount",       amount],
+      ["Approved by",  hoaName],
+    ])}
+    ${para(`No action is needed from you. This notification is for your awareness only.`)}
+    ${ctaButton("View Voucher →", viewUrl)}
+  `);
+}
+
 export function spvFDSignedToRequester(
   requesterName: string,
   voucherNumber: string,

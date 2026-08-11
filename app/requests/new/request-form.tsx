@@ -443,6 +443,7 @@ export function RequestForm({
     return (
       <SpvForm
         userName={userName}
+        userRole={userRole}
         userDepartment={userDepartment}
         spvExecName={spvExecName}
         previousTypedSignature={previousTypedSignature}
@@ -452,7 +453,7 @@ export function RequestForm({
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
+    <form onSubmit={handleSubmit(onSubmit)} autoComplete="off">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
 
         {/* ── Left: form fields ──────────────────────────────────────────── */}
@@ -507,13 +508,13 @@ export function RequestForm({
 
                 {/* Payment description */}
                 <Field label="Payment Description / Purpose" error={errors.description?.message}>
-                  <Input placeholder="" {...register("description")} />
+                  <Input placeholder="" autoComplete="off-description" {...register("description")} />
                 </Field>
 
                 {/* Row 2 - Vendor + LM / Exec / Finance Team */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Payee / Vendor" error={errors.vendor?.message}>
-                    <Input placeholder="" {...register("vendor")} />
+                    <Input placeholder="" autoComplete="off-vendor" {...register("vendor")} />
                   </Field>
 
                   {isFDRequester ? (
@@ -648,6 +649,7 @@ export function RequestForm({
                       type="text"
                       inputMode="decimal"
                       placeholder="0.00"
+                      autoComplete="off-amount"
                       {...amountField}
                       onChange={(e) => {
                         e.target.value = sanitizeAmountInput(e.target.value);
@@ -675,6 +677,7 @@ export function RequestForm({
                         watchedValues.billingCycle === "Annual"    ? "e.g. 3 (for 3 annual payments)" :
                         "e.g. 12"
                       }
+                      autoComplete="off-duration"
                       {...register("duration")}
                       className="max-w-xs"
                     />
@@ -692,6 +695,7 @@ export function RequestForm({
                   <Textarea
                     rows={4}
                     placeholder="Explain why this payment is required and how it benefits the organisation…"
+                    autoComplete="off-businessJustification"
                     {...register("businessJustification")}
                   />
                 </Field>
@@ -713,6 +717,7 @@ export function RequestForm({
                     <Textarea
                       rows={3}
                       placeholder="Please justify why this expense is not in an existing budget…"
+                      autoComplete="off-budgetJustification"
                       {...register("budgetJustification")}
                     />
                   </Field>
@@ -723,6 +728,7 @@ export function RequestForm({
                   <Input
                     type="date"
                     min={getMinNeededByDateString()}
+                    autoComplete="off-neededByDate"
                     {...register("neededByDate")}
                   />
                 </Field>
@@ -990,8 +996,10 @@ export function RequestForm({
 
                 {/* Expense Description */}
                 <Field label="Expense Description" error={errors.description?.message}>
-                  <Input
+                  <Textarea
+                    rows={3}
                     placeholder=""
+                    autoComplete="off-description"
                     {...register("description")}
                   />
                 </Field>
@@ -1002,6 +1010,7 @@ export function RequestForm({
                     <Input
                       type="date"
                       max={new Date().toISOString().split("T")[0]}
+                      autoComplete="off-expenseDate"
                       {...register("expenseDate")}
                     />
                     <p className="text-xs text-gray-400 mt-1">Date the expense was incurred</p>
@@ -1011,6 +1020,7 @@ export function RequestForm({
                       type="text"
                       inputMode="decimal"
                       placeholder="0.00"
+                      autoComplete="off-amount"
                       {...amountField}
                       onChange={(e) => {
                         e.target.value = sanitizeAmountInput(e.target.value);

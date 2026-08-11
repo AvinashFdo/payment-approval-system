@@ -13,9 +13,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency, humanRole, humanDepartment, sanitizeAmountInput } from "@/lib/format";
-import { getEntityForDepartment, getSpvExecApprover } from "@/lib/constants/departments";
+import { getEntityForDepartment, getSpvExecApprover, SPV_CEO_ELIGIBLE_DEPARTMENTS, FACULTY_PAYMENT_DEPARTMENTS } from "@/lib/constants/departments";
 import { SignatureCapture, type SignaturePayload } from "@/components/signature-capture";
 import {
   SIGNATURE_BLOCKS,
@@ -66,6 +67,7 @@ type FormValues = z.infer<typeof schema>;
 
 interface Props {
   userName: string;
+  userRole: string;
   userDepartment: string | null;
   spvExecName?: string | null;
   previousTypedSignature?: string | null;
@@ -99,6 +101,55 @@ function RouteStep({ label, sub, note, state }: {
 }
 
 interface FieldProps { label: string; error?: string; required?: boolean; children: React.ReactNode }
+// Blocking modal - eligible-department creators must choose CEO vs FD routing before
+// interacting with the rest of the form. No close button, no backdrop-click-to-dismiss,
+// no Escape handling - the only way to proceed is picking one of the two options.
+function SpvExecRouteModal({ onSelect, isFacultyDept }: { onSelect: (route: "CEO" | "FD" | "FACULTY") => void; isFacultyDept: boolean }) {
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="spv-exec-route-modal-title"
+    >
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+        <h2 id="spv-exec-route-modal-title" className="text-base font-semibold text-gray-900 mb-2">
+          How should this voucher route?
+        </h2>
+        <p className="text-sm text-gray-500 mb-5">
+          Choose how this Supplier Payment Voucher should be routed for approval before continuing.
+        </p>
+        <div className="space-y-3">
+          {isFacultyDept ? (
+            <button
+              type="button"
+              onClick={() => onSelect("FACULTY")}
+              className="flex items-center gap-3 w-full rounded-xl border-2 border-gray-200 bg-white hover:border-indigo-400 hover:bg-indigo-50 px-4 py-3.5 text-left transition-all"
+            >
+              <span className="font-semibold text-sm text-gray-900">Faculty Payments</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onSelect("CEO")}
+              className="flex items-center gap-3 w-full rounded-xl border-2 border-gray-200 bg-white hover:border-indigo-400 hover:bg-indigo-50 px-4 py-3.5 text-left transition-all"
+            >
+              <span className="font-semibold text-sm text-gray-900">DXB Requests (Route to CEO)</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onSelect("FD")}
+            className="flex items-center gap-3 w-full rounded-xl border-2 border-gray-200 bg-white hover:border-teal-400 hover:bg-teal-50 px-4 py-3.5 text-left transition-all"
+          >
+            <span className="font-semibold text-sm text-gray-900">NGES Requests (Route to Finance Director)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Field({ label, error, required, children }: FieldProps) {
   return (
     <div className="space-y-1.5">
@@ -129,13 +180,13 @@ function OptionalFileInput({
   );
 }
 
-export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSignature, previousUploadedSignature }: Props) {
+export function SpvForm({ userName, userRole, userDepartment, spvExecName, previousTypedSignature, previousUploadedSignature }: Props) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
   // Files
-  const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [invoiceFiles, setInvoiceFiles] = useState<File[]>([]);
   const invoiceRef = useRef<HTMLInputElement>(null);
   const [poFile, setPoFile] = useState<File | null>(null);
   const [grnFile, setGrnFile] = useState<File | null>(null);
@@ -165,9 +216,50 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
   const entity = userDepartment ? getEntityForDepartment(userDepartment) : null;
   const execRole = userDepartment ? getSpvExecApprover(userDepartment) : null;
 
+  // Eligible departments must explicitly choose CEO vs FD routing before the rest of the
+  // form is usable (enforced by the blocking modal below). Non-eligible departments never
+  // set this - spvExecRoute stays null and nothing is sent, matching the server's own
+  // auto-default to "FD" for those departments.
+  // Override, checked before department eligibility: a Head of Academics must never see the
+  // CEO/FD choice modal for his own SPVs, regardless of department - see the matching override
+  // in createSupplierPaymentRequest (app/actions/vouchers.ts) for the full reasoning. Forcing
+  // this false here means showExecRouteModal below never fires for him, and spvExecRoute stays
+  // null client-side (matching the server's own auto-default to "FD" for non-eligible creators).
+  const isEligibleForExecChoice = userRole !== "HEAD_OF_ACADEMICS" && !!userDepartment && SPV_CEO_ELIGIBLE_DEPARTMENTS.has(userDepartment);
+  const isFacultyDept = !!userDepartment && FACULTY_PAYMENT_DEPARTMENTS.has(userDepartment);
+  const [spvExecRoute, setSpvExecRoute] = useState<"CEO" | "FD" | "FACULTY" | null>(null);
+  const showExecRouteModal = isEligibleForExecChoice && spvExecRoute === null;
+  // This whole CEO/FD mechanism is NEG-only and never applies to NC - NC has no eligible
+  // departments, so its modal never fires and spvExecRoute stays null forever for an NC
+  // creator, exactly like a NEG non-eligible department. Checking spvExecRoute alone can't
+  // tell those two "null" cases apart, so entity must gate this first: for anything that
+  // isn't NEG (NC, or an unmapped department), Executive Approval always shows, unconditionally,
+  // exactly as it did before this feature existed. Only within NEG does the explicit choice
+  // ("CEO" vs "FD"/auto-default) decide whether it shows. "FACULTY" never shows this stage - as
+  // of Stage 3, a Faculty Payment's exec-tier approval is Head of Academics, a separate stage
+  // below, not CEO/COO Executive Approval.
+  const showExecApprovalStage = entity !== "NEG" || spvExecRoute === "CEO";
+  // A creator who already holds the LINE_MANAGER role skips SPV_AWAITING_LM_APPROVAL entirely
+  // on the backend (same principle as LM_REVIEW being skipped for a Line Manager's own standard
+  // requests) - this preview must not show a stage that will never actually happen for them.
+  const showLmApprovalStage = spvExecRoute === "FACULTY" && userRole !== "LINE_MANAGER";
+  const showHoaApprovalStage = spvExecRoute === "FACULTY";
+  const signatureBlocks = SIGNATURE_BLOCKS.filter((b) => {
+    if (b.role === "LM_APPROVED_BY") return showLmApprovalStage;
+    if (b.role === "APPROVED_BY") return showExecApprovalStage;
+    if (b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return showHoaApprovalStage;
+    return true;
+  });
+
   function onSubmit(values: FormValues) {
     setServerError(null);
-    if (!invoiceFile) {
+    // Defensive belt-and-braces check - the blocking modal already prevents reaching this
+    // point without a choice for eligible departments, but never submit without one regardless.
+    if (isEligibleForExecChoice && !spvExecRoute) {
+      setServerError("Please choose how this voucher should route before submitting.");
+      return;
+    }
+    if (invoiceFiles.length === 0) {
       setServerError("Please upload the invoice document before submitting.");
       return;
     }
@@ -180,10 +272,13 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
     Object.entries(values).forEach(([k, v]) => {
       if (v !== undefined && v !== null) fd.append(k, String(v));
     });
+    if (spvExecRoute) {
+      fd.append("spvExecRoute", spvExecRoute);
+    }
     fd.append("signatureType", signature.signatureType);
     fd.append("signatureValue", signature.signatureValue);
     fd.append("signedDate", signature.signedDate);
-    fd.append("invoice", invoiceFile);
+    invoiceFiles.forEach((f) => fd.append("invoice", f));
     // Each optional supporting document is paired with its type (same order on the server)
     const supporting: { file: File | null; type: string }[] = [
       { file: poFile, type: "Purchase Order" },
@@ -211,7 +306,9 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
+    <>
+      {showExecRouteModal && <SpvExecRouteModal onSelect={setSpvExecRoute} isFacultyDept={isFacultyDept} />}
+      <form onSubmit={handleSubmit(onSubmit)} autoComplete="off">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* ── Left: form ─────────────────────────────────────────────────── */}
         <div className="col-span-1 lg:col-span-2 space-y-6">
@@ -236,7 +333,7 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
                   </p>
                 </Field>
                 <Field label="Date" required error={errors.voucherDate?.message}>
-                  <Input type="date" min={todayStr()} {...register("voucherDate")} />
+                  <Input type="date" min={todayStr()} autoComplete="off-voucherDate" {...register("voucherDate")} />
                 </Field>
               </div>
               <Field label="Payment Type" required error={errors.paymentTypeMethod?.message}>
@@ -254,14 +351,14 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
             <CardContent className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Payee Name" required error={errors.payeeName?.message}>
-                  <Input placeholder="" {...register("payeeName")} />
+                  <Input placeholder="" autoComplete="off-payeeName" {...register("payeeName")} />
                 </Field>
                 <Field label="Vendor Code" error={errors.vendorCode?.message}>
-                  <Input placeholder="" {...register("vendorCode")} />
+                  <Input placeholder="" autoComplete="off-vendorCode" {...register("vendorCode")} />
                 </Field>
               </div>
               <Field label="Address" required error={errors.payeeAddress?.message}>
-                <Textarea rows={2} placeholder="" {...register("payeeAddress")} />
+                <Textarea rows={2} placeholder="" autoComplete="off-payeeAddress" {...register("payeeAddress")} />
               </Field>
             </CardContent>
           </Card>
@@ -272,14 +369,14 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
             <CardContent className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Invoice No." required error={errors.invoiceNo?.message}>
-                  <Input placeholder="" {...register("invoiceNo")} />
+                  <Input placeholder="" autoComplete="off-invoiceNo" {...register("invoiceNo")} />
                 </Field>
                 <Field label="Invoice Date" required error={errors.invoiceDate?.message}>
-                  <Input type="date" {...register("invoiceDate")} />
+                  <Input type="date" autoComplete="off-invoiceDate" {...register("invoiceDate")} />
                 </Field>
               </div>
               <Field label="Description of Payment" required error={errors.description?.message}>
-                <Textarea rows={3} placeholder="" {...register("description")} />
+                <Textarea rows={3} placeholder="" autoComplete="off-description" {...register("description")} />
               </Field>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Currency" required error={errors.currency?.message}>
@@ -292,6 +389,7 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
                     type="text"
                     inputMode="decimal"
                     placeholder="0.00"
+                    autoComplete="off-amount"
                     {...amountField}
                     onChange={(e) => {
                       e.target.value = sanitizeAmountInput(e.target.value);
@@ -301,7 +399,7 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
                 </Field>
               </div>
               <Field label="Amount in Words" required error={errors.amountInWords?.message}>
-                <Input placeholder="e.g. One thousand two hundred Rupees only" {...register("amountInWords")} />
+                <Input placeholder="e.g. One thousand two hundred Rupees only" autoComplete="off-amountInWords" {...register("amountInWords")} />
               </Field>
             </CardContent>
           </Card>
@@ -312,18 +410,18 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
             <CardContent className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="GL Account" error={errors.glAccount?.message}>
-                  <Input placeholder="" {...register("glAccount")} />
+                  <Input placeholder="" autoComplete="off-glAccount" {...register("glAccount")} />
                 </Field>
                 <Field label="Cost Centre" error={errors.costCentre?.message}>
-                  <Input placeholder="" {...register("costCentre")} />
+                  <Input placeholder="" autoComplete="off-costCentre" {...register("costCentre")} />
                 </Field>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Department" error={errors.accountingDept?.message}>
-                  <Input placeholder="" {...register("accountingDept")} />
+                  <Input placeholder="" autoComplete="off-accountingDept" {...register("accountingDept")} />
                 </Field>
                 <Field label="Project / Activity Code" error={errors.projectCode?.message}>
-                  <Input placeholder="" {...register("projectCode")} />
+                  <Input placeholder="" autoComplete="off-projectCode" {...register("projectCode")} />
                 </Field>
               </div>
             </CardContent>
@@ -337,18 +435,18 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
             <CardContent className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Bank Name" error={errors.payeeBankName?.message}>
-                  <Input placeholder="" {...register("payeeBankName")} />
+                  <Input placeholder="" autoComplete="off-payeeBankName" {...register("payeeBankName")} />
                 </Field>
                 <Field label="Account Name" error={errors.bankAccountName?.message}>
-                  <Input {...register("bankAccountName")} />
+                  <Input autoComplete="off-bankAccountName" {...register("bankAccountName")} />
                 </Field>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Account Number" error={errors.bankAccountNumber?.message}>
-                  <Input {...register("bankAccountNumber")} />
+                  <Input autoComplete="off-bankAccountNumber" {...register("bankAccountNumber")} />
                 </Field>
                 <Field label="Reference Number" error={errors.bankReferenceNumber?.message}>
-                  <Input {...register("bankReferenceNumber")} />
+                  <Input autoComplete="off-bankReferenceNumber" {...register("bankReferenceNumber")} />
                 </Field>
               </div>
             </CardContent>
@@ -363,14 +461,14 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
             <CardContent className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Payment Reference">
-                  <Input disabled placeholder="" className="bg-gray-50 text-gray-400" />
+                  <Input disabled placeholder="" autoComplete="off" className="bg-gray-50 text-gray-400" />
                 </Field>
                 <Field label="Posting Date">
-                  <Input type="date" disabled className="bg-gray-50 text-gray-400" />
+                  <Input type="date" disabled autoComplete="off" className="bg-gray-50 text-gray-400" />
                 </Field>
               </div>
               <Field label="Processed By">
-                <Input disabled placeholder="" className="bg-gray-50 text-gray-400" />
+                <Input disabled placeholder="" autoComplete="off" className="bg-gray-50 text-gray-400" />
               </Field>
             </CardContent>
           </Card>
@@ -379,20 +477,53 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
           <Card>
             <CardHeader><CardTitle>Supporting Documents</CardTitle></CardHeader>
             <CardContent className="space-y-5">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label>Invoice <span className="text-red-500">*</span></Label>
+                {invoiceFiles.map((f, i) => (
+                  <div key={i} className="flex items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-700">
+                    <Paperclip className="h-4 w-4 shrink-0" />
+                    <span className="truncate flex-1">{f.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                      disabled={submitting}
+                      className="shrink-0 text-indigo-400 hover:text-red-500"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+                {invoiceFiles.length < 10 && (
+                  <button
+                    type="button"
+                    onClick={() => invoiceRef.current?.click()}
+                    disabled={submitting}
+                    className="flex items-center gap-2 w-full rounded-md border border-dashed border-gray-300 bg-gray-50 px-3 py-2 text-sm text-gray-500 hover:border-indigo-400 hover:text-indigo-600 transition-colors disabled:opacity-50"
+                  >
+                    <span className="font-semibold">+</span>
+                    <span>Add invoice</span>
+                  </button>
+                )}
                 <input
                   ref={invoiceRef}
                   type="file"
-                  accept=".pdf,.png,.jpg,.jpeg"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-gray-500 file:mr-3 file:border-0 file:bg-indigo-50 file:text-indigo-700 file:text-xs file:font-medium file:rounded file:px-2 file:py-1 cursor-pointer"
-                  onChange={(e) => setInvoiceFile(e.target.files?.[0] ?? null)}
+                  multiple
+                  accept=".pdf,.png,.jpg,.jpeg,.zip,application/zip,application/x-zip-compressed"
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    if (files.length > 0) {
+                      setInvoiceFiles((prev) => [...prev, ...files].slice(0, 10));
+                    }
+                    if (invoiceRef.current) invoiceRef.current.value = "";
+                  }}
                   disabled={submitting}
                 />
-                {invoiceFile ? (
-                  <p className="text-xs text-green-600">{invoiceFile.name} selected</p>
-                ) : (
-                  <p className="text-xs text-gray-400">PDF, PNG or JPG · max 10 MB · required</p>
+                {invoiceFiles.length === 0 && (
+                  <p className="text-xs text-gray-400">PDF, PNG, JPG or ZIP · max 10 MB each · at least 1 required</p>
+                )}
+                {invoiceFiles.length >= 10 && (
+                  <p className="text-xs text-red-500">Maximum 10 invoice attachments reached</p>
                 )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -413,8 +544,8 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
                 The remaining signatures are collected at each later stage.
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {SIGNATURE_BLOCKS.map(({ role, label, sub }) => {
+              <div className={cn("grid grid-cols-1 sm:grid-cols-2 gap-4", signatureBlocks.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4")}>
+                {signatureBlocks.map(({ role, label, sub }) => {
                   if (role !== "PREPARED_BY") {
                     return (
                       <SignatureBlockShell key={role} label={label} sub={sub}>
@@ -479,7 +610,11 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
             <Button type="button" variant="outline" onClick={() => router.push("/requests")} disabled={submitting}>
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting} className="bg-indigo-600 hover:bg-indigo-700 text-white">
+            <Button
+              type="submit"
+              disabled={submitting || (isEligibleForExecChoice && !spvExecRoute)}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white"
+            >
               {submitting ? "Submitting…" : "Submit Voucher"}
             </Button>
           </div>
@@ -517,18 +652,42 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
                   state={signature ? "done" : "active"}
                 />
                 <Separator />
+                {showLmApprovalStage && (
+                  <>
+                    <RouteStep
+                      label="Line Manager Approval"
+                      sub="Your Line Manager reviews and signs"
+                      state="pending"
+                    />
+                    <Separator />
+                  </>
+                )}
                 <RouteStep
                   label="Finance Verification"
                   sub="Finance Team verifies and signs"
                   state="pending"
                 />
-                <Separator />
-                <RouteStep
-                  label="Executive Approval"
-                  note={execRole ? `${humanRole(execRole)}${spvExecName ? ` · ${spvExecName}` : ""}` : undefined}
-                  sub="Reviews and signs"
-                  state="pending"
-                />
+                {showExecApprovalStage && (
+                  <>
+                    <Separator />
+                    <RouteStep
+                      label="Executive Approval"
+                      note={execRole ? `${humanRole(execRole)}${spvExecName ? ` · ${spvExecName}` : ""}` : undefined}
+                      sub="Reviews and signs"
+                      state="pending"
+                    />
+                  </>
+                )}
+                {showHoaApprovalStage && (
+                  <>
+                    <Separator />
+                    <RouteStep
+                      label="Head of Academics Approval"
+                      sub="Reviews and signs"
+                      state="pending"
+                    />
+                  </>
+                )}
                 <Separator />
                 <RouteStep
                   label="Finance Director"
@@ -568,7 +727,12 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
                       : "-",
                   },
                   { label: "Payment Type", value: watched.paymentTypeMethod || "-" },
-                  { label: "Invoice", value: invoiceFile ? invoiceFile.name : "Not uploaded" },
+                  {
+                    label: "Invoice",
+                    value: invoiceFiles.length > 0
+                      ? `${invoiceFiles.length} file${invoiceFiles.length > 1 ? "s" : ""}`
+                      : "Not uploaded",
+                  },
                   { label: "Signature", value: signature ? "Signed" : "Not signed" },
                 ].map(({ label, value }) => (
                   <div key={label} className="flex justify-between gap-2">
@@ -583,6 +747,7 @@ export function SpvForm({ userName, userDepartment, spvExecName, previousTypedSi
           </Card>
         </div>
       </div>
-    </form>
+      </form>
+    </>
   );
 }

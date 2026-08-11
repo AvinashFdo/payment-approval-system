@@ -198,6 +198,32 @@ export async function getTeamRequests(
   return paginatedQuery({ AND: conditions }, page, pageSize);
 }
 
+// ── Faculty Payments (HEAD_OF_ACADEMICS: all Faculty Payments, any status) ────
+// Deliberately NOT lineManagerId/org-chart-based like getTeamRequests above - a genuinely
+// different query shape. This is a status/routing-driven view: every Faculty Payment
+// (spvExecRoute === "FACULTY") regardless of who created it or where it currently sits in the
+// chain, not "requests from people who report to this user." The Head of Academics isn't
+// anyone's line manager, so the org-chart relationship getTeamRequests relies on doesn't apply.
+
+const FACULTY_STATUSES: RequestStatus[] = [
+  "SPV_AWAITING_LM_APPROVAL", "SPV_AWAITING_VERIFICATION", "SPV_AWAITING_HOA_APPROVAL",
+  "SPV_AWAITING_FD", "PENDING_PAYMENT", "COMPLETED", "REJECTED", "WITHDRAWN", "CHANGES_REQUESTED",
+];
+
+export async function getFacultyPaymentRequests(
+  opts: { search?: string; page?: number; pageSize?: number; status?: string } = {}
+) {
+  const { search = "", page = 1, pageSize = 10, status } = opts;
+  const conditions: Prisma.PaymentRequestWhereInput[] = [
+    { requestType: "SUPPLIER_PAYMENT", spvExecRoute: "FACULTY" },
+  ];
+  if (search) conditions.push(buildSearchFilter(search));
+  if (status && (FACULTY_STATUSES as string[]).includes(status)) {
+    conditions.push({ status: status as RequestStatus });
+  }
+  return paginatedQuery({ AND: conditions }, page, pageSize);
+}
+
 // ── All Requests (ADMIN + FD with company/status filters) ─────────────────────
 
 const VALID_STATUSES: RequestStatus[] = [
@@ -233,7 +259,13 @@ export async function getPendingApprovals(userId: string, role: Role, company?: 
   let where: Prisma.PaymentRequestWhereInput = {};
 
   if (role === "LINE_MANAGER") {
-    where = { status: "LM_REVIEW", requester: { lineManagerId: userId } };
+    // Standard LM_REVIEW approvals + Faculty Payment SPVs awaiting this LM's approval
+    where = {
+      OR: [
+        { status: "LM_REVIEW", requester: { lineManagerId: userId } },
+        { status: "SPV_AWAITING_LM_APPROVAL", requestType: "SUPPLIER_PAYMENT", requester: { lineManagerId: userId } },
+      ],
+    };
   } else if (role === "FINANCE_DIRECTOR") {
     // Standard FD approvals + SPV vouchers awaiting the FD signature (FD is global)
     where = {
@@ -261,6 +293,12 @@ export async function getPendingApprovals(userId: string, role: Role, company?: 
       requestType: "SUPPLIER_PAYMENT",
       requester: requesterFilter,
     };
+  } else if (role === "HEAD_OF_ACADEMICS") {
+    // Faculty Payments awaiting the Head of Academics' approval. Not scoped by company/department -
+    // there is currently exactly one Head of Academics, global to this stage, same minimal scoping
+    // as FINANCE_DIRECTOR's FD_REVIEW branch above. See loadActingVoucher's isHoaStage comment in
+    // app/actions/vouchers.ts for the same caveat if a second Head of Academics is ever added.
+    where = { status: "SPV_AWAITING_HOA_APPROVAL", requestType: "SUPPLIER_PAYMENT" };
   } else {
     return [];
   }

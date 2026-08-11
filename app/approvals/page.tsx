@@ -7,14 +7,14 @@ import { getPendingApprovals } from "@/lib/data/requests";
 import { formatCurrency, formatDate, shortId, humanCompany, humanDepartment } from "@/lib/format";
 import { ApprovalsFilters } from "./approvals-filters";
 
-const SPV_STATUSES = ["SPV_AWAITING_VERIFICATION", "SPV_AWAITING_APPROVAL", "SPV_AWAITING_FD"];
+const SPV_STATUSES = ["SPV_AWAITING_LM_APPROVAL", "SPV_AWAITING_VERIFICATION", "SPV_AWAITING_APPROVAL", "SPV_AWAITING_HOA_APPROVAL", "SPV_AWAITING_FD"];
 
 interface Props {
   searchParams: Promise<{ type?: string }>;
 }
 
 export default async function ApprovalsPage({ searchParams }: Props) {
-  const session = await requireRole("LINE_MANAGER", "FINANCE_DIRECTOR", "CHAIRMAN", "CEO", "COO", "FINANCE_TEAM");
+  const session = await requireRole("LINE_MANAGER", "FINANCE_DIRECTOR", "CHAIRMAN", "CEO", "COO", "FINANCE_TEAM", "HEAD_OF_ACADEMICS");
   const { user } = session;
   const { type = "" } = await searchParams;
 
@@ -25,6 +25,8 @@ export default async function ApprovalsPage({ searchParams }: Props) {
       ? "Pending Team Approvals"
       : user.role === "FINANCE_TEAM"
       ? "Vouchers to Verify"
+      : user.role === "HEAD_OF_ACADEMICS"
+      ? "Pending Head of Academics Approvals"
       : user.role === "CHAIRMAN" || user.role === "CEO" || user.role === "COO"
       ? "Pending Executive Approvals"
       : "Pending Finance Director Approvals";

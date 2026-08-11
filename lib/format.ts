@@ -65,6 +65,9 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   SPV_AWAITING_VERIFICATION: "Awaiting Verification",
   SPV_AWAITING_APPROVAL:     "Awaiting Approval",
   SPV_AWAITING_FD:           "Awaiting FD Signature",
+  // Faculty Payments (DXB Operations only) - Stage 1: label/color only, no routing/behavior yet
+  SPV_AWAITING_LM_APPROVAL:  "Awaiting LM Approval",
+  SPV_AWAITING_HOA_APPROVAL: "Awaiting HOA Approval",
 };
 
 export const STATUS_COLOR: Record<RequestStatus, string> = {
@@ -81,6 +84,11 @@ export const STATUS_COLOR: Record<RequestStatus, string> = {
   SPV_AWAITING_VERIFICATION: "bg-teal-100 text-teal-700",
   SPV_AWAITING_APPROVAL:     "bg-orange-100 text-orange-700",
   SPV_AWAITING_FD:           "bg-purple-100 text-purple-700",
+  // Faculty Payments (DXB Operations only) - Stage 1: label/color only, no routing/behavior yet.
+  // Cyan sits earlier than teal (before Finance verification); fuchsia sits between orange and
+  // purple (after verification, before the FD signature) - both distinct from every color above.
+  SPV_AWAITING_LM_APPROVAL:  "bg-cyan-100 text-cyan-700",
+  SPV_AWAITING_HOA_APPROVAL: "bg-fuchsia-100 text-fuchsia-700",
 };
 
 // ── Role labels ───────────────────────────────────────────────────────────────
@@ -94,6 +102,7 @@ const ROLE_DISPLAY: Record<string, string> = {
   CHAIRMAN:         "Managing Director",
   CEO:              "CEO",
   COO:              "COO",
+  HEAD_OF_ACADEMICS: "Head of Academics",
 };
 
 export function humanRole(role: string): string {
