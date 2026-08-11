@@ -23,7 +23,7 @@ export function TeamRequestsFilters({ search, type }: Props) {
           <input
             value={searchValues.search}
             onChange={(e) => setSearchField("search", e.target.value)}
-            placeholder="Search by description, vendor or ID…"
+            placeholder="Search by description, vendor, requester or ID…"
             className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           {isPending && (

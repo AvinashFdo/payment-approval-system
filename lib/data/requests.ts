@@ -193,7 +193,13 @@ export async function getTeamRequests(
   const conditions: Prisma.PaymentRequestWhereInput[] = [
     { OR: [{ requesterId: userId }, { requester: { lineManagerId: userId } }] },
   ];
-  if (search) conditions.push(buildSearchFilter(search));
+  // Team Requests spans multiple distinct requesters (the LM + their direct reports), so
+  // requester-name search is a natural fit here - calls the shared low-level helper directly
+  // (bypassing the buildSearchFilter wrapper above, still shared by
+  // getMyRequests/getFacultyPaymentRequests) so getMyRequests' search behavior is unaffected -
+  // adding this there would be pointless since every result already belongs to the one
+  // logged-in user.
+  if (search) conditions.push(buildRequestSearchFilter(search, ["description", "vendor", "requestNumber", "requesterName"]));
   if (type) conditions.push(typeFilter(type));
   return paginatedQuery({ AND: conditions }, page, pageSize);
 }
@@ -217,7 +223,10 @@ export async function getFacultyPaymentRequests(
   const conditions: Prisma.PaymentRequestWhereInput[] = [
     { requestType: "SUPPLIER_PAYMENT", spvExecRoute: "FACULTY" },
   ];
-  if (search) conditions.push(buildSearchFilter(search));
+  // Every Faculty Payment regardless of who created it, so this spans many distinct
+  // requesters - requester-name search is a natural fit here too. Same direct-call pattern
+  // as getTeamRequests above, for the same reason (keep getMyRequests unaffected).
+  if (search) conditions.push(buildRequestSearchFilter(search, ["description", "vendor", "requestNumber", "requesterName"]));
   if (status && (FACULTY_STATUSES as string[]).includes(status)) {
     conditions.push({ status: status as RequestStatus });
   }
@@ -247,7 +256,12 @@ export async function getAllRequestsAdmin(opts: {
   if (status && (VALID_STATUSES as string[]).includes(status)) {
     conditions.push({ status: status as RequestStatus });
   }
-  if (search) conditions.push(buildSearchFilter(search));
+  // All Requests only: also matches the requester's name, same contains/insensitive
+  // semantics as the other fields (buildRequestSearchFilter enforces that uniformly). Calls
+  // the shared low-level helper directly here (bypassing the buildSearchFilter wrapper above,
+  // shared by getMyRequests/getTeamRequests/getFacultyPaymentRequests) so those other pages'
+  // search behavior is completely unaffected by this addition.
+  if (search) conditions.push(buildRequestSearchFilter(search, ["description", "vendor", "requestNumber", "requesterName"]));
   if (type) conditions.push(typeFilter(type));
   const where: Prisma.PaymentRequestWhereInput = conditions.length > 0 ? { AND: conditions } : {};
   return paginatedQuery(where, page, pageSize);
