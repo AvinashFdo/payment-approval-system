@@ -19,7 +19,6 @@ import {
   spvVerifiedToExec,
   spvVerifiedSkippedToFD,
   spvApprovedToFD,
-  spvFacultyHoaApprovedToCeo,
   spvFDSignedToRequester,
   spvFDSignedToFinanceTeam,
   spvCompletedToRequester,
@@ -911,19 +910,11 @@ export async function hoaApproveAndSignVoucher(requestId: string, formData: Form
           requestId,
           `/requests/${requestId}`,
         );
-        if (ceo.email) {
-          const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
-          const html = spvFacultyHoaApprovedToCeo(
-            ceo.name ?? ceo.email,
-            request.requester.name ?? request.requester.email ?? "",
-            user.name ?? user.email ?? "",
-            request.requestNumber ?? requestId,
-            request.payeeName ?? "-",
-            formatCurrency(Number(request.amount), request.currency),
-            viewUrl,
-          );
-          await sendEmail(ceo.email, `Faculty Payment Approved by Head of Academics - ${request.requestNumber}`, html);
-        }
+        // Email intentionally removed: this is a purely informational, no-action-needed
+        // notice, and a batch Faculty Payment submission can approve dozens of vouchers in
+        // quick succession - the in-app notification above is sufficient for this case. The
+        // spvFacultyHoaApprovedToCeo template (lib/email-templates.ts) is left in place,
+        // unused, rather than deleted.
       }
     }
   } catch (err) {
