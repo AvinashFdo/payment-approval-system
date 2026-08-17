@@ -17,7 +17,7 @@ import { Separator } from "@/components/ui/separator";
 import { Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency, humanRole, humanDepartment, sanitizeAmountInput } from "@/lib/format";
-import { getEntityForDepartment, getSpvExecApprover, SPV_CEO_ELIGIBLE_DEPARTMENTS, FACULTY_PAYMENT_DEPARTMENTS } from "@/lib/constants/departments";
+import { getEntityForDepartment, getSpvExecApprover, SPV_CEO_ELIGIBLE_DEPARTMENTS, FACULTY_PAYMENT_DEPARTMENTS, NC_LM_APPROVAL_DEPARTMENTS } from "@/lib/constants/departments";
 import { SignatureCapture, type SignaturePayload } from "@/components/signature-capture";
 import {
   SIGNATURE_BLOCKS,
@@ -70,6 +70,9 @@ interface Props {
   userName: string;
   userRole: string;
   userDepartment: string | null;
+  // Only meaningful for the NC Line Manager prediction below - Faculty Payments' own skip
+  // (userRole === "LINE_MANAGER") never reads this flag.
+  userSkipsLineManagerReview?: boolean;
   spvExecName?: string | null;
   spvFdName?: string | null;
   previousTypedSignature?: string | null;
@@ -194,7 +197,7 @@ function OptionalFileInput({
   );
 }
 
-export function SpvForm({ userName, userRole, userDepartment, spvExecName, spvFdName, previousTypedSignature, previousUploadedSignature, useDirectUpload = false }: Props) {
+export function SpvForm({ userName, userRole, userDepartment, userSkipsLineManagerReview = false, spvExecName, spvFdName, previousTypedSignature, previousUploadedSignature, useDirectUpload = false }: Props) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -255,10 +258,24 @@ export function SpvForm({ userName, userRole, userDepartment, spvExecName, spvFd
   // of Stage 3, a Faculty Payment's exec-tier approval is Head of Academics, a separate stage
   // below, not CEO/COO Executive Approval.
   const showExecApprovalStage = entity !== "NEG" || spvExecRoute === "CEO";
-  // A creator who already holds the LINE_MANAGER role skips SPV_AWAITING_LM_APPROVAL entirely
-  // on the backend (same principle as LM_REVIEW being skipped for a Line Manager's own standard
-  // requests) - this preview must not show a stage that will never actually happen for them.
-  const showLmApprovalStage = spvExecRoute === "FACULTY" && userRole !== "LINE_MANAGER";
+  // No persisted request/signature exists yet at creation time, so this preview can't use the
+  // signature/status-based signal the rest of the app uses (has(LM_APPROVED_BY) || status ===
+  // SPV_AWAITING_LM_APPROVAL) - there's no status or signature history to read. Instead it
+  // predicts the outcome directly from the current creator's own department/role/flag, mirroring
+  // exactly what createSupplierPaymentRequest (app/actions/vouchers.ts) will decide on submit.
+  // Two independent predictions, matching the two independent backend mechanisms:
+  //  - Faculty Payments (NEG): spvExecRoute === "FACULTY", skipped when the creator IS the
+  //    Line Manager himself (same principle as LM_REVIEW being skipped for a Line Manager's own
+  //    standard requests).
+  //  - NC Line Manager stage: department is in NC_LM_APPROVAL_DEPARTMENTS, skipped when the
+  //    creator IS the Line Manager, OR has skipsLineManagerReview set.
+  // These two predictions are mutually exclusive in practice (FACULTY_PAYMENT_DEPARTMENTS is
+  // NEG-only, NC_LM_APPROVAL_DEPARTMENTS is NC-only), but combined with OR rather than assumed
+  // exclusive, so neither depends on the other's department list staying disjoint.
+  const isNcLmApprovalDept = !!userDepartment && NC_LM_APPROVAL_DEPARTMENTS.has(userDepartment);
+  const showLmApprovalStage =
+    (spvExecRoute === "FACULTY" && userRole !== "LINE_MANAGER") ||
+    (isNcLmApprovalDept && userRole !== "LINE_MANAGER" && !userSkipsLineManagerReview);
   const showHoaApprovalStage = spvExecRoute === "FACULTY";
   const signatureBlocks = SIGNATURE_BLOCKS.filter((b) => {
     if (b.role === "LM_APPROVED_BY") return showLmApprovalStage;

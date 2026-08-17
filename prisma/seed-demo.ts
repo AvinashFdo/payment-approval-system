@@ -7,9 +7,32 @@
  * NODE_ENV=development && ENABLE_DEV_LOGIN=true.
  *
  * Run:  npm run seed:demo    (idempotent — safe to re-run)
+ *
+ * PRODUCTION GUARD: this script (via "dotenv/config") loads DATABASE_URL from whatever .env
+ * currently contains, and .env is sometimes temporarily swapped to the production RDS
+ * connection string for one-off production SQL tasks (see CLAUDE.md §12). One such swap was
+ * left in place by mistake earlier in this project's life and this script ran against it,
+ * creating 20 demo accounts directly in production (since cleaned up). The check below is a
+ * one-time safety measure so that mistake can't happen again — it refuses to run at all if
+ * DATABASE_URL points at the known production RDS host.
  */
 import "dotenv/config";
 import { PrismaClient, Role, Company } from "@prisma/client";
+
+// Known production RDS hostname (CLAUDE.md §3, "RDS Endpoint"). Deliberately a simple, exact
+// substring check against this one known hostname - not a general "is this production?"
+// heuristic - so it can't be fooled by unrelated changes but also can't accidentally block
+// legitimate dev/Neon usage.
+const PRODUCTION_RDS_HOSTNAME = "pms-database.clkmwm8q645a.ap-southeast-1.rds.amazonaws.com";
+
+if (process.env.DATABASE_URL?.includes(PRODUCTION_RDS_HOSTNAME)) {
+  console.error(
+    `\nRefusing to run: DATABASE_URL points at the production RDS host (${PRODUCTION_RDS_HOSTNAME}).\n` +
+    "prisma/seed-demo.ts must only ever run against the local dev database.\n" +
+    "Check .env / .env.local and make sure DATABASE_URL points at the Neon dev database before retrying.\n"
+  );
+  process.exit(1);
+}
 
 const db = new PrismaClient();
 
@@ -51,6 +74,18 @@ const DEMO_USERS: DemoUser[] = [
   // Faculty Payments Line Manager approval stage (submitting as demo.lm.dxb itself always skips
   // straight past that stage, so a separate reporting employee is required to exercise it).
   { email: "demo.employee.dxb@demo.local", name: "Demo Employee (DXB)",     role: "EMPLOYEE",         company: "NEXT_EDUCATION_GROUP", department: "DXB Operations", lineManagerEmail: "demo.lm.dxb@demo.local" },
+
+  // NC Line Manager approval (SPV) — needed departments had no users at all yet (checked:
+  // AA & SS, NEXT Campus Marketing, Professional Services (NC)). NEXT Campus Development
+  // already has demo.lm.nc/demo.employee.nc from above, reused as-is, not duplicated here.
+  { email: "demo.lm.aass@demo.local",       name: "Demo Line Manager (AA & SS)", role: "LINE_MANAGER", company: "NEXT_CAMPUS", department: "AA & SS" },
+  { email: "demo.employee.aass@demo.local", name: "Demo Employee (AA & SS)",     role: "EMPLOYEE",     company: "NEXT_CAMPUS", department: "AA & SS", lineManagerEmail: "demo.lm.aass@demo.local" },
+  { email: "demo.lm.ncmkt@demo.local",       name: "Demo Line Manager (NC Marketing)", role: "LINE_MANAGER", company: "NEXT_CAMPUS", department: "NEXT Campus Marketing" },
+  { email: "demo.employee.ncmkt@demo.local", name: "Demo Employee (NC Marketing)",     role: "EMPLOYEE",     company: "NEXT_CAMPUS", department: "NEXT Campus Marketing", lineManagerEmail: "demo.lm.ncmkt@demo.local" },
+  // Professional Services (NC): per the real production setup, HR is the Line Manager for
+  // this department. No employees exist in it yet (real or demo), so only the LM/HR account
+  // is seeded here - enough to test routing structurally until a reporting employee exists.
+  { email: "demo.hr.psnc@demo.local",       name: "Demo HR (Professional Services NC)", role: "LINE_MANAGER", company: "NEXT_CAMPUS", department: "Professional Services (NC)" },
 ];
 
 async function main() {

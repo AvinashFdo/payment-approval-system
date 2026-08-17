@@ -37,17 +37,20 @@ export function SpvProgress({ status, requesterName, assignedExecName, signature
       sublabel: requesterName,
       state: "done",
     },
-    // The LM step only ever exists for a Faculty Payment, and only when the Line Manager
-    // stage actually applies to THIS pass through the chain. A Faculty Payment can reach a
-    // point with no LM_APPROVED_BY signature for two different reasons that must not be
-    // conflated: (a) genuinely still awaiting it (status === SPV_AWAITING_LM_APPROVAL - show
-    // "pending"), or (b) it was skipped entirely and will never happen for this cycle - either
-    // the creator was the Line Manager himself (skipped from the start), or a full-restart
-    // changes-request wiped it and routed straight back to SPV_AWAITING_VERIFICATION (skipped
-    // for this resubmission cycle) - in both (b) cases the step must be omitted, not "pending".
-    // has("LM_APPROVED_BY") covers "already signed"; status === "SPV_AWAITING_LM_APPROVAL"
-    // covers "genuinely still pending". Anything else is case (b) - omitted.
-    ...(spvExecRoute === "FACULTY" && (has("LM_APPROVED_BY") || status === "SPV_AWAITING_LM_APPROVAL") ? [{
+    // The LM step is shared between two independent mechanisms - Faculty Payments (NEG,
+    // spvExecRoute === "FACULTY") and the NC Line Manager approval stage (NC, spvExecRoute
+    // always null) - so it is deliberately NOT gated on spvExecRoute at all; either mechanism
+    // can reach a point with no LM_APPROVED_BY signature for two different reasons that must
+    // not be conflated: (a) genuinely still awaiting it (status === SPV_AWAITING_LM_APPROVAL -
+    // show "pending"), or (b) it was skipped entirely and will never happen for this cycle -
+    // either the creator was the Line Manager himself (or, for NC, has skipsLineManagerReview),
+    // or a full-restart changes-request wiped it and routed straight back to
+    // SPV_AWAITING_VERIFICATION (skipped for this resubmission cycle) - in both (b) cases the
+    // step must be omitted, not "pending". has("LM_APPROVED_BY") covers "already signed";
+    // status === "SPV_AWAITING_LM_APPROVAL" covers "genuinely still pending". Anything else -
+    // including a request where the LM stage never applies at all (NEXT Finance, classic NEG
+    // CEO/FD routing) - is case (b) - omitted.
+    ...(has("LM_APPROVED_BY") || status === "SPV_AWAITING_LM_APPROVAL" ? [{
       label: "Line Manager Approval",
       sublabel: has("LM_APPROVED_BY") ? signatures.find((s) => s.role === "LM_APPROVED_BY")?.signedBy?.name ?? undefined : undefined,
       state: (has("LM_APPROVED_BY") ? "done" : status === "SPV_AWAITING_LM_APPROVAL" ? "active" : "pending") as StepState,
@@ -134,11 +137,13 @@ export function SpvProgress({ status, requesterName, assignedExecName, signature
 // identical blocks. The form makes the Prepared By block interactive by passing
 // custom children; every other block reuses PendingSignatureBody.
 
-// LM_APPROVED_BY and HEAD_OF_ACADEMICS_APPROVED_BY are Faculty-Payments-only
-// (spvExecRoute === "FACULTY") - every consumer of this array filters them out by default,
-// same as APPROVED_BY is filtered out for spvExecRoute === "FD". For a Faculty Payment, both
-// LM_APPROVED_BY and HEAD_OF_ACADEMICS_APPROVED_BY show and APPROVED_BY does not - they are
-// mutually exclusive routes through this array, not additive.
+// HEAD_OF_ACADEMICS_APPROVED_BY is Faculty-Payments-only (spvExecRoute === "FACULTY") - every
+// consumer of this array filters it out by default, same as APPROVED_BY is filtered out for
+// spvExecRoute === "FD". For a Faculty Payment, both LM_APPROVED_BY and
+// HEAD_OF_ACADEMICS_APPROVED_BY show and APPROVED_BY does not - they are mutually exclusive
+// routes through this array, not additive. LM_APPROVED_BY itself is NOT Faculty-Payments-only -
+// it's shared with the NC Line Manager approval stage - so its visibility is decided by each
+// consumer from signature/status data (see SpvSignatures/SpvProgress below), not from this list.
 export const SIGNATURE_BLOCKS: { role: VoucherSignatureRole; label: string; sub: string }[] = [
   { role: "PREPARED_BY", label: "Prepared By", sub: "Requester" },
   { role: "LM_APPROVED_BY", label: "LM Approved By", sub: "Line Manager" },
@@ -214,10 +219,12 @@ export function SpvSignatures({
   // omitted when this voucher's department routes straight to FD; HEAD_OF_ACADEMICS_APPROVED_BY
   // is the mirror case, only ever shown for Faculty Payments (and mutually exclusive with
   // APPROVED_BY, not additive to it). LM_APPROVED_BY needs the same "signed, genuinely pending,
-  // or skipped" distinction as SpvProgress above - see its comment for the full reasoning.
+  // or skipped" distinction as SpvProgress above - see its comment for the full reasoning - but
+  // is deliberately NOT gated on spvExecRoute, since it's shared with the NC Line Manager stage
+  // (NC always has spvExecRoute === null).
   const hasLm = signatures.some((s) => s.role === "LM_APPROVED_BY");
   const blocks = SIGNATURE_BLOCKS.filter((b) => {
-    if (b.role === "LM_APPROVED_BY") return spvExecRoute === "FACULTY" && (hasLm || status === "SPV_AWAITING_LM_APPROVAL");
+    if (b.role === "LM_APPROVED_BY") return hasLm || status === "SPV_AWAITING_LM_APPROVAL";
     if (b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return spvExecRoute === "FACULTY";
     if (b.role === "APPROVED_BY") return spvExecRoute !== "FD" && spvExecRoute !== "FACULTY";
     return true;

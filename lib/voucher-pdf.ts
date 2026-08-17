@@ -25,35 +25,44 @@ const SIG_BLOCKS = [
 
 type SigBlock = (typeof SIG_BLOCKS)[number];
 
-// Faculty Payments (spvExecRoute === "FACULTY") replace the CEO/COO Executive Approval stage
-// with Head of Academics approval, and add a Line Manager approval stage before Finance
-// Verification - unless the original creator WAS the Line Manager, in which case that stage
-// was skipped entirely on the backend (see createSupplierPaymentRequest's initialStatus logic
-// in app/actions/vouchers.ts) and no LM_APPROVED_BY signature was ever created for this
-// voucher. By the time this PDF is generated the whole chain has resolved (FD is signing, or
-// has signed) - LM_APPROVED_BY is never "not yet signed", only "signed" or "genuinely
+// LM_APPROVED_BY (Stage 3) is shared between two independent mechanisms - Faculty Payments
+// (NEG, spvExecRoute === "FACULTY") and the NC Line Manager approval stage (NC, spvExecRoute
+// always null) - so it is deliberately NOT gated on spvExecRoute at all. Either mechanism can
+// skip the LM stage entirely (the creator already being the Line Manager, or NC's
+// skipsLineManagerReview flag), in which case no LM_APPROVED_BY signature was ever created for
+// this voucher. By the time this PDF is generated the whole chain has resolved (FD is signing,
+// or has signed) - LM_APPROVED_BY is never "not yet signed", only "signed" or "genuinely
 // skipped" - so its presence/absence in voucherSignatures is a reliable, purely data-driven
 // signal, matching the exact same signature rows the live UI components already read via
 // their own has(role) checks (see SpvProgress/SpvSignatures in components/spv-detail.tsx) -
 // there is no separate "skip" flag to keep in sync with.
+//
+// APPROVED_BY and HEAD_OF_ACADEMICS_APPROVED_BY are a completely separate mechanism from the
+// above and remain untouched: still keyed off spvExecRoute exactly as before ("FD" hides
+// APPROVED_BY; "FACULTY" replaces it with the Head of Academics block instead).
 function sigBlocksForRequest(
   spvExecRoute: string | null,
   voucherSignatures: { role: string }[],
 ): SigBlock[] {
+  const hasLmSignature = voucherSignatures.some((s) => s.role === "LM_APPROVED_BY");
+
   if (spvExecRoute === "FACULTY") {
-    const lmWasSkipped = !voucherSignatures.some((s) => s.role === "LM_APPROVED_BY");
     return SIG_BLOCKS.filter((b) => {
-      if (b.role === "LM_APPROVED_BY") return !lmWasSkipped;
+      if (b.role === "LM_APPROVED_BY") return hasLmSignature;
       if (b.role === "APPROVED_BY") return false; // never applies to a Faculty Payment
       if (b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return true;
       return true;
     });
   }
-  // Unchanged from before: FD skips Exec Review entirely (no APPROVED_BY stage); everything
-  // else (including "CEO" and historical null) keeps the original four blocks. Neither
-  // LM_APPROVED_BY nor HEAD_OF_ACADEMICS_APPROVED_BY ever apply outside spvExecRoute === "FACULTY".
+  // Everything else (NC Line Manager stage, classic NEG CEO/FD routing, NEXT Finance,
+  // historical null): FD skips Exec Review entirely (no APPROVED_BY stage);
+  // HEAD_OF_ACADEMICS_APPROVED_BY never applies outside spvExecRoute === "FACULTY". LM_APPROVED_BY
+  // now applies here too, whenever a real signature exists (NC Line Manager stage) - it stays
+  // absent for every request where the LM stage never applied (NEXT Finance, classic NEG),
+  // since those never produce an LM_APPROVED_BY signature either.
   return SIG_BLOCKS.filter((b) => {
-    if (b.role === "LM_APPROVED_BY" || b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return false;
+    if (b.role === "LM_APPROVED_BY") return hasLmSignature;
+    if (b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return false;
     if (b.role === "APPROVED_BY") return spvExecRoute !== "FD";
     return true;
   });

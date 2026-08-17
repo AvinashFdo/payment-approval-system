@@ -142,15 +142,22 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
   // voucher into SPV_AWAITING_APPROVAL, which is the only status that produces "APPROVE" (see
   // app/requests/[id]/page.tsx's spvSignStage derivation), so no extra guard is needed here.
   // HEAD_OF_ACADEMICS_APPROVED_BY is the mirror case - only ever shown for Faculty Payments,
-  // mutually exclusive with APPROVED_BY. LM_APPROVED_BY needs a three-way distinction instead
-  // of a plain boolean: signed (show done), genuinely still pending (status is exactly
-  // SPV_AWAITING_LM_APPROVAL - show pending), or skipped for this cycle - either the creator
-  // was the Line Manager himself, or a full-restart changes-request wiped it and routed
-  // straight back to SPV_AWAITING_VERIFICATION (omit either way, never show as "Pending"
-  // forever for something that will never be signed).
+  // mutually exclusive with APPROVED_BY.
+  //
+  // LM_APPROVED_BY is shared between two independent mechanisms - Faculty Payments (NEG,
+  // spvExecRoute === "FACULTY") and the NC Line Manager approval stage (NC, spvExecRoute always
+  // null) - so it is deliberately NOT gated on spvExecRoute. It needs a three-way distinction
+  // instead of a plain boolean: signed (show done), genuinely still pending (status is exactly
+  // SPV_AWAITING_LM_APPROVAL - show pending, and this is also what renders the "Add signature"
+  // capture widget for the acting Line Manager), or skipped/never-applicable for this cycle -
+  // either the creator was the Line Manager himself (or, for NC, had skipsLineManagerReview), a
+  // full-restart changes-request wiped it and routed straight back to SPV_AWAITING_VERIFICATION,
+  // or the LM stage never applies to this request at all (NEXT Finance, classic NEG CEO/FD
+  // routing) - omit in every one of those cases, never show as "Pending" forever for something
+  // that will never be signed.
   const hasLmSignature = signatures.some((s) => s.role === "LM_APPROVED_BY");
   const signatureBlocks = SIGNATURE_BLOCKS.filter((b) => {
-    if (b.role === "LM_APPROVED_BY") return voucher.spvExecRoute === "FACULTY" && (hasLmSignature || voucher.status === "SPV_AWAITING_LM_APPROVAL");
+    if (b.role === "LM_APPROVED_BY") return hasLmSignature || voucher.status === "SPV_AWAITING_LM_APPROVAL";
     if (b.role === "HEAD_OF_ACADEMICS_APPROVED_BY") return voucher.spvExecRoute === "FACULTY";
     if (b.role === "APPROVED_BY") return voucher.spvExecRoute !== "FD" && voucher.spvExecRoute !== "FACULTY";
     return true;

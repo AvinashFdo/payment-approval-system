@@ -62,12 +62,20 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   WITHDRAWN:          "Withdrawn",
   CHANGES_REQUESTED:  "Changes Requested",
   CANCELLED:          "Cancelled",
-  SPV_AWAITING_VERIFICATION: "Awaiting Verification",
-  SPV_AWAITING_APPROVAL:     "Awaiting Approval",
+  // Display-only rename: "Awaiting Finance Verification" - enum value unchanged
+  // (SPV_AWAITING_VERIFICATION), same pattern as CHAIRMAN -> "Managing Director".
+  SPV_AWAITING_VERIFICATION: "Awaiting Finance Verification",
+  // Display-only rename: "Awaiting Executive Signature" - enum value unchanged
+  // (SPV_AWAITING_APPROVAL).
+  SPV_AWAITING_APPROVAL:     "Awaiting Executive Signature",
   SPV_AWAITING_FD:           "Awaiting FD Signature",
-  // Faculty Payments (DXB Operations only) - Stage 1: label/color only, no routing/behavior yet
-  SPV_AWAITING_LM_APPROVAL:  "Awaiting LM Approval",
-  SPV_AWAITING_HOA_APPROVAL: "Awaiting HOA Approval",
+  // Faculty Payments (DXB Operations only) - Stage 1: label/color only, no routing/behavior yet.
+  // Display-only renames: "Awaiting LM Signature" / "Awaiting HOA Signature" - enum values
+  // unchanged. LM_REVIEW (standard PAYMENT/REIMBURSEMENT) deliberately keeps "Awaiting LM
+  // Approval" unchanged - this rename is what disambiguates the two, which previously shared
+  // identical label text despite being different statuses.
+  SPV_AWAITING_LM_APPROVAL:  "Awaiting LM Signature",
+  SPV_AWAITING_HOA_APPROVAL: "Awaiting HOA Signature",
 };
 
 export const STATUS_COLOR: Record<RequestStatus, string> = {

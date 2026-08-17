@@ -501,6 +501,7 @@ export function RequestForm({
         userName={userName}
         userRole={userRole}
         userDepartment={userDepartment}
+        userSkipsLineManagerReview={userSkipsLineManagerReview}
         spvExecName={spvExecName}
         spvFdName={spvFdName}
         previousTypedSignature={previousTypedSignature}

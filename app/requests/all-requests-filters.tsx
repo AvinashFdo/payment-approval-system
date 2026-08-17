@@ -22,6 +22,13 @@ const STATUSES = [
   { value: "COMPLETED", label: "Completed" },
   { value: "REJECTED", label: "Rejected" },
   { value: "WITHDRAWN", label: "Withdrawn" },
+  { value: "CHANGES_REQUESTED", label: "Changes Requested" },
+  { value: "CANCELLED", label: "Cancelled" },
+  { value: "SPV_AWAITING_VERIFICATION", label: "Awaiting Finance Verification" },
+  { value: "SPV_AWAITING_APPROVAL", label: "Awaiting Executive Signature" },
+  { value: "SPV_AWAITING_FD", label: "Awaiting FD Signature" },
+  { value: "SPV_AWAITING_LM_APPROVAL", label: "Awaiting LM Signature" },
+  { value: "SPV_AWAITING_HOA_APPROVAL", label: "Awaiting HOA Signature" },
 ];
 
 interface Props {

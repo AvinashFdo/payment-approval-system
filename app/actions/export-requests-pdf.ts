@@ -5,13 +5,15 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import { humanCompany, formatDate } from "@/lib/format";
+import { humanCompany, formatDate, STATUS_LABEL } from "@/lib/format";
 import { Prisma, RequestStatus } from "@prisma/client";
 
 const VALID_COMPANIES = ["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS"] as const;
 const VALID_STATUSES: RequestStatus[] = [
   "SUBMITTED", "LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "PENDING_PAYMENT",
   "COMPLETED", "REJECTED", "WITHDRAWN", "CHANGES_REQUESTED",
+  "CANCELLED", "SPV_AWAITING_VERIFICATION", "SPV_AWAITING_APPROVAL",
+  "SPV_AWAITING_FD", "SPV_AWAITING_LM_APPROVAL", "SPV_AWAITING_HOA_APPROVAL",
 ];
 const VALID_REQUEST_TYPES = ["PAYMENT", "REIMBURSEMENT", "SUPPLIER_PAYMENT"] as const;
 
@@ -21,21 +23,6 @@ function typeFilterLabel(type: string): string {
     case "REIMBURSEMENT":     return "Expense Reimbursement";
     case "SUPPLIER_PAYMENT":  return "Supplier Payment";
     default:                  return type;
-  }
-}
-
-function statusLabel(status: string): string {
-  switch (status) {
-    case "SUBMITTED":         return "Submitted";
-    case "LM_REVIEW":         return "Awaiting LM";
-    case "EXEC_REVIEW":       return "Awaiting Exec";
-    case "FD_REVIEW":         return "Awaiting FD";
-    case "PENDING_PAYMENT":   return "Pending Payment";
-    case "COMPLETED":         return "Completed";
-    case "REJECTED":          return "Rejected";
-    case "WITHDRAWN":         return "Withdrawn";
-    case "CHANGES_REQUESTED": return "Changes Requested";
-    default:                  return status;
   }
 }
 
@@ -124,7 +111,7 @@ export async function exportRequestsPdf(filters: {
   const filterParts: string[] = [];
   filterParts.push(`Period: ${monthLabel(filters.month)}`);
   if (filters.company) filterParts.push(humanCompany(filters.company));
-  if (filters.status) filterParts.push(statusLabel(filters.status));
+  if (filters.status) filterParts.push(STATUS_LABEL[filters.status as RequestStatus] ?? filters.status);
   if (filters.type) filterParts.push(typeFilterLabel(filters.type));
   if (filters.search?.trim()) filterParts.push(`"${filters.search}"`);
 
@@ -146,7 +133,7 @@ export async function exportRequestsPdf(filters: {
     req.description,
     typeLabel(req.requestType, req.billingCycle, req.totalCycles, req.currentCycle),
     `${req.currency} ${Number(req.amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-    statusLabel(req.status),
+    STATUS_LABEL[req.status] ?? req.status,
     req.assignedFinanceMember?.name ?? "-",
   ]);
 

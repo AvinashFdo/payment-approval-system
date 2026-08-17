@@ -235,8 +235,15 @@ export async function getFacultyPaymentRequests(
 
 // ── All Requests (ADMIN + FD with company/status filters) ─────────────────────
 
+// Shared with getMyRequests above - both pages' status dropdowns (my-requests-filters.tsx,
+// all-requests-filters.tsx) now offer every RequestStatus value, so a single complete allow-list
+// correctly covers both without needing to diverge. If either dropdown is ever deliberately
+// narrowed to a subset again (the way Faculty Payments' own dropdown is), split this back into
+// two separate lists rather than removing values here - don't let one page's narrower dropdown
+// silently make a value unfilterable for the other.
 const VALID_STATUSES: RequestStatus[] = [
   "SUBMITTED", "LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "PENDING_PAYMENT", "COMPLETED", "REJECTED", "WITHDRAWN", "CHANGES_REQUESTED",
+  "CANCELLED", "SPV_AWAITING_VERIFICATION", "SPV_AWAITING_APPROVAL", "SPV_AWAITING_FD", "SPV_AWAITING_LM_APPROVAL", "SPV_AWAITING_HOA_APPROVAL",
 ];
 const VALID_COMPANIES = ["NEXT_EDUCATION_GROUP", "NEXT_CAMPUS"] as const;
 
@@ -273,7 +280,8 @@ export async function getPendingApprovals(userId: string, role: Role, company?: 
   let where: Prisma.PaymentRequestWhereInput = {};
 
   if (role === "LINE_MANAGER") {
-    // Standard LM_REVIEW approvals + Faculty Payment SPVs awaiting this LM's approval
+    // Standard LM_REVIEW approvals + SPVs awaiting this LM's approval (Faculty Payments or NC
+    // Line Manager approval - this query is entity-agnostic, scoped purely by lineManagerId)
     where = {
       OR: [
         { status: "LM_REVIEW", requester: { lineManagerId: userId } },

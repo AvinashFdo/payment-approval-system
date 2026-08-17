@@ -10,11 +10,19 @@ const MY_STATUSES = [
   { value: "", label: "All Statuses" },
   { value: "SUBMITTED", label: "Submitted" },
   { value: "LM_REVIEW", label: "Awaiting LM Approval" },
+  { value: "EXEC_REVIEW", label: "Awaiting Executive Approval" },
   { value: "FD_REVIEW", label: "Awaiting FD Approval" },
   { value: "PENDING_PAYMENT", label: "Pending Payment" },
   { value: "COMPLETED", label: "Completed" },
   { value: "REJECTED", label: "Rejected" },
   { value: "WITHDRAWN", label: "Withdrawn" },
+  { value: "CHANGES_REQUESTED", label: "Changes Requested" },
+  { value: "CANCELLED", label: "Cancelled" },
+  { value: "SPV_AWAITING_VERIFICATION", label: "Awaiting Finance Verification" },
+  { value: "SPV_AWAITING_APPROVAL", label: "Awaiting Executive Signature" },
+  { value: "SPV_AWAITING_FD", label: "Awaiting FD Signature" },
+  { value: "SPV_AWAITING_LM_APPROVAL", label: "Awaiting LM Signature" },
+  { value: "SPV_AWAITING_HOA_APPROVAL", label: "Awaiting HOA Signature" },
 ];
 
 interface Props {

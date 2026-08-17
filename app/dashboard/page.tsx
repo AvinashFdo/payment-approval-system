@@ -34,6 +34,8 @@ interface Props {
 const VALID_STATUSES: RequestStatus[] = [
   "LM_REVIEW", "EXEC_REVIEW", "FD_REVIEW", "PENDING_PAYMENT",
   "COMPLETED", "REJECTED", "WITHDRAWN", "CHANGES_REQUESTED", "SUBMITTED",
+  "CANCELLED", "SPV_AWAITING_VERIFICATION", "SPV_AWAITING_APPROVAL",
+  "SPV_AWAITING_FD", "SPV_AWAITING_LM_APPROVAL", "SPV_AWAITING_HOA_APPROVAL",
 ];
 function parseStatus(v: string | undefined): RequestStatus | undefined {
   if (v && VALID_STATUSES.includes(v as RequestStatus)) return v as RequestStatus;

@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma, ApprovalStage, Company } from "@prisma/client";
 import { z } from "zod";
 import { uploadAttachment, uploadSignature, parseUploadedFileRefs, assertOwnedUploadKeys, assertTotalUploadSize, type UploadedFileRef } from "@/lib/upload";
-import { getEntityForDepartment, getSpvExecApprover, SPV_CEO_ELIGIBLE_DEPARTMENTS, FACULTY_PAYMENT_DEPARTMENTS } from "@/lib/constants/departments";
+import { getEntityForDepartment, getSpvExecApprover, SPV_CEO_ELIGIBLE_DEPARTMENTS, FACULTY_PAYMENT_DEPARTMENTS, NC_LM_APPROVAL_DEPARTMENTS } from "@/lib/constants/departments";
 import { humanRole, formatCurrency } from "@/lib/format";
 import { generateVoucherNumber } from "@/lib/voucher";
 import { renderAndStoreVoucherPdf } from "@/lib/voucher-pdf";
@@ -222,14 +222,31 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
   // Faculty Payments (DXB Operations): route straight to the Line Manager approval stage,
   // unless the creator IS themselves the DXB Operations Line Manager - same skip principle as
   // userRole === "LINE_MANAGER" skipping LM_REVIEW for standard PAYMENT/REIMBURSEMENT requests.
+  // Entirely NEG/spvExecRoute-driven - deliberately does NOT read NC_LM_APPROVAL_DEPARTMENTS.
+  const isFacultyLmApproval = spvExecRoute === "FACULTY" && dbUser.role !== "LINE_MANAGER";
+
+  // NC Line Manager approval (Stage 2): a separate, independent mechanism from the Faculty
+  // Payments block above - deliberately does NOT read or set spvExecRoute (which must stay
+  // null for every NC department, per the entity === "NEG" guard above) and deliberately does
+  // NOT read FACULTY_PAYMENT_DEPARTMENTS. Applies the same two skip conditions the standard
+  // PAYMENT/REIMBURSEMENT chain already uses for LM_REVIEW (userRole === "LINE_MANAGER" or
+  // skipsLineManagerReview === true) rather than only the Faculty Payments precedent's single
+  // "already a Line Manager" skip - NEXT Finance is never in NC_LM_APPROVAL_DEPARTMENTS, so it
+  // can never reach this branch regardless of role/flag.
+  const isNcLmApproval =
+    NC_LM_APPROVAL_DEPARTMENTS.has(dbUser.department) &&
+    dbUser.role !== "LINE_MANAGER" &&
+    dbUser.skipsLineManagerReview !== true;
+
   const initialStatus: "SPV_AWAITING_VERIFICATION" | "SPV_AWAITING_LM_APPROVAL" =
-    spvExecRoute === "FACULTY" && dbUser.role !== "LINE_MANAGER"
+    isFacultyLmApproval || isNcLmApproval
       ? "SPV_AWAITING_LM_APPROVAL"
       : "SPV_AWAITING_VERIFICATION";
 
-  // A Faculty Payment awaiting LM approval needs a real Line Manager to route to - fail fast
-  // here (before creating the request) rather than leaving a voucher stuck with nobody able to
-  // act on it.
+  // A voucher awaiting LM approval (Faculty Payments or NC) needs a real Line Manager to route
+  // to - fail fast here (before creating the request) rather than leaving a voucher stuck with
+  // nobody able to act on it. Variable name kept from the Faculty Payments original since the
+  // same lookup now serves both cases identically.
   let facultyLm: { id: string; email: string | null; name: string | null } | null = null;
   if (initialStatus === "SPV_AWAITING_LM_APPROVAL") {
     if (!dbUser.lineManagerId) {
@@ -485,8 +502,9 @@ function revalidateVoucherViews(requestId: string) {
   revalidatePath("/approvals");
 }
 
-// STEP 1.5 (Faculty Payments only) — Line Manager approval + signing
-// (SPV_AWAITING_LM_APPROVAL → SPV_AWAITING_VERIFICATION)
+// STEP 1.5 (Faculty Payments and NC Line Manager approval) — Line Manager approval + signing
+// (SPV_AWAITING_LM_APPROVAL → SPV_AWAITING_VERIFICATION). Entity-agnostic - scoped purely by
+// status + requester.lineManagerId, so it applies identically to both cases without change.
 export async function lmApproveAndSignVoucher(requestId: string, formData: FormData): Promise<VoucherSignResult> {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Not authenticated" };

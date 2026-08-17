@@ -112,3 +112,21 @@ export const SPV_CEO_ELIGIBLE_DEPARTMENTS = new Set<string>([
 // entry (CEO) for the temporary Stage 2 fallback, until Stage 3 replaces that executive step
 // with Head of Academics approval.
 export const FACULTY_PAYMENT_DEPARTMENTS = new Set<string>(["DXB Operations"]);
+
+// --- NC Line Manager approval (SPV) ---
+// Departments whose SPV creators get a new mandatory Line Manager approval stage
+// (SPV_AWAITING_LM_APPROVAL, same status/signature role as Faculty Payments above) inserted
+// before Finance Team verification. Deliberately a separate, NC-only set - NOT a reuse of
+// FACULTY_PAYMENT_DEPARTMENTS or SPV_CEO_ELIGIBLE_DEPARTMENTS, both of which are NEG-only and
+// keyed off the NEG-only spvExecRoute mechanism. This set has no relationship to spvExecRoute
+// at all; NC vouchers never set that field (see the entity === "NEG" guard above).
+// "NEXT Finance" is intentionally excluded: its Line Manager relationship structurally
+// resolves to the Finance Director (who already signs at the end of the SPV chain), so
+// inserting a separate LM-approval stage for them would just be the FD approving their own
+// department's vouchers twice - redundant, not an oversight.
+export const NC_LM_APPROVAL_DEPARTMENTS = new Set<string>([
+  "AA & SS",
+  "NEXT Campus Marketing",
+  "NEXT Campus Development",
+  "Professional Services (NC)",
+]);
