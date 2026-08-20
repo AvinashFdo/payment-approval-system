@@ -145,6 +145,7 @@ export default async function RequestDetailPage({ params }: Props) {
         payeeName: request.payeeName,
         vendorCode: request.vendorCode,
         payeeAddress: request.payeeAddress,
+        payeeEmail: request.payeeEmail,
         invoiceNo: request.invoiceNo,
         invoiceDateISO: request.invoiceDate ? request.invoiceDate.toISOString() : null,
         description: request.description,

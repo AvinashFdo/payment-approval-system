@@ -651,6 +651,26 @@ export function spvCompletedToFD(
   `);
 }
 
+// Faculty Payments only (spvExecRoute === "FACULTY") - sent directly to the payee (e.g. a
+// lecturer), not any internal user. Deliberately plain and standalone: no link back into the
+// app (the payee has no account here) and no CTA button - just the payment facts, with the
+// proof-of-payment receipt attached by the caller.
+export function spvFacultyPaymentCompletedToPayee(
+  payeeName: string,
+  description: string,
+  amount: string,
+): string {
+  return layout(`
+    ${heading("Payment Completed")}
+    ${para("Your payment has been processed and completed. Please find the payment receipt attached.")}
+    ${detailBox([
+      ["Payee",       payeeName],
+      ["Description", description],
+      ["Amount",      amount],
+    ])}
+  `);
+}
+
 export function spvRejectedToRequester(
   voucherNumber: string,
   payeeName: string,

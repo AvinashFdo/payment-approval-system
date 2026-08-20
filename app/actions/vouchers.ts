@@ -23,6 +23,7 @@ import {
   spvFDSignedToFinanceTeam,
   spvCompletedToRequester,
   spvCompletedToFD,
+  spvFacultyPaymentCompletedToPayee,
   spvRejectedToRequester,
   spvChangesRequestedToRequester,
   spvResubmittedToFinanceTeam,
@@ -89,6 +90,10 @@ const spvSchema = z.object({
   payeeName: z.string().trim().min(1, "Payee name is required"),
   vendorCode: z.string().trim().optional(),
   payeeAddress: z.string().trim().min(1, "Address is required"),
+  // Faculty Payments only (spvExecRoute === "FACULTY") - the required-when-Faculty rule is
+  // enforced after spvExecRoute is resolved (see the check below), since that value isn't
+  // known until after this schema-level parse runs. Format is always validated when present.
+  payeeEmail: z.string().trim().email("Enter a valid payee email address").optional().or(z.literal("")),
   // Payment
   invoiceNo: z.string().trim().min(1, "Invoice number is required"),
   invoiceDate: z.string().min(1, "Invoice date is required"),
@@ -129,6 +134,7 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
     payeeName: formData.get("payeeName"),
     vendorCode: formData.get("vendorCode") || undefined,
     payeeAddress: formData.get("payeeAddress"),
+    payeeEmail: formData.get("payeeEmail") || undefined,
     invoiceNo: formData.get("invoiceNo"),
     invoiceDate: formData.get("invoiceDate"),
     description: formData.get("description"),
@@ -217,6 +223,18 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
     } else {
       spvExecRoute = "FD";
     }
+  }
+
+  // Payee Email is mandatory only for Faculty Payments - checked here (after spvExecRoute is
+  // fully resolved) rather than inside spvSchema, since the requirement depends on this
+  // request's routing, not a static schema rule. Every other route never even renders the
+  // field client-side, so this can only fail for a genuine Faculty Payment submission.
+  if (spvExecRoute === "FACULTY" && !data.payeeEmail) {
+    return {
+      ok: false,
+      error: "Payee email is required for Faculty Payments.",
+      fieldErrors: { payeeEmail: ["Payee email is required for Faculty Payments."] },
+    };
   }
 
   // Faculty Payments (DXB Operations): route straight to the Line Manager approval stage,
@@ -334,6 +352,7 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
       payeeName: data.payeeName,
       vendorCode: data.vendorCode || null,
       payeeAddress: data.payeeAddress,
+      payeeEmail: data.payeeEmail || null,
       invoiceNo: data.invoiceNo,
       invoiceDate: new Date(data.invoiceDate),
       amountInWords: data.amountInWords,
@@ -1170,6 +1189,31 @@ export async function completeVoucherPayment(requestId: string, formData: FormDa
       requestId,
       `/requests/${requestId}`,
     );
+
+    // Faculty Payments only - notify the payee (e.g. a lecturer) directly with the proof of
+    // payment attached. No other SPV type collects a payeeEmail, so this never fires for a
+    // classic voucher. Isolated in its own try/catch so a failure here (fetching the receipt
+    // bytes, or the send itself) can never affect the requester/FD emails above, which have
+    // already been sent by this point - completeVoucherPayment always still returns { ok: true }.
+    if (request.spvExecRoute === "FACULTY" && request.payeeEmail) {
+      try {
+        let receiptAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
+        if (process.env.S3_ACCESS_KEY_ID) {
+          const key = url.replace(/^\/api\/uploads\//, "");
+          const bytes = await getS3ObjectBytes(key);
+          receiptAttachment = { filename: fileName, content: bytes, contentType: file.type || "application/octet-stream" };
+        }
+        const html = spvFacultyPaymentCompletedToPayee(payeeName, request.description, amountStr);
+        await sendEmail(
+          request.payeeEmail,
+          `Payment Completed - ${voucherNumber}`,
+          html,
+          receiptAttachment ? [receiptAttachment] : undefined,
+        );
+      } catch (payeeErr) {
+        console.error("SPV completion: failed to send payee completion email:", payeeErr);
+      }
+    }
   } catch (err) {
     console.error("SPV completion notification failed:", err);
   }
@@ -1427,6 +1471,7 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
     payeeName: formData.get("payeeName"),
     vendorCode: formData.get("vendorCode") || undefined,
     payeeAddress: formData.get("payeeAddress"),
+    payeeEmail: formData.get("payeeEmail") || undefined,
     invoiceNo: formData.get("invoiceNo"),
     invoiceDate: formData.get("invoiceDate"),
     description: formData.get("description"),
@@ -1449,6 +1494,17 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
     return { ok: false, error: "Please fix the errors below.", fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]> };
   }
   const data = parsed.data;
+
+  // Payee Email is mandatory only for Faculty Payments. spvExecRoute is fixed at creation and
+  // never re-chosen on resubmit, so this reads directly off the existing row (existing.spvExecRoute)
+  // rather than re-resolving it - mirrors the equivalent check in createSupplierPaymentRequest.
+  if (existing.spvExecRoute === "FACULTY" && !data.payeeEmail) {
+    return {
+      ok: false,
+      error: "Payee email is required for Faculty Payments.",
+      fieldErrors: { payeeEmail: ["Payee email is required for Faculty Payments."] },
+    };
+  }
 
   // Attachment reconciliation: removals + additions, resulting invoice count must be 1-10.
   // Shared by both the voluntary-edit and changes-requested paths above - no separate logic
@@ -1552,6 +1608,7 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
       payeeName: data.payeeName,
       vendorCode: data.vendorCode || null,
       payeeAddress: data.payeeAddress,
+      payeeEmail: data.payeeEmail || null,
       invoiceNo: data.invoiceNo,
       invoiceDate: new Date(data.invoiceDate),
       amountInWords: data.amountInWords,

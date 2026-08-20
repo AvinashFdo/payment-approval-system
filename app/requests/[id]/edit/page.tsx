@@ -73,6 +73,7 @@ export default async function EditRequestPage({ params }: Props) {
       payeeName: request.payeeName ?? "",
       vendorCode: request.vendorCode ?? "",
       payeeAddress: request.payeeAddress ?? "",
+      payeeEmail: request.payeeEmail ?? "",
       invoiceNo: request.invoiceNo ?? "",
       invoiceDate: request.invoiceDate ? new Date(request.invoiceDate).toISOString().split("T")[0] : today,
       description: request.description,

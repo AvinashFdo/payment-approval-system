@@ -43,6 +43,9 @@ const schema = z.object({
   payeeName: z.string().trim().min(1, "Required"),
   vendorCode: z.string().trim().optional(),
   payeeAddress: z.string().trim().min(1, "Required"),
+  // Faculty Payments only - conditionally required, enforced manually in onSubmit (gated on
+  // the plain spvExecRoute prop here, not a modal choice - see spv-form.tsx for that variant).
+  payeeEmail: z.string().trim().email("Enter a valid email address").optional().or(z.literal("")),
   invoiceNo: z.string().trim().min(1, "Required"),
   invoiceDate: z.string().min(1, "Required"),
   description: z.string().trim().min(1, "Required"),
@@ -137,7 +140,7 @@ export function SpvEditForm({
   const [signature, setSignature] = useState<SignaturePayload | null>(null);
   const [showSignature, setShowSignature] = useState(false);
 
-  const { register, handleSubmit, formState: { errors } } = useForm<FormValues>({
+  const { register, handleSubmit, setError, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues,
   });
@@ -173,6 +176,12 @@ export function SpvEditForm({
 
   function onSubmit(values: FormValues) {
     setServerError(null);
+    // Payee Email is mandatory only for Faculty Payments - the field isn't even rendered for
+    // any other route, so this can only fire when spvExecRoute === "FACULTY".
+    if (spvExecRoute === "FACULTY" && !values.payeeEmail?.trim()) {
+      setError("payeeEmail", { message: "Payee email is required for Faculty Payments" });
+      return;
+    }
     if (resultingInvoiceCount === 0) {
       setServerError("The invoice document is required - keep the existing one or upload a replacement.");
       return;
@@ -299,6 +308,9 @@ export function SpvEditForm({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Payee Name" required error={errors.payeeName?.message}><Input autoComplete="off-payeeName" {...register("payeeName")} /></Field>
               <Field label="Vendor Code" error={errors.vendorCode?.message}><Input autoComplete="off-vendorCode" {...register("vendorCode")} /></Field>
+              {spvExecRoute === "FACULTY" && (
+                <Field label="Payee Email" required error={errors.payeeEmail?.message}><Input type="email" autoComplete="off-payeeEmail" {...register("payeeEmail")} /></Field>
+              )}
             </div>
             <Field label="Address" required error={errors.payeeAddress?.message}><Textarea rows={2} autoComplete="off-payeeAddress" {...register("payeeAddress")} /></Field>
           </CardContent>

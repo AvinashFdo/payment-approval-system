@@ -175,6 +175,11 @@ model PaymentRequest {
   payeeName            String?
   vendorCode           String?
   payeeAddress         String?
+  // Faculty Payments only (spvExecRoute === "FACULTY") - meaningless/null for every other
+  // SPV and every non-SPV request. Required at the application layer, not the DB, since it
+  // never applies to the vast majority of rows. See completeVoucherPayment in
+  // app/actions/vouchers.ts for the completion email that uses it.
+  payeeEmail           String?
   invoiceNo            String?
   invoiceDate          DateTime?
   amountInWords        String?

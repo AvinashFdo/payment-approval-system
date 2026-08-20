@@ -210,11 +210,15 @@ export async function generateVoucherPdf(requestId: string): Promise<Buffer> {
 
   // ── Payee information ──────────────────────────────────────────────────────────
   y = sectionHeading(doc, "Payee Information", y);
-  y = kvTable(doc, [
+  const payeeRows: [string, string][] = [
     ["Payee Name", request.payeeName ?? "-"],
     ["Vendor Code", request.vendorCode ?? "-"],
     ["Address", request.payeeAddress ?? "-"],
-  ], y);
+  ];
+  if (request.spvExecRoute === "FACULTY") {
+    payeeRows.push(["Payee Email", request.payeeEmail ?? "-"]);
+  }
+  y = kvTable(doc, payeeRows, y);
 
   // ── Payment information ─────────────────────────────────────────────────────────
   y = sectionHeading(doc, "Payment Information", y);

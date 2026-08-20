@@ -38,6 +38,7 @@ export interface VoucherData {
   payeeName: string | null;
   vendorCode: string | null;
   payeeAddress: string | null;
+  payeeEmail: string | null;
   invoiceNo: string | null;
   invoiceDateISO: string | null;
   description: string;
@@ -238,6 +239,9 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
             <ReadField label="Payee Name" value={voucher.payeeName} />
             <ReadField label="Vendor Code" value={voucher.vendorCode} />
             <ReadField label="Address" value={voucher.payeeAddress} wide />
+            {voucher.spvExecRoute === "FACULTY" && (
+              <ReadField label="Payee Email" value={voucher.payeeEmail} />
+            )}
           </Group>
 
           <Group title="Payment Information">
