@@ -25,11 +25,16 @@ export async function sendEmail(
   to: string | string[],
   subject: string,
   html: string,
-  attachments?: EmailAttachment[]
+  attachments?: EmailAttachment[],
+  // Optional CC recipient(s). Appended at the end as an optional param specifically so every
+  // existing call site (none of which pass a 5th argument) is completely unaffected - this is
+  // additive only, not a signature change for anyone who doesn't need it.
+  cc?: string | string[]
 ): Promise<void> {
   const client = getGraphClient();
   const from = process.env.MAIL_FROM!;
   const recipients = Array.isArray(to) ? to : [to];
+  const ccRecipients = cc ? (Array.isArray(cc) ? cc : [cc]) : [];
 
   await client.api(`/users/${from}/sendMail`).post({
     message: {
@@ -41,6 +46,13 @@ export async function sendEmail(
       toRecipients: recipients.map((address) => ({
         emailAddress: { address },
       })),
+      ...(ccRecipients.length > 0
+        ? {
+            ccRecipients: ccRecipients.map((address) => ({
+              emailAddress: { address },
+            })),
+          }
+        : {}),
       ...(attachments && attachments.length > 0
         ? {
             attachments: attachments.map((att) => ({

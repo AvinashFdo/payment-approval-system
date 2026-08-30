@@ -29,6 +29,12 @@ import {
   spvResubmittedToFinanceTeam,
 } from "@/lib/email-templates";
 
+// Fixed CC recipient for the Faculty Payment lecturer completion email only (Dinushi Peiris,
+// Finance) - a running record of every lecturer notification sent. Deliberately a hardcoded
+// literal, not a role/flag lookup (e.g. isSpvSeniorContact) - this is specific to one person
+// for this one email, not a general "notify Finance" mechanism. Used nowhere else in the file.
+const FACULTY_PAYMENT_COMPLETION_CC = "finance5@nexteducationgroup.com";
+
 // ── SPV notification targeting ────────────────────────────────────────────────
 // Targets only the FINANCE_TEAM member(s) marked as the senior SPV contact for
 // the entity. Falls back to all FINANCE_TEAM members of that entity if none is
@@ -1209,6 +1215,7 @@ export async function completeVoucherPayment(requestId: string, formData: FormDa
           `Payment Completed - ${voucherNumber}`,
           html,
           receiptAttachment ? [receiptAttachment] : undefined,
+          FACULTY_PAYMENT_COMPLETION_CC,
         );
       } catch (payeeErr) {
         console.error("SPV completion: failed to send payee completion email:", payeeErr);
