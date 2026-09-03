@@ -16,20 +16,29 @@ function daysUntilDue(date: Date): number {
 }
 
 interface Props {
-  searchParams: Promise<{ search?: string; page?: string; completedPage?: string; type?: string }>;
+  searchParams: Promise<{
+    search?: string; page?: string; type?: string;
+    // Completed Payments' own independent search/type/page params - deliberately separate
+    // from Assigned Payments' search/page/type above, so the two sections' filters never
+    // interfere with each other (see PaymentsFilters' searchParam/typeParam/pageParam props).
+    completedSearch?: string; completedPage?: string; completedType?: string;
+  }>;
 }
 
 export default async function PaymentsPage({ searchParams }: Props) {
   const session = await requireRole("FINANCE_TEAM");
   const { user } = session;
 
-  const { search = "", page: pageStr = "1", completedPage: completedPageStr = "1", type = "" } = await searchParams;
+  const {
+    search = "", page: pageStr = "1", type = "",
+    completedSearch = "", completedPage: completedPageStr = "1", completedType = "",
+  } = await searchParams;
   const page          = Math.max(1, parseInt(pageStr, 10) || 1);
   const completedPage = Math.max(1, parseInt(completedPageStr, 10) || 1);
 
   const [paymentsResult, completedResult, typeCounts] = await Promise.all([
     getAssignedPayments(user.company ?? null, search || undefined, page, type || undefined),
-    getCompletedPayments(user.company ?? null, search || undefined, completedPage, type || undefined),
+    getCompletedPayments(user.company ?? null, completedSearch || undefined, completedPage, completedType || undefined),
     getPaymentTypeCounts(user.company ?? null),
   ]);
 
@@ -41,6 +50,8 @@ export default async function PaymentsPage({ searchParams }: Props) {
       search,
       type,
       page: String(page),
+      completedSearch,
+      completedType,
       completedPage: String(completedPage),
       ...overrides,
     });
@@ -51,7 +62,8 @@ export default async function PaymentsPage({ searchParams }: Props) {
     return `/payments${qs ? `?${qs}` : ""}`;
   }
 
-  // Base URLs for each pagination control (exclude that table's own page param)
+  // Base URLs for each pagination control (exclude that table's own page param) - each
+  // preserves the OTHER section's filter/page state untouched, via buildUrl above.
   const assignedBaseUrl  = buildUrl({ page: "" });
   const completedBaseUrl = buildUrl({ completedPage: "" });
 
@@ -266,9 +278,18 @@ export default async function PaymentsPage({ searchParams }: Props) {
             </p>
           </div>
 
+          {/* Search / filter - independent of Assigned Payments' filter above (separate params) */}
+          <PaymentsFilters
+            search={completedSearch}
+            type={completedType}
+            searchParam="completedSearch"
+            typeParam="completedType"
+            pageParam="completedPage"
+          />
+
           {completed.length === 0 ? (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-10 text-center text-sm text-gray-400">
-              {search ? "No completed payments match your search." : "No completed payments yet."}
+              {completedSearch ? "No completed payments match your search." : "No completed payments yet."}
             </div>
           ) : (
             <>
