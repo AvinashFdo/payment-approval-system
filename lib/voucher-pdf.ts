@@ -210,15 +210,15 @@ export async function generateVoucherPdf(requestId: string): Promise<Buffer> {
 
   // ── Payee information ──────────────────────────────────────────────────────────
   y = sectionHeading(doc, "Payee Information", y);
-  const payeeRows: [string, string][] = [
+  // Payee Email is mandatory for every SPV going forward - included unconditionally. A
+  // pre-widening record may still have payeeEmail = null (never backfilled); the "-" fallback
+  // below matches every other row in this table, so it never renders an empty/broken cell.
+  y = kvTable(doc, [
     ["Payee Name", request.payeeName ?? "-"],
     ["Vendor Code", request.vendorCode ?? "-"],
     ["Address", request.payeeAddress ?? "-"],
-  ];
-  if (request.spvExecRoute === "FACULTY") {
-    payeeRows.push(["Payee Email", request.payeeEmail ?? "-"]);
-  }
-  y = kvTable(doc, payeeRows, y);
+    ["Payee Email", request.payeeEmail ?? "-"],
+  ], y);
 
   // ── Payment information ─────────────────────────────────────────────────────────
   y = sectionHeading(doc, "Payment Information", y);

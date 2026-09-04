@@ -651,10 +651,12 @@ export function spvCompletedToFD(
   `);
 }
 
-// Faculty Payments only (spvExecRoute === "FACULTY") - sent directly to the payee (e.g. a
-// lecturer), not any internal user. Deliberately plain and standalone: no link back into the
-// app (the payee has no account here) and no CTA button - just the payment facts, with the
-// proof-of-payment receipt attached by the caller.
+// Sent to the payee of any completed Supplier Payment Voucher (not just Faculty Payments -
+// widened in a later stage; the name is historical), directly, not to any internal user.
+// Deliberately plain and standalone: no link back into the app (the payee has no account
+// here) and no CTA button - just the payment facts, with the proof-of-payment receipt
+// attached by the caller. Only sent when the request has a payeeEmail on file - see the
+// guard at the completeVoucherPayment call site.
 export function spvFacultyPaymentCompletedToPayee(
   payeeName: string,
   description: string,

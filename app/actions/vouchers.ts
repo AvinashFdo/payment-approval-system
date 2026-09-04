@@ -96,10 +96,11 @@ const spvSchema = z.object({
   payeeName: z.string().trim().min(1, "Payee name is required"),
   vendorCode: z.string().trim().optional(),
   payeeAddress: z.string().trim().min(1, "Address is required"),
-  // Faculty Payments only (spvExecRoute === "FACULTY") - the required-when-Faculty rule is
-  // enforced after spvExecRoute is resolved (see the check below), since that value isn't
-  // known until after this schema-level parse runs. Format is always validated when present.
-  payeeEmail: z.string().trim().email("Enter a valid payee email address").optional().or(z.literal("")),
+  // Mandatory for every Supplier Payment Voucher, regardless of spvExecRoute/department -
+  // widened from Faculty-Payments-only. A pre-widening request may still have payeeEmail
+  // null in the DB (never backfilled) - that's fine, it just means the requester must supply
+  // it on their next edit/resubmit, same as any other now-required field.
+  payeeEmail: z.string().trim().min(1, "Payee email is required").email("Enter a valid payee email address"),
   // Payment
   invoiceNo: z.string().trim().min(1, "Invoice number is required"),
   invoiceDate: z.string().min(1, "Invoice date is required"),
@@ -229,18 +230,6 @@ export async function createSupplierPaymentRequest(formData: FormData): Promise<
     } else {
       spvExecRoute = "FD";
     }
-  }
-
-  // Payee Email is mandatory only for Faculty Payments - checked here (after spvExecRoute is
-  // fully resolved) rather than inside spvSchema, since the requirement depends on this
-  // request's routing, not a static schema rule. Every other route never even renders the
-  // field client-side, so this can only fail for a genuine Faculty Payment submission.
-  if (spvExecRoute === "FACULTY" && !data.payeeEmail) {
-    return {
-      ok: false,
-      error: "Payee email is required for Faculty Payments.",
-      fieldErrors: { payeeEmail: ["Payee email is required for Faculty Payments."] },
-    };
   }
 
   // Faculty Payments (DXB Operations): route straight to the Line Manager approval stage,
@@ -1196,12 +1185,17 @@ export async function completeVoucherPayment(requestId: string, formData: FormDa
       `/requests/${requestId}`,
     );
 
-    // Faculty Payments only - notify the payee (e.g. a lecturer) directly with the proof of
-    // payment attached. No other SPV type collects a payeeEmail, so this never fires for a
-    // classic voucher. Isolated in its own try/catch so a failure here (fetching the receipt
-    // bytes, or the send itself) can never affect the requester/FD emails above, which have
-    // already been sent by this point - completeVoucherPayment always still returns { ok: true }.
-    if (request.spvExecRoute === "FACULTY" && request.payeeEmail) {
+    // Every SPV type now notifies the payee directly with the proof of payment attached
+    // (widened from Faculty-Payments-only). Guarded purely on payeeEmail being present -
+    // payeeEmail is mandatory for every NEW/edited SPV as of Stage A, but a pre-existing
+    // record created before that change may still have payeeEmail = null (never backfilled).
+    // For those, this block is silently skipped entirely: no send attempt, no error, no log
+    // noise - there is nothing to send to, so completeVoucherPayment behaves exactly as it
+    // did before this stage for such a voucher (only the requester/FD emails above fire).
+    // Isolated in its own try/catch so a failure here (fetching the receipt bytes, or the
+    // send itself) can never affect the requester/FD emails above, which have already been
+    // sent by this point - completeVoucherPayment always still returns { ok: true }.
+    if (request.payeeEmail) {
       try {
         let receiptAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
         if (process.env.S3_ACCESS_KEY_ID) {
@@ -1209,13 +1203,17 @@ export async function completeVoucherPayment(requestId: string, formData: FormDa
           const bytes = await getS3ObjectBytes(key);
           receiptAttachment = { filename: fileName, content: bytes, contentType: file.type || "application/octet-stream" };
         }
+        // Faculty Payments keeps the fixed Finance CC (Dinushi Peiris) - every other SPV
+        // type instead CCs whoever (which FINANCE_TEAM user) actually completed it, so
+        // there's a running record attributable to the specific person who processed it.
+        const payeeCc = request.spvExecRoute === "FACULTY" ? FACULTY_PAYMENT_COMPLETION_CC : (user.email ?? undefined);
         const html = spvFacultyPaymentCompletedToPayee(payeeName, request.description, amountStr);
         await sendEmail(
           request.payeeEmail,
           `Payment Completed - ${voucherNumber}`,
           html,
           receiptAttachment ? [receiptAttachment] : undefined,
-          FACULTY_PAYMENT_COMPLETION_CC,
+          payeeCc,
         );
       } catch (payeeErr) {
         console.error("SPV completion: failed to send payee completion email:", payeeErr);
@@ -1501,17 +1499,6 @@ export async function resubmitSupplierPaymentRequest(requestId: string, formData
     return { ok: false, error: "Please fix the errors below.", fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]> };
   }
   const data = parsed.data;
-
-  // Payee Email is mandatory only for Faculty Payments. spvExecRoute is fixed at creation and
-  // never re-chosen on resubmit, so this reads directly off the existing row (existing.spvExecRoute)
-  // rather than re-resolving it - mirrors the equivalent check in createSupplierPaymentRequest.
-  if (existing.spvExecRoute === "FACULTY" && !data.payeeEmail) {
-    return {
-      ok: false,
-      error: "Payee email is required for Faculty Payments.",
-      fieldErrors: { payeeEmail: ["Payee email is required for Faculty Payments."] },
-    };
-  }
 
   // Attachment reconciliation: removals + additions, resulting invoice count must be 1-10.
   // Shared by both the voluntary-edit and changes-requested paths above - no separate logic

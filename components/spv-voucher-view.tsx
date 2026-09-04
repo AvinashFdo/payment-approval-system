@@ -239,9 +239,11 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
             <ReadField label="Payee Name" value={voucher.payeeName} />
             <ReadField label="Vendor Code" value={voucher.vendorCode} />
             <ReadField label="Address" value={voucher.payeeAddress} wide />
-            {voucher.spvExecRoute === "FACULTY" && (
-              <ReadField label="Payee Email" value={voucher.payeeEmail} />
-            )}
+            {/* Mandatory for every SPV going forward - shown unconditionally. A pre-widening
+                record may still have payeeEmail = null (never backfilled); ReadField's own
+                `value || "-"` fallback already renders that gracefully, same as every other
+                empty field on this page - no special-casing needed here. */}
+            <ReadField label="Payee Email" value={voucher.payeeEmail} />
           </Group>
 
           <Group title="Payment Information">
