@@ -22,7 +22,6 @@ import {
   spvFDSignedToRequester,
   spvFDSignedToFinanceTeam,
   spvCompletedToRequester,
-  spvCompletedToFD,
   spvFacultyPaymentCompletedToPayee,
   spvRejectedToRequester,
   spvChangesRequestedToRequester,
@@ -1156,34 +1155,13 @@ export async function completeVoucherPayment(requestId: string, formData: FormDa
     const amountStr = formatCurrency(Number(request.amount), request.currency);
     const viewUrl = `${process.env.NEXT_PUBLIC_APP_URL}/requests/${requestId}`;
 
+    // FD no longer receives a completion notification here (email or in-app) - he already
+    // approves every voucher in the chain, so a follow-up was redundant; confirmed directly
+    // with the FD.
     if (request.requester.email) {
       const html = spvCompletedToRequester(voucherNumber, payeeName, amountStr, viewUrl);
       await sendEmail(request.requester.email, `Supplier Payment Voucher Payment Completed - ${voucherNumber}`, html);
     }
-
-    const fds = await db.user.findMany({
-      where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" },
-      select: { id: true, email: true },
-    });
-    const fdEmails = fds.map((f) => f.email).filter(Boolean) as string[];
-    if (fdEmails.length > 0) {
-      const html = spvCompletedToFD(
-        request.requester.name ?? request.requester.email ?? "",
-        user.name ?? user.email ?? "",
-        voucherNumber,
-        payeeName,
-        amountStr,
-        viewUrl,
-      );
-      await sendEmail(fdEmails, `Supplier Payment Voucher Payment Completed - ${voucherNumber}`, html);
-    }
-    await createNotificationForMany(
-      fds.map((f) => f.id),
-      "Supplier Payment Voucher completed",
-      `Voucher ${voucherNumber} for ${payeeName} has been processed and completed.`,
-      requestId,
-      `/requests/${requestId}`,
-    );
 
     // Every SPV type now notifies the payee directly with the proof of payment attached
     // (widened from Faculty-Payments-only). Guarded purely on payeeEmail being present -

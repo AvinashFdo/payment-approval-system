@@ -9,11 +9,9 @@ import { uploadReceipt } from "@/lib/upload";
 import { sendEmail } from "@/lib/email";
 import {
   paymentCompletedToRequester,
-  paymentCompletedToFD,
   recurringPaymentSetupToRequester,
-  recurringPaymentSetupToFD,
 } from "@/lib/email-templates";
-import { createNotification, createNotificationForMany } from "@/lib/notifications";
+import { createNotification } from "@/lib/notifications";
 import { getExchangeRate } from "@/lib/exchange-rate";
 import { getCycleDueDate } from "@/lib/format";
 
@@ -161,12 +159,13 @@ export async function completePayment(
     revalidatePath("/payments");
     revalidatePath("/dashboard");
 
-    // Send recurring setup emails
+    // Send recurring setup email to requester. FD no longer receives a completion
+    // notification here (email or in-app) - he already approves every payment in the
+    // chain, so a follow-up was redundant; confirmed directly with the FD.
     try {
       const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
       const requestUrl = `${appUrl}/requests/${requestId}`;
       const amountStr = `${request.currency} ${Number(request.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
-      const financeTeamName = session.user.name ?? session.user.email ?? "Finance Team";
 
       await sendEmail(
         request.requester.email,
@@ -184,35 +183,6 @@ export async function completePayment(
         request.requester.id,
         "Recurring Payment Set Up",
         `Cycle 1 of ${totalCycles} for ${request.description} has been processed. ${totalCycles - 1} cycle(s) auto-scheduled.`,
-        requestId,
-        `/requests/${requestId}`
-      );
-
-      const fds = await db.user.findMany({
-        where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" },
-        select: { id: true, email: true },
-      });
-      const fdEmails = fds.map((u) => u.email);
-      if (fdEmails.length > 0) {
-        await sendEmail(
-          fdEmails,
-          `Recurring payment set up - ${request.description}`,
-          recurringPaymentSetupToFD(
-            request.requester.name ?? "-",
-            request.description,
-            amountStr,
-            totalCycles,
-            request.billingCycle ?? "recurring",
-            financeTeamName,
-            request.requestNumber ?? requestId,
-            requestUrl
-          )
-        );
-      }
-      await createNotificationForMany(
-        fds.map((u) => u.id),
-        "Recurring Payment Set Up",
-        `${financeTeamName} completed Cycle 1 of ${totalCycles} for ${request.description}`,
         requestId,
         `/requests/${requestId}`
       );
@@ -262,12 +232,13 @@ export async function completePayment(
   revalidatePath("/payments");
   revalidatePath("/dashboard");
 
-  // Email notifications - non-blocking
+  // Email notification to requester - non-blocking. FD no longer receives a completion
+  // notification here (email or in-app) - he already approves every payment in the chain,
+  // so a follow-up was redundant; confirmed directly with the FD.
   try {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
     const requestUrl = `${appUrl}/requests/${requestId}`;
     const amountStr = `${request.currency} ${Number(request.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
-    const financeTeamName = session.user.name ?? session.user.email ?? "Finance Team";
 
     await sendEmail(
       request.requester.email,
@@ -286,34 +257,6 @@ export async function completePayment(
       isReimbursement
         ? `Your expense reimbursement for ${request.description} has been processed`
         : `Your payment request for ${request.description} has been processed`,
-      requestId,
-      `/requests/${requestId}`
-    );
-
-    const fds = await db.user.findMany({
-      where: { role: "FINANCE_DIRECTOR", status: "ACTIVE" },
-      select: { id: true, email: true },
-    });
-    const fdEmails = fds.map((u) => u.email);
-    if (fdEmails.length > 0) {
-      await sendEmail(
-        fdEmails,
-        `${isReimbursement ? 'Expense reimbursement' : 'Payment'} completed for ${request.description}`,
-        paymentCompletedToFD(
-          request.requester.name,
-          request.description,
-          amountStr,
-          financeTeamName,
-          request.requestNumber,
-          requestUrl,
-          isReimbursement
-        )
-      );
-    }
-    await createNotificationForMany(
-      fds.map((u) => u.id),
-      isReimbursement ? "Reimbursement Processed" : "Payment Completed",
-      `${financeTeamName} has ${isReimbursement ? 'processed reimbursement' : 'completed payment'} for ${request.description}`,
       requestId,
       `/requests/${requestId}`
     );

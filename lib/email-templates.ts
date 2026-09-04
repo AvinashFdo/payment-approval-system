@@ -201,28 +201,6 @@ export function paymentCompletedToRequester(
   `);
 }
 
-export function paymentCompletedToFD(
-  requesterName: string,
-  description: string,
-  amount: string,
-  financeTeamName: string,
-  requestNumber: string,
-  requestUrl: string,
-  isReimbursement?: boolean
-): string {
-  return layout(`
-    ${heading(isReimbursement ? "Reimbursement Processed" : "Payment Completed")}
-    ${para(`${isReimbursement ? "An expense reimbursement" : "A payment request"} from <strong>${requesterName}</strong> has been ${isReimbursement ? "processed" : "completed"} by <strong>${financeTeamName}</strong>.`)}
-    ${detailBox([
-      ["Request ID", requestNumber],
-      ["Description", description],
-      ["Amount", amount],
-      ["Processed by", financeTeamName],
-    ])}
-    ${ctaButton("View Request →", requestUrl)}
-  `);
-}
-
 export function execApprovalRequired(
   requesterName: string,
   description: string,
@@ -378,32 +356,6 @@ export function recurringPaymentSetupToRequester(
       ["Amount per cycle", amount],
       ["Frequency",        billingCycle],
       ["Total cycles",     String(totalCycles)],
-    ])}
-    ${ctaButton("View Request →", requestUrl)}
-  `);
-}
-
-export function recurringPaymentSetupToFD(
-  requesterName: string,
-  description: string,
-  amount: string,
-  totalCycles: number,
-  billingCycle: string,
-  financeTeamName: string,
-  requestNumber: string,
-  requestUrl: string
-): string {
-  return layout(`
-    ${heading("Recurring Payment Set Up")}
-    ${para(`<strong>${financeTeamName}</strong> completed Cycle 1 of ${totalCycles} for <strong>${requesterName}</strong>'s recurring payment. ${totalCycles - 1} remaining cycle${totalCycles - 1 !== 1 ? "s" : ""} have been automatically scheduled on the card statement.`)}
-    ${detailBox([
-      ["Request ID",       requestNumber],
-      ["Requester",        requesterName],
-      ["Description",      description],
-      ["Amount per cycle", amount],
-      ["Frequency",        billingCycle],
-      ["Total cycles",     String(totalCycles)],
-      ["Processed by",     financeTeamName],
     ])}
     ${ctaButton("View Request →", requestUrl)}
   `);
@@ -625,27 +577,6 @@ export function spvCompletedToRequester(
       ["Voucher No.", voucherNumber],
       ["Payee",      payeeName],
       ["Amount",     amount],
-    ])}
-    ${ctaButton("View Voucher →", viewUrl)}
-  `);
-}
-
-export function spvCompletedToFD(
-  requesterName: string,
-  ftName: string,
-  voucherNumber: string,
-  payeeName: string,
-  amount: string,
-  viewUrl: string,
-): string {
-  return layout(`
-    ${heading("Supplier Payment Voucher - Payment Completed")}
-    ${para(`Supplier payment voucher from <strong>${requesterName}</strong> has been processed and completed by <strong>${ftName}</strong>.`)}
-    ${detailBox([
-      ["Voucher No.",  voucherNumber],
-      ["Payee",        payeeName],
-      ["Amount",       amount],
-      ["Processed by", ftName],
     ])}
     ${ctaButton("View Voucher →", viewUrl)}
   `);
