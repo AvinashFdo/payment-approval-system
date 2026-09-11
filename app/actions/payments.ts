@@ -60,6 +60,14 @@ export async function completePayment(
   const isRecurring = request.totalCycles !== null && (request.totalCycles ?? 0) > 1;
   const totalCycles = request.totalCycles ?? 1;
 
+  // Optional for both PAYMENT and REIMBURSEMENT - this is the first and only entry point
+  // for it on these two request types (unlike SPV, which can already set it earlier at
+  // Finance Verification), so it's always shown here rather than conditionally. A lone "-"
+  // is a common habit for "nothing to put here" in an optional field - treat it exactly like
+  // empty, not as a real reference value.
+  const paymentReferenceRaw = (formData.get("paymentReference") as string | null)?.trim();
+  const paymentReferenceInput = paymentReferenceRaw && paymentReferenceRaw !== "-" ? paymentReferenceRaw : undefined;
+
   if (isRecurring) {
     // Finance Team only processes Cycle 1. Remaining cycles auto-deduct from the card.
     const completionDate = new Date();
@@ -120,7 +128,11 @@ export async function completePayment(
 
     const statusUpdate = db.paymentRequest.update({
       where: { id: requestId },
-      data: { status: "COMPLETED", currentCycle: 1 },
+      data: {
+        status: "COMPLETED",
+        currentCycle: 1,
+        ...(paymentReferenceInput ? { paymentReference: paymentReferenceInput } : {}),
+      },
     });
 
     const auditLog = db.auditLog.create({
@@ -197,7 +209,10 @@ export async function completePayment(
 
   const statusUpdate = db.paymentRequest.update({
     where: { id: requestId },
-    data: { status: "COMPLETED" },
+    data: {
+      status: "COMPLETED",
+      ...(paymentReferenceInput ? { paymentReference: paymentReferenceInput } : {}),
+    },
   });
 
   const auditLog = db.auditLog.create({

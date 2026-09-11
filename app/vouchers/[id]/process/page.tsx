@@ -26,6 +26,12 @@ export default async function VoucherProcessPage({ params }: Props) {
   const requesterIsFD = request.requester.role === "FINANCE_DIRECTOR";
   if (!requesterIsFD && user.company && request.requester.company !== user.company) notFound();
 
+  // A lone "-" is treated exactly like empty everywhere paymentReference is written or
+  // checked (see verifyAndSignVoucher/completeVoucherPayment) - normalized here too, purely
+  // defensively, in case a pre-fix record still has the literal "-" stored from before this
+  // normalization existed.
+  const paymentReference = request.paymentReference?.trim() === "-" ? null : request.paymentReference;
+
   const summary: [string, string][] = [
     ["Voucher No.", request.requestNumber || `#${shortId(request.id)}`],
     ["Date", formatDate(request.neededByDate)],
@@ -34,6 +40,9 @@ export default async function VoucherProcessPage({ params }: Props) {
     ["Payment Type", request.paymentTypeMethod ?? "-"],
     ["Company", humanCompany(request.company)],
     ["Description", request.description],
+    // Only shown here if Finance already recorded one at verification - if not, the
+    // processing panel offers an input for it instead of duplicating an empty row here.
+    ...(paymentReference ? ([["Payment Reference", paymentReference]] as [string, string][]) : []),
   ];
 
   return (
@@ -122,6 +131,7 @@ export default async function VoucherProcessPage({ params }: Props) {
               requestId={request.id}
               pdfUrl={request.voucherPdfUrl}
               requestNumber={request.requestNumber || `#${shortId(request.id)}`}
+              currentPaymentReference={paymentReference}
             />
           </div>
         </div>

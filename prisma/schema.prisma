@@ -191,9 +191,15 @@ model PaymentRequest {
   bankAccountName      String?
   bankAccountNumber    String?
   bankReferenceNumber  String?
-  paymentReference     String?   // Finance Use Only
-  postingDate          DateTime? // Finance Use Only
-  processedByName      String?   // Finance Use Only
+  // Shared across ALL request types (PAYMENT, REIMBURSEMENT, SUPPLIER_PAYMENT) - not
+  // SPV-exclusive despite sitting in this SPV-fields block (kept here rather than moved, to
+  // avoid a pointless field-reordering migration). Optional for every type. For SPV, settable
+  // at Finance Verification (verifyAndSignVoucher) and, if still empty then, offered again at
+  // payment completion (completeVoucherPayment). For PAYMENT/REIMBURSEMENT, settable only at
+  // payment completion (completePayment) - they have no earlier verification stage.
+  paymentReference     String?
+  postingDate          DateTime? // Finance Use Only - SPV only, set at Finance Verification
+  processedByName      String?   // Finance Use Only - SPV only, set at Finance Verification
   voucherPdfUrl        String?   // S3 key of generated final PDF
   spvExecRoute         String?   // "CEO" | "FD" - set for every new SUPPLIER_PAYMENT going forward; null on historical rows (unused, not backfilled)
 

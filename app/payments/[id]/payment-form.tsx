@@ -164,6 +164,16 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
             />
           </Field>
 
+          <Field label="Payment Reference">
+            <Input
+              type="text"
+              name="paymentReference"
+              placeholder="e.g. TRX-000123"
+              disabled={isPending}
+              className="max-w-xs"
+            />
+          </Field>
+
           <Field label="Notes">
             <Textarea
               name="notes"

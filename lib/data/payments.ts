@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { Prisma, Company, RequestType } from "@prisma/client";
+import { startOfDay, endOfDay } from "date-fns";
 import { buildRequestSearchFilter } from "@/lib/search";
 
 const PAGE_SIZE = 5;
@@ -15,6 +16,21 @@ function buildTypeFilter(type?: string): Prisma.PaymentRequestWhereInput {
     : {};
 }
 
+// Filters by PaymentRequest.createdAt - the original submission date, not assignment,
+// approval, or completion date. Day-boundary-inclusive (startOfDay/endOfDay) so a From/To
+// of the same day includes that whole day, mirroring getPeriodRange()'s "custom" branch in
+// lib/data/dashboard.ts - but deliberately without any preset-period logic, since Assigned
+// Payments only ever needs a direct From/To pair, not "This Month"/"Last 3 Months"/etc.
+function buildDateRangeFilter(from?: string, to?: string): Prisma.PaymentRequestWhereInput {
+  if (!from && !to) return {};
+  return {
+    createdAt: {
+      ...(from ? { gte: startOfDay(new Date(from)) } : {}),
+      ...(to ? { lte: endOfDay(new Date(to)) } : {}),
+    },
+  };
+}
+
 // Filter requests visible to a FT member of the given company.
 // FD requests (role = FINANCE_DIRECTOR, company = null) are visible to all companies.
 // If userCompany is null (not yet set), no company restriction is applied.
@@ -27,13 +43,21 @@ function buildCompanyFilter(userCompany: string | null): Prisma.PaymentRequestWh
   return { requester: { OR: orConditions } };
 }
 
-export async function getAssignedPayments(userCompany: string | null, search?: string, page = 1, type?: string) {
+export async function getAssignedPayments(
+  userCompany: string | null,
+  search?: string,
+  page = 1,
+  type?: string,
+  dateFrom?: string,
+  dateTo?: string,
+) {
   const where: Prisma.PaymentRequestWhereInput = {
     AND: [
       { status: "PENDING_PAYMENT" },
       buildCompanyFilter(userCompany),
       buildSearchFilter(search),
       buildTypeFilter(type),
+      buildDateRangeFilter(dateFrom, dateTo),
     ],
   };
 

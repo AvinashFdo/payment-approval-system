@@ -18,6 +18,10 @@ function daysUntilDue(date: Date): number {
 interface Props {
   searchParams: Promise<{
     search?: string; page?: string; type?: string;
+    // From/To submission-date range - Assigned Payments only, unprefixed to match its
+    // existing bare-param convention. Never applies to Completed Payments, so there's no
+    // completedFrom/completedTo equivalent.
+    from?: string; to?: string;
     // Completed Payments' own independent search/type/page params - deliberately separate
     // from Assigned Payments' search/page/type above, so the two sections' filters never
     // interfere with each other (see PaymentsFilters' searchParam/typeParam/pageParam props).
@@ -30,14 +34,14 @@ export default async function PaymentsPage({ searchParams }: Props) {
   const { user } = session;
 
   const {
-    search = "", page: pageStr = "1", type = "",
+    search = "", page: pageStr = "1", type = "", from = "", to = "",
     completedSearch = "", completedPage: completedPageStr = "1", completedType = "",
   } = await searchParams;
   const page          = Math.max(1, parseInt(pageStr, 10) || 1);
   const completedPage = Math.max(1, parseInt(completedPageStr, 10) || 1);
 
   const [paymentsResult, completedResult, typeCounts] = await Promise.all([
-    getAssignedPayments(user.company ?? null, search || undefined, page, type || undefined),
+    getAssignedPayments(user.company ?? null, search || undefined, page, type || undefined, from || undefined, to || undefined),
     getCompletedPayments(user.company ?? null, completedSearch || undefined, completedPage, completedType || undefined),
     getPaymentTypeCounts(user.company ?? null),
   ]);
@@ -50,6 +54,8 @@ export default async function PaymentsPage({ searchParams }: Props) {
       search,
       type,
       page: String(page),
+      from,
+      to,
       completedSearch,
       completedType,
       completedPage: String(completedPage),
@@ -113,7 +119,7 @@ export default async function PaymentsPage({ searchParams }: Props) {
           </div>
 
           {/* Search / filter */}
-          <PaymentsFilters search={search} type={type} />
+          <PaymentsFilters search={search} type={type} from={from} to={to} showDateRange />
 
           {payments.length === 0 ? (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-12 text-center text-gray-400 text-sm">

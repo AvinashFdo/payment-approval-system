@@ -587,7 +587,11 @@ export async function lmApproveAndSignVoucher(requestId: string, formData: FormD
 
 // STEP 2 — Finance Team verification + signing (SPV_AWAITING_VERIFICATION → SPV_AWAITING_APPROVAL)
 const verifySchema = z.object({
-  paymentReference: z.string().trim().min(1, "Payment reference is required"),
+  // Optional - Finance may not have a reference yet at verification time (e.g. a bank
+  // transfer reference only issued once the payment is actually made later). If left blank
+  // here, the payment-processing page offers it again before completion - see
+  // completeVoucherPayment and VoucherProcessPanel.
+  paymentReference: z.string().trim().optional(),
   postingDate: z.string().min(1, "Posting date is required"),
   processedByName: z.string().trim().min(1, "Processed by is required"),
   ...signatureFields,
@@ -651,10 +655,14 @@ export async function verifyAndSignVoucher(requestId: string, formData: FormData
     ? "SPV_AWAITING_HOA_APPROVAL"
     : "SPV_AWAITING_APPROVAL";
 
+  // A lone "-" is a common habit for "nothing to put here" in an optional field - treat it
+  // exactly like empty, not as a real reference value.
+  const normalizedPaymentReference = data.paymentReference === "-" ? null : data.paymentReference || null;
+
   await db.paymentRequest.update({
     where: { id: requestId },
     data: {
-      paymentReference: data.paymentReference,
+      paymentReference: normalizedPaymentReference,
       postingDate: new Date(data.postingDate),
       processedByName: data.processedByName,
       status: nextStatus,
@@ -1128,9 +1136,20 @@ export async function completeVoucherPayment(requestId: string, formData: FormDa
     data: { requestId, fileUrl: url, fileName, fileSize, docType: "Proof of Payment" },
   });
 
+  // Only offered on this page when the voucher didn't already have one from Finance
+  // Verification (see VoucherProcessPanel's currentPaymentReference gate) - never overwrites
+  // an existing value, since the field isn't even rendered when one already exists. A lone
+  // "-" is a common habit for "nothing to put here" in an optional field - treat it exactly
+  // like empty, not as a real reference value.
+  const paymentReferenceRaw = (formData.get("paymentReference") as string | null)?.trim();
+  const paymentReferenceInput = paymentReferenceRaw && paymentReferenceRaw !== "-" ? paymentReferenceRaw : undefined;
+
   await db.paymentRequest.update({
     where: { id: requestId },
-    data: { status: "COMPLETED" },
+    data: {
+      status: "COMPLETED",
+      ...(paymentReferenceInput ? { paymentReference: paymentReferenceInput } : {}),
+    },
   });
 
   await db.auditLog.create({

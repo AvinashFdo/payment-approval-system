@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { completeVoucherPayment, regenerateVoucherPdf } from "@/app/actions/vouchers";
 import { downloadUrl } from "@/lib/format";
@@ -12,15 +13,21 @@ interface Props {
   requestId: string;
   pdfUrl: string | null;
   requestNumber: string;
+  // Only rendered when this is null/empty - Finance didn't have a reference yet at
+  // verification time. If it's already set, it's shown elsewhere (voucher detail view, PDF)
+  // and re-showing an empty, re-fillable input for an already-known value would be confusing.
+  currentPaymentReference: string | null;
 }
 
-export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber }: Props) {
+export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber, currentPaymentReference }: Props) {
   const router = useRouter();
   const [proof, setProof] = useState<File | null>(null);
   const proofRef = useRef<HTMLInputElement>(null);
+  const [paymentReference, setPaymentReference] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const needsPaymentReference = !currentPaymentReference;
 
   function handleGenerate() {
     setError(null);
@@ -40,6 +47,9 @@ export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber }: Props)
     }
     const fd = new FormData();
     fd.append("proof", proof);
+    if (needsPaymentReference && paymentReference.trim()) {
+      fd.append("paymentReference", paymentReference.trim());
+    }
     setSubmitting(true);
     (async () => {
       const result = await completeVoucherPayment(requestId, fd);
@@ -77,6 +87,20 @@ export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber }: Props)
             </div>
           )}
         </div>
+
+        {/* Payment Reference - only offered here if Finance didn't already record one at
+            verification; otherwise it's already visible on the voucher itself. */}
+        {needsPaymentReference && (
+          <div className="space-y-1.5">
+            <Label>Payment Reference</Label>
+            <Input
+              value={paymentReference}
+              onChange={(e) => setPaymentReference(e.target.value)}
+              placeholder="e.g. TRX-000123"
+              disabled={submitting}
+            />
+          </div>
+        )}
 
         {/* Proof of payment */}
         <div className="space-y-1.5">

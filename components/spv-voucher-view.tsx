@@ -168,8 +168,8 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
     if (!signStage) return;
     setError(null);
 
-    if (signStage === "VERIFY" && (!paymentReference.trim() || !postingDate || !processedBy.trim())) {
-      setError("Please complete all Finance Use Only fields.");
+    if (signStage === "VERIFY" && (!postingDate || !processedBy.trim())) {
+      setError("Please complete all required Finance Use Only fields.");
       return;
     }
     if (!signature) {
@@ -285,7 +285,7 @@ export function SpvVoucherView({ voucher, signatures, signStage, userName, previ
               {editingFinanceUse ? (
                 <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label>Payment Reference <span className="text-red-500">*</span></Label>
+                    <Label>Payment Reference</Label>
                     <Input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} placeholder="e.g. TRX-000123" />
                   </div>
                   <div className="space-y-1.5">
