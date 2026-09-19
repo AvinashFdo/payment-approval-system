@@ -86,6 +86,10 @@ const DEMO_USERS: DemoUser[] = [
   // this department. No employees exist in it yet (real or demo), so only the LM/HR account
   // is seeded here - enough to test routing structurally until a reporting employee exists.
   { email: "demo.hr.psnc@demo.local",       name: "Demo HR (Professional Services NC)", role: "LINE_MANAGER", company: "NEXT_CAMPUS", department: "Professional Services (NC)" },
+  // Student Services: new NC department (NC_LM_APPROVAL_DEPARTMENTS) - same pattern as
+  // AA & SS/NC Marketing above, seeded so the NC Line Manager SPV stage is testable here too.
+  { email: "demo.lm.studentservices@demo.local",       name: "Demo Line Manager (Student Services)", role: "LINE_MANAGER", company: "NEXT_CAMPUS", department: "Student Services" },
+  { email: "demo.employee.studentservices@demo.local", name: "Demo Employee (Student Services)",     role: "EMPLOYEE",     company: "NEXT_CAMPUS", department: "Student Services", lineManagerEmail: "demo.lm.studentservices@demo.local" },
 ];
 
 async function main() {
