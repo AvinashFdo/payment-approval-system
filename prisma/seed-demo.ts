@@ -90,6 +90,11 @@ const DEMO_USERS: DemoUser[] = [
   // AA & SS/NC Marketing above, seeded so the NC Line Manager SPV stage is testable here too.
   { email: "demo.lm.studentservices@demo.local",       name: "Demo Line Manager (Student Services)", role: "LINE_MANAGER", company: "NEXT_CAMPUS", department: "Student Services" },
   { email: "demo.employee.studentservices@demo.local", name: "Demo Employee (Student Services)",     role: "EMPLOYEE",     company: "NEXT_CAMPUS", department: "Student Services", lineManagerEmail: "demo.lm.studentservices@demo.local" },
+  // Kenya Office: new NEG department, replicates NGES Consultancy's exact routing (skips
+  // Exec Review for Payment/Reimbursement, SPV always skips straight to FD) - seeded so
+  // both mechanisms are testable here too, same pattern as the other recently-added departments.
+  { email: "demo.lm.kenya@demo.local",       name: "Demo Line Manager (Kenya Office)", role: "LINE_MANAGER", company: "NEXT_EDUCATION_GROUP", department: "Kenya Office" },
+  { email: "demo.employee.kenya@demo.local", name: "Demo Employee (Kenya Office)",     role: "EMPLOYEE",     company: "NEXT_EDUCATION_GROUP", department: "Kenya Office", lineManagerEmail: "demo.lm.kenya@demo.local" },
 ];
 
 async function main() {
