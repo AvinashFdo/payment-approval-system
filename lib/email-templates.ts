@@ -665,3 +665,41 @@ export function spvResubmittedToFinanceTeam(
     ${ctaButton("Verify Voucher →", viewUrl)}
   `);
 }
+
+// ── Overdue reminders (daily cron) ──────────────────────────────────────────────
+// Sent to Line Manager / Finance Director / Finance Team only - never to an executive
+// (CEO/COO/Chairman), who are excluded entirely at the call site.
+
+export function overdueReminderToApprover(
+  count: number,
+  approvalsUrl: string,
+): string {
+  const itemWord = count === 1 ? "item has" : "items have";
+  return layout(`
+    ${heading("Pending Approvals Awaiting Your Action")}
+    ${para(`You have <strong>${count}</strong> ${itemWord} been waiting for your approval for 2 or more days.`)}
+    ${ctaButton("Review Approvals →", approvalsUrl)}
+  `);
+}
+
+export function overdueReminderToFinanceTeam(
+  verificationCount: number,
+  paymentCount: number,
+  approvalsUrl: string,
+  paymentsUrl: string,
+): string {
+  const totalCount = verificationCount + paymentCount;
+  const parts: string[] = [];
+  if (verificationCount > 0) {
+    parts.push(`${verificationCount} supplier payment voucher${verificationCount === 1 ? "" : "s"} awaiting verification`);
+  }
+  if (paymentCount > 0) {
+    parts.push(`${paymentCount} payment${paymentCount === 1 ? "" : "s"} awaiting processing`);
+  }
+  return layout(`
+    ${heading("Pending Items Awaiting Your Action")}
+    ${para(`You have <strong>${totalCount}</strong> item${totalCount === 1 ? "" : "s"} that have been waiting for 2 or more days: ${parts.join(" and ")}.`)}
+    ${verificationCount > 0 ? ctaButton("Review Approvals →", approvalsUrl) : ""}
+    ${paymentCount > 0 ? ctaButton("Review Payments →", paymentsUrl) : ""}
+  `);
+}

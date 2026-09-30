@@ -259,6 +259,21 @@ model AuditLog {
   createdAt DateTime       @default(now())
 }
 
+// Idempotency + audit trail for the daily overdue-approval reminder (app/api/cron/reminders).
+// Deliberately NOT a row in AuditLog: this event is about one person on one day, not about any
+// specific PaymentRequest, and AuditLog.requestId is NOT NULL - forcing an arbitrary anchor
+// request there caused a confusing, misattributed entry to appear in that request's History
+// timeline (and to "jump" between requests over time). No relation to PaymentRequest at all.
+model ReminderLog {
+  id         String   @id @default(cuid())
+  userId     String
+  dateKey    String   // YYYY-MM-DD, the day this reminder was sent (idempotency key)
+  requestIds Json     // every request this reminder covered, for auditability only
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, dateKey])
+}
+
 model Department {
   id        String   @id @default(cuid())
   name      String   @unique
