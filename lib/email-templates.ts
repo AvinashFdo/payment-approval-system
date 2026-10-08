@@ -667,17 +667,19 @@ export function spvResubmittedToFinanceTeam(
 }
 
 // ── Overdue reminders (daily cron) ──────────────────────────────────────────────
-// Sent to Line Manager / Finance Director / Finance Team only - never to an executive
-// (CEO/COO/Chairman), who are excluded entirely at the call site.
+// Sent to Line Managers, the Finance Director, Finance Team members, executives and the Head of
+// Academics. The copy deliberately names no specific duration, so the overdue threshold can
+// change in app/api/cron/reminders/route.ts without these emails going stale.
 
+// Shared by every approver role (Line Manager, Finance Director, executives, Head of Academics).
 export function overdueReminderToApprover(
   count: number,
   approvalsUrl: string,
 ): string {
-  const itemWord = count === 1 ? "item has" : "items have";
+  const itemWord = count === 1 ? "item that is" : "items that are";
   return layout(`
     ${heading("Pending Approvals Awaiting Your Action")}
-    ${para(`You have <strong>${count}</strong> ${itemWord} been waiting for your approval for 2 or more days.`)}
+    ${para(`You have <strong>${count}</strong> ${itemWord} still waiting for your approval.`)}
     ${ctaButton("Review Approvals →", approvalsUrl)}
   `);
 }
@@ -698,7 +700,7 @@ export function overdueReminderToFinanceTeam(
   }
   return layout(`
     ${heading("Pending Items Awaiting Your Action")}
-    ${para(`You have <strong>${totalCount}</strong> item${totalCount === 1 ? "" : "s"} that have been waiting for 2 or more days: ${parts.join(" and ")}.`)}
+    ${para(`You have <strong>${totalCount}</strong> ${totalCount === 1 ? "item that is" : "items that are"} still waiting for your action: ${parts.join(" and ")}.`)}
     ${verificationCount > 0 ? ctaButton("Review Approvals →", approvalsUrl) : ""}
     ${paymentCount > 0 ? ctaButton("Review Payments →", paymentsUrl) : ""}
   `);

@@ -4,15 +4,20 @@ import { sendEmail } from "@/lib/email";
 import { overdueReminderToApprover, overdueReminderToFinanceTeam } from "@/lib/email-templates";
 import { Company, RequestStatus } from "@prisma/client";
 
-// Daily overdue-approval reminder. Intended to be triggered once a day (around 8:00 AM) by
-// an external AWS EventBridge Scheduler rule hitting this route with the shared secret below -
-// no infrastructure for that scheduling lives in this repo, this route is only the receiving
-// end. Sends ONE consolidated email per person per day, never to CEO/COO/CHAIRMAN (they are
-// never scoped by any of the three per-role queries below, so there is nothing to explicitly
-// filter out - see the report for this task for the explicit confirmation).
+// Daily overdue-approval reminder. Intended to be triggered once a day at 8:00 AM Sri Lanka
+// time (02:30 UTC) by an external AWS EventBridge Scheduler rule hitting this route with the
+// shared secret below - no infrastructure for that scheduling lives in this repo, this route is
+// only the receiving end. Sends ONE consolidated email per person per day to every approver
+// with at least one overdue item in their own queue: Line Managers, the Finance Director,
+// Finance Team members, executives (CEO / COO / CHAIRMAN) and the Head of Academics.
 
-const OVERDUE_DAYS = 2;
-const OVERDUE_MS = OVERDUE_DAYS * 24 * 60 * 60 * 1000;
+// An item is overdue once it has been in the person's queue for this many hours or more. With
+// the job running once at 8:00 AM, an item that arrived at 3 PM the previous day is only 17 hours
+// old and is NOT flagged today - it is flagged on tomorrow's run.
+const OVERDUE_HOURS = 24;
+const OVERDUE_MS = OVERDUE_HOURS * 60 * 60 * 1000;
+
+const EXEC_ROLES: string[] = ["CEO", "COO", "CHAIRMAN"];
 
 // Every status-entering AuditLog action this project writes stores the destination status
 // under one of these three field names (see investigation: REQUEST_CREATED uses
@@ -218,6 +223,73 @@ export async function GET(req: NextRequest) {
     );
     await recordReminderSent(ft.id, dateKey, allIds);
     remindersSent++;
+  }
+
+  // ── Executives (CEO / COO / CHAIRMAN) ────────────────────────────────────────
+  // Same shape as getPendingApprovals's exec branch - EXEC_REVIEW (Payment/Reimbursement) plus
+  // SPV_AWAITING_APPROVAL (classic SPV), scoped to each exec's own queue via assignedExecId.
+  // A Faculty Payment (SPV_AWAITING_HOA_APPROVAL) never matches here: the CEO is only informed
+  // in that chain, never a gate, so it is not in her approval queue.
+  const execCandidates = await db.paymentRequest.findMany({
+    where: {
+      assignedExecId: { not: null },
+      OR: [
+        { status: RequestStatus.EXEC_REVIEW },
+        { status: RequestStatus.SPV_AWAITING_APPROVAL, requestType: "SUPPLIER_PAYMENT" },
+      ],
+    },
+    select: { id: true, status: true, assignedExecId: true },
+  });
+
+  const overdueByExec = new Map<string, string[]>();
+  for (const req of execCandidates) {
+    const execId = req.assignedExecId;
+    if (!execId) continue;
+    if (await isOverdue(req.id, req.status, cutoff)) {
+      overdueByExec.set(execId, [...(overdueByExec.get(execId) ?? []), req.id]);
+    }
+  }
+
+  for (const [execId, requestIds] of Array.from(overdueByExec.entries())) {
+    if (await alreadySentToday(execId, dateKey)) {
+      skippedAlreadySent.push(execId);
+      continue;
+    }
+    const exec = await db.user.findUnique({ where: { id: execId }, select: { email: true, status: true, role: true } });
+    if (!exec || exec.status !== "ACTIVE" || !EXEC_ROLES.includes(exec.role) || !exec.email) continue;
+    await sendEmail(exec.email, "Pending Approvals Awaiting Your Action", overdueReminderToApprover(requestIds.length, approvalsUrl));
+    await recordReminderSent(execId, dateKey, requestIds);
+    remindersSent++;
+  }
+
+  // ── Head of Academics ────────────────────────────────────────────────────────
+  // Same shape as getPendingApprovals's HEAD_OF_ACADEMICS branch - SPV_AWAITING_HOA_APPROVAL,
+  // status-driven with no per-request assignment (every active Head of Academics shares it).
+  const hoaCandidates = await db.paymentRequest.findMany({
+    where: { status: RequestStatus.SPV_AWAITING_HOA_APPROVAL, requestType: "SUPPLIER_PAYMENT" },
+    select: { id: true, status: true },
+  });
+
+  const overdueHoaRequestIds: string[] = [];
+  for (const req of hoaCandidates) {
+    if (await isOverdue(req.id, req.status, cutoff)) overdueHoaRequestIds.push(req.id);
+  }
+
+  if (overdueHoaRequestIds.length > 0) {
+    const activeHoas = await db.user.findMany({
+      where: { role: "HEAD_OF_ACADEMICS", status: "ACTIVE" },
+      select: { id: true, email: true },
+    });
+    for (const hoa of activeHoas) {
+      if (await alreadySentToday(hoa.id, dateKey)) {
+        skippedAlreadySent.push(hoa.id);
+        continue;
+      }
+      if (!hoa.email) continue;
+      await sendEmail(hoa.email, "Pending Approvals Awaiting Your Action", overdueReminderToApprover(overdueHoaRequestIds.length, approvalsUrl));
+      await recordReminderSent(hoa.id, dateKey, overdueHoaRequestIds);
+      remindersSent++;
+    }
   }
 
   return NextResponse.json({
