@@ -6,7 +6,7 @@ import { authOptions } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { ApprovalDecision, ApprovalStage, RequestStatus, Prisma } from "@prisma/client";
 import { getExecApproverForDepartment, skipsExecReviewForDepartment } from "@/lib/constants/departments";
-import { getExchangeRate } from "@/lib/exchange-rate";
+import { getExchangeRate, EXCHANGE_RATE_UNAVAILABLE_MESSAGE } from "@/lib/exchange-rate";
 import { sendEmail } from "@/lib/email";
 import {
   lmRejectedToRequester,
@@ -92,6 +92,29 @@ export async function submitApproval(
     return { ok: false, error: "Please select a credit card for this reimbursement." };
   }
 
+  // An FD approval that charges a card in a different currency from the request needs a live
+  // exchange rate. Looked up BEFORE any write, so an unavailable rate blocks the whole approval
+  // (no approval row, no status change, no ledger entry) rather than recording a made-up rate.
+  // Also fires for CREDIT_CARD reimbursements (card is charged on behalf of employee).
+  const chargesCard =
+    stage === ApprovalStage.FINANCE_DIRECTOR &&
+    decision === ApprovalDecision.APPROVED &&
+    !!creditCardId &&
+    (request.requestType !== 'REIMBURSEMENT' || reimbursementMethod === 'CREDIT_CARD');
+  let cardCurrency = "USD";
+  let crossCurrencyRate: number | null = null; // stays null when no conversion is needed
+  if (chargesCard) {
+    const card = await db.creditCard.findUnique({
+      where: { id: creditCardId },
+      select: { currency: true },
+    });
+    cardCurrency = card?.currency ?? "USD";
+    if (request.currency !== cardCurrency) {
+      crossCurrencyRate = await getExchangeRate(request.currency, cardCurrency);
+      if (crossCurrencyRate === null) return { ok: false, error: EXCHANGE_RATE_UNAVAILABLE_MESSAGE };
+    }
+  }
+
   await db.approval.create({
     data: {
       requestId,
@@ -145,20 +168,10 @@ export async function submitApproval(
   revalidatePath("/approvals");
   revalidatePath("/requests");
 
-  // Create PAYMENT balance entry when FD approves - non-blocking
-  // Also fires for CREDIT_CARD reimbursements (card is charged on behalf of employee)
-  if (
-    stage === ApprovalStage.FINANCE_DIRECTOR &&
-    decision === ApprovalDecision.APPROVED &&
-    creditCardId &&
-    (request.requestType !== 'REIMBURSEMENT' || reimbursementMethod === 'CREDIT_CARD')
-  ) {
+  // Create PAYMENT balance entry when FD approves - non-blocking for database errors. The card
+  // currency and any needed exchange rate were already resolved above, before the first write.
+  if (chargesCard && creditCardId) {
     try {
-      const card = await db.creditCard.findUnique({
-        where: { id: creditCardId },
-        select: { currency: true },
-      });
-      const cardCurrency = card?.currency ?? "USD";
       const requestCurrency = request.currency;
       const requestAmount = Number(request.amount);
 
@@ -167,14 +180,13 @@ export async function submitApproval(
       let originalCurrency: string | null = null;
       let exchangeRate: number | null = null;
 
-      if (requestCurrency === cardCurrency) {
+      if (crossCurrencyRate === null) {
         entryAmount = requestAmount;
       } else {
-        const rate = await getExchangeRate(requestCurrency, cardCurrency);
-        entryAmount = requestAmount * rate;
+        entryAmount = requestAmount * crossCurrencyRate;
         originalAmount = requestAmount;
         originalCurrency = requestCurrency;
-        exchangeRate = rate;
+        exchangeRate = crossCurrencyRate;
       }
 
       const now = new Date();

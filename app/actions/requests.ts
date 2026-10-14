@@ -17,7 +17,7 @@ import {
   fdApprovedToFinanceTeam,
   recurringPaymentCancelledToFinanceTeam,
 } from "@/lib/email-templates";
-import { getExchangeRate } from "@/lib/exchange-rate";
+import { getExchangeRate, EXCHANGE_RATE_UNAVAILABLE_MESSAGE } from "@/lib/exchange-rate";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
 import { generateApprovalPdf } from "@/lib/generate-approval-pdf";
 import { getMinNeededByDateString } from "@/lib/format";
@@ -177,6 +177,25 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
 
   if (isReimbursement && isFD && data.reimbursementMethod === "CREDIT_CARD" && !data.creditCardId) {
     return { ok: false, error: "Please select a credit card for this reimbursement." };
+  }
+
+  // An FD self-request charges the chosen card immediately. If the card's currency differs from
+  // the request's, a live exchange rate is needed - looked up BEFORE anything is written, so an
+  // unavailable rate blocks the submission outright (no request, no attachments, no ledger entry)
+  // instead of recording a made-up rate.
+  const fdChargesCard =
+    isFD && !!data.creditCardId && (!isReimbursement || data.reimbursementMethod === "CREDIT_CARD");
+  let fdCrossCurrencyRate: number | null = null; // stays null when no conversion is needed
+  if (fdChargesCard) {
+    const fdCard = await db.creditCard.findUnique({
+      where: { id: data.creditCardId },
+      select: { currency: true },
+    });
+    const fdCardCurrency = fdCard?.currency ?? "USD";
+    if (data.currency !== fdCardCurrency) {
+      fdCrossCurrencyRate = await getExchangeRate(data.currency, fdCardCurrency);
+      if (fdCrossCurrencyRate === null) return { ok: false, error: EXCHANGE_RATE_UNAVAILABLE_MESSAGE };
+    }
   }
 
   // LINE_MANAGER must select an executive - not required when this department's
@@ -413,13 +432,8 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
   // FD self-request path: create card balance entry + notify Finance Team - non-blocking
   if (isFD && status === RequestStatus.PENDING_PAYMENT) {
     // 1. Card balance deduction (payments, and credit-card reimbursements)
-    if (data.creditCardId && (!isReimbursement || data.reimbursementMethod === "CREDIT_CARD")) {
+    if (fdChargesCard && data.creditCardId) {
       try {
-        const card = await db.creditCard.findUnique({
-          where: { id: data.creditCardId },
-          select: { currency: true },
-        });
-        const cardCurrency = card?.currency ?? "USD";
         const requestCurrency = data.currency;
         const requestAmount = Number(data.amount);
 
@@ -428,14 +442,13 @@ export async function createRequest(formData: FormData): Promise<CreateRequestRe
         let originalCurrency: string | null = null;
         let exchangeRate: number | null = null;
 
-        if (requestCurrency === cardCurrency) {
+        if (fdCrossCurrencyRate === null) {
           entryAmount = requestAmount;
         } else {
-          const rate = await getExchangeRate(requestCurrency, cardCurrency);
-          entryAmount = requestAmount * rate;
+          entryAmount = requestAmount * fdCrossCurrencyRate;
           originalAmount = requestAmount;
           originalCurrency = requestCurrency;
-          exchangeRate = rate;
+          exchangeRate = fdCrossCurrencyRate;
         }
 
         const now = new Date();

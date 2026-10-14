@@ -12,7 +12,7 @@ import {
   recurringPaymentSetupToRequester,
 } from "@/lib/email-templates";
 import { createNotification } from "@/lib/notifications";
-import { getExchangeRate } from "@/lib/exchange-rate";
+import { getExchangeRate, EXCHANGE_RATE_UNAVAILABLE_MESSAGE } from "@/lib/exchange-rate";
 import { getCycleDueDate } from "@/lib/format";
 
 export type PaymentResult = { ok: true } | { ok: false; error: string };
@@ -47,6 +47,23 @@ export async function completePayment(
   const maxBytes = 10 * 1024 * 1024;
   if (file && file.size > 0 && file.size > maxBytes) return { ok: false, error: "File must be 10 MB or smaller." };
 
+  const isRecurring = request.totalCycles !== null && (request.totalCycles ?? 0) > 1;
+  const totalCycles = request.totalCycles ?? 1;
+
+  // Recurring cycles 2..N auto-deduct from the card. If the card's currency differs from the
+  // request's, they need a live exchange rate - looked up BEFORE the receipt upload or any other
+  // write, so an unavailable rate blocks completion outright (no upload, no cycles, no status
+  // change) instead of scheduling every future cycle at a made-up rate. One-time payments never
+  // convert here, so they are unaffected.
+  const cycleCardId = request.creditCard?.id;
+  const cycleCardCurrency = request.creditCard?.currency ?? request.currency;
+  let cycleRate = 1;
+  if (isRecurring && cycleCardId && request.currency !== cycleCardCurrency) {
+    const rate = await getExchangeRate(request.currency, cycleCardCurrency);
+    if (rate === null) return { ok: false, error: EXCHANGE_RATE_UNAVAILABLE_MESSAGE };
+    cycleRate = rate;
+  }
+
   let url = '';
   let fileName = '';
   let fileSize = 0;
@@ -56,9 +73,6 @@ export async function completePayment(
     fileName = uploaded.fileName;
     fileSize = uploaded.fileSize;
   }
-
-  const isRecurring = request.totalCycles !== null && (request.totalCycles ?? 0) > 1;
-  const totalCycles = request.totalCycles ?? 1;
 
   // Optional for both PAYMENT and REIMBURSEMENT - this is the first and only entry point
   // for it on these two request types (unlike SPV, which can already set it earlier at
@@ -73,15 +87,13 @@ export async function completePayment(
     const completionDate = new Date();
 
     // Build auto-deduct CardBalanceEntry records for cycles 2..N
-    const cardId = request.creditCard?.id;
-    const cardCurrency = request.creditCard?.currency ?? request.currency;
+    const cardId = cycleCardId;
+    const cardCurrency = cycleCardCurrency;
     const autoEntries: Prisma.CardBalanceEntryCreateManyInput[] = [];
 
     if (cardId) {
       const requestCurrency = request.currency;
-      const rate = requestCurrency !== cardCurrency
-        ? await getExchangeRate(requestCurrency, cardCurrency)
-        : 1;
+      const rate = cycleRate; // resolved before the upload above; 1 when currencies match
 
       for (let cycle = 2; cycle <= totalCycles; cycle++) {
         const cycleDate = getCycleDueDate(completionDate, request.billingCycle ?? "monthly", cycle);

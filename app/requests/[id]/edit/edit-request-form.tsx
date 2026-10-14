@@ -20,6 +20,7 @@ const CURRENCIES = [
   { value: "USD", label: "USD - US Dollar" },
   { value: "AED", label: "AED - UAE Dirham" },
   { value: "LKR", label: "LKR - Sri Lankan Rupee" },
+  { value: "KES", label: "KES - Kenyan Shilling" },
   { value: "EUR", label: "EUR - Euro" },
   { value: "GBP", label: "GBP - British Pound" },
 ];
