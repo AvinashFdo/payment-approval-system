@@ -6,6 +6,7 @@ import { getPaymentForProcessing } from "@/lib/data/payments";
 import { PaymentForm } from "./payment-form";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { getCardMonthBalance } from "@/lib/card-balance";
+import { getRequirePaymentReceipt } from "@/lib/settings";
 import { formatCurrency, formatDate, shortId, humanCompany, humanDepartment, getCycleDueDate, downloadUrl } from "@/lib/format";
 
 interface Props { params: Promise<{ id: string }> }
@@ -19,6 +20,7 @@ export default async function PaymentDetailPage({ params }: Props) {
   if (!request) notFound();
 
   const isReimbursement = request.requestType === "REIMBURSEMENT";
+  const requireReceipt = await getRequirePaymentReceipt();
 
   const fdApproval = request.approvals
     .filter((a) => a.stage === "FINANCE_DIRECTOR")
@@ -50,9 +52,11 @@ export default async function PaymentDetailPage({ params }: Props) {
           <p className="text-sm text-gray-500 mt-0.5">
             {isReimbursement
               ? request.reimbursementMethod === "CREDIT_CARD"
-                ? "Charge the assigned credit card and upload the receipt."
+                ? `Charge the assigned credit card${requireReceipt ? " and upload the receipt" : ""}.`
                 : "Confirm the bank transfer has been made and close the request."
-              : "Complete the payment and upload proof of transaction."}
+              : requireReceipt
+                ? "Complete the payment and upload proof of transaction."
+                : "Complete the payment. Uploading proof of transaction is optional right now."}
           </p>
         </div>
 
@@ -333,6 +337,7 @@ export default async function PaymentDetailPage({ params }: Props) {
           totalCycles={request.totalCycles ?? null}
           isReimbursement={isReimbursement}
           reimbursementMethod={request.reimbursementMethod ?? undefined}
+          requireReceipt={requireReceipt}
         />
       </main>
     </AppShell>

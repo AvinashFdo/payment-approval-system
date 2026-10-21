@@ -17,9 +17,12 @@ interface Props {
   // verification time. If it's already set, it's shown elsewhere (voucher detail view, PDF)
   // and re-showing an empty, re-fillable input for an already-known value would be confusing.
   currentPaymentReference: string | null;
+  // False only when an Admin has switched the receipt requirement off (/admin/settings). The
+  // server re-checks the setting, so a stale value here can only ever be rejected, never bypass it.
+  requireReceipt?: boolean;
 }
 
-export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber, currentPaymentReference }: Props) {
+export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber, currentPaymentReference, requireReceipt = true }: Props) {
   const router = useRouter();
   const [proof, setProof] = useState<File | null>(null);
   const proofRef = useRef<HTMLInputElement>(null);
@@ -41,12 +44,12 @@ export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber, currentP
 
   function handleComplete() {
     setError(null);
-    if (!proof) {
+    if (requireReceipt && !proof) {
       setError("Please upload proof of payment before marking this voucher as paid.");
       return;
     }
     const fd = new FormData();
-    fd.append("proof", proof);
+    if (proof) fd.append("proof", proof);
     if (needsPaymentReference && paymentReference.trim()) {
       fd.append("paymentReference", paymentReference.trim());
     }
@@ -104,7 +107,13 @@ export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber, currentP
 
         {/* Proof of payment */}
         <div className="space-y-1.5">
-          <Label>Proof of Payment <span className="text-red-500">*</span></Label>
+          <Label>
+            {requireReceipt ? (
+              <>Proof of Payment <span className="text-red-500">*</span></>
+            ) : (
+              "Proof of Payment (optional)"
+            )}
+          </Label>
           <input
             ref={proofRef}
             type="file"
@@ -116,7 +125,10 @@ export function VoucherProcessPanel({ requestId, pdfUrl, requestNumber, currentP
           {proof ? (
             <p className="text-xs text-green-600">{proof.name} selected</p>
           ) : (
-            <p className="text-xs text-gray-400">Transfer confirmation, receipt or bank slip · PDF, JPG or PNG · max 10 MB</p>
+            <p className="text-xs text-gray-400">
+              Transfer confirmation, receipt or bank slip · PDF, JPG or PNG · max 10 MB
+              {requireReceipt ? "" : " · optional, you can mark as paid without one"}
+            </p>
           )}
         </div>
 

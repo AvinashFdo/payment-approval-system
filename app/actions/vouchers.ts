@@ -14,6 +14,7 @@ import { renderAndStoreVoucherPdf } from "@/lib/voucher-pdf";
 import { createNotification, createNotificationForMany } from "@/lib/notifications";
 import { sendEmail } from "@/lib/email";
 import { getS3ObjectBytes } from "@/lib/s3-upload";
+import { getRequirePaymentReceipt } from "@/lib/settings";
 import {
   spvCreatedToFinanceTeam,
   spvVerifiedToExec,
@@ -1122,19 +1123,31 @@ export async function completeVoucherPayment(requestId: string, formData: FormDa
     return { ok: false, error: "This voucher belongs to another entity." };
   }
 
-  // Proof of payment is required
-  const file = formData.get("proof");
-  if (!(file instanceof File) || file.size === 0) {
+  // Proof of payment is required unless an Admin has switched the requirement off
+  // (/admin/settings). Read at action time so a stale form can't bypass it. A file that is
+  // supplied is always uploaded and stored, whichever way the switch is set.
+  const proofField = formData.get("proof");
+  const file = proofField instanceof File && proofField.size > 0 ? proofField : null;
+  if (!file && (await getRequirePaymentReceipt())) {
     return { ok: false, error: "Proof of payment is required." };
   }
-  if (file.size > 10 * 1024 * 1024) {
+  if (file && file.size > 10 * 1024 * 1024) {
     return { ok: false, error: "File must be 10 MB or smaller." };
   }
 
-  const { url, fileName, fileSize } = await uploadAttachment(file, requestId);
-  await db.attachment.create({
-    data: { requestId, fileUrl: url, fileName, fileSize, docType: "Proof of Payment" },
-  });
+  let uploaded: { url: string; fileName: string; fileSize: number } | null = null;
+  if (file) {
+    uploaded = await uploadAttachment(file, requestId);
+    await db.attachment.create({
+      data: {
+        requestId,
+        fileUrl: uploaded.url,
+        fileName: uploaded.fileName,
+        fileSize: uploaded.fileSize,
+        docType: "Proof of Payment",
+      },
+    });
+  }
 
   // Only offered on this page when the voucher didn't already have one from Finance
   // Verification (see VoucherProcessPanel's currentPaymentReference gate) - never overwrites
@@ -1195,16 +1208,18 @@ export async function completeVoucherPayment(requestId: string, formData: FormDa
     if (request.payeeEmail) {
       try {
         let receiptAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
-        if (process.env.S3_ACCESS_KEY_ID) {
-          const key = url.replace(/^\/api\/uploads\//, "");
+        if (file && uploaded && process.env.S3_ACCESS_KEY_ID) {
+          const key = uploaded.url.replace(/^\/api\/uploads\//, "");
           const bytes = await getS3ObjectBytes(key);
-          receiptAttachment = { filename: fileName, content: bytes, contentType: file.type || "application/octet-stream" };
+          receiptAttachment = { filename: uploaded.fileName, content: bytes, contentType: file.type || "application/octet-stream" };
         }
         // Faculty Payments keeps the fixed Finance CC (Dinushi Peiris) - every other SPV
         // type instead CCs whoever (which FINANCE_TEAM user) actually completed it, so
         // there's a running record attributable to the specific person who processed it.
         const payeeCc = request.spvExecRoute === "FACULTY" ? FACULTY_PAYMENT_COMPLETION_CC : (user.email ?? undefined);
-        const html = spvFacultyPaymentCompletedToPayee(payeeName, request.description, amountStr);
+        // The wording follows what is actually attached: no file uploaded, or S3 not configured
+        // so nothing could be attached, both read without the "receipt attached" sentence.
+        const html = spvFacultyPaymentCompletedToPayee(payeeName, request.description, amountStr, !!receiptAttachment);
         await sendEmail(
           request.payeeEmail,
           `Payment Completed - ${voucherNumber}`,

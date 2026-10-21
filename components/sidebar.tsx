@@ -18,6 +18,7 @@ import {
   LogOut,
   Landmark,
   HelpCircle,
+  Settings,
   type LucideIcon,
 } from "lucide-react";
 import { NotificationBell } from "@/components/notification-bell";
@@ -33,6 +34,7 @@ const NAV_LINKS: Record<Role, NavLink[]> = {
     { href: "/requests/my", label: "My Requests",     icon: FileText },
     { href: "/requests",    label: "All Requests",    icon: Files },
     { href: "/admin/users", label: "User Management", icon: UserCog },
+    { href: "/admin/settings", label: "Settings",      icon: Settings },
   ],
   CHAIRMAN: [
     { href: "/dashboard",      label: "Dashboard",    icon: LayoutDashboard },

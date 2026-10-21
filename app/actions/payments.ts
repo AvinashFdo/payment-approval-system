@@ -14,6 +14,7 @@ import {
 import { createNotification } from "@/lib/notifications";
 import { getExchangeRate, EXCHANGE_RATE_UNAVAILABLE_MESSAGE } from "@/lib/exchange-rate";
 import { getCycleDueDate } from "@/lib/format";
+import { getRequirePaymentReceipt } from "@/lib/settings";
 
 export type PaymentResult = { ok: true } | { ok: false; error: string };
 
@@ -40,7 +41,9 @@ export async function completePayment(
 
   const isReimbursement = request.requestType === 'REIMBURSEMENT';
   const file = formData.get("receipt") as File | null;
-  if (!file || file.size === 0) {
+  // The receipt is mandatory unless an Admin has switched the requirement off (/admin/settings).
+  // Read here, at action time, so a form rendered before the switch flipped can't bypass it.
+  if ((!file || file.size === 0) && (await getRequirePaymentReceipt())) {
     return { ok: false, error: "Proof of payment is required." };
   }
 

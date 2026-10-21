@@ -586,16 +586,20 @@ export function spvCompletedToRequester(
 // widened in a later stage; the name is historical), directly, not to any internal user.
 // Deliberately plain and standalone: no link back into the app (the payee has no account
 // here) and no CTA button - just the payment facts, with the proof-of-payment receipt
-// attached by the caller. Only sent when the request has a payeeEmail on file - see the
-// guard at the completeVoucherPayment call site.
+// attached by the caller when there is one. Only sent when the request has a payeeEmail on
+// file - see the guard at the completeVoucherPayment call site. receiptAttached must be true
+// only when the caller is really attaching a file, so the wording never claims one that isn't there.
 export function spvFacultyPaymentCompletedToPayee(
   payeeName: string,
   description: string,
   amount: string,
+  receiptAttached: boolean,
 ): string {
   return layout(`
     ${heading("Payment Completed")}
-    ${para("Your payment has been processed and completed. Please find the payment receipt attached.")}
+    ${para(receiptAttached
+      ? "Your payment has been processed and completed. Please find the payment receipt attached."
+      : "Your payment has been processed and completed.")}
     ${detailBox([
       ["Payee",       payeeName],
       ["Description", description],

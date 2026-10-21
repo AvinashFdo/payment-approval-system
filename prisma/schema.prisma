@@ -274,6 +274,28 @@ model ReminderLog {
   @@unique([userId, dateKey])
 }
 
+// Single-row global settings (id is always "global"). A missing row means every setting is at
+// its default, so no seed is needed. See CLAUDE.md §23.
+model AppSettings {
+  id                    String   @id @default("global")
+  requirePaymentReceipt Boolean  @default(true) // false: Finance Team may complete a payment with no proof
+  updatedById           String?
+  updatedAt             DateTime @updatedAt
+}
+
+// Append-only history of settings flips. Deliberately has no relation to PaymentRequest and is
+// not AuditLog (whose requestId is NOT NULL and would surface in a request's History).
+model SettingChangeLog {
+  id          String   @id @default(cuid())
+  setting     String
+  oldValue    String
+  newValue    String
+  changedById String
+  createdAt   DateTime @default(now())
+
+  @@index([setting, createdAt])
+}
+
 model Department {
   id        String   @id @default(cuid())
   name      String   @unique

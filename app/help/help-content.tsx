@@ -257,7 +257,7 @@ function FTPaymentRequests() {
       <SectionHeader>Processing One</SectionHeader>
       <ol className="list-decimal list-inside space-y-1.5 pl-1">
         <li>Make the payment on the credit card the FD assigned.</li>
-        <li>Upload the receipt - required before you can mark it complete.</li>
+        <li>Upload the receipt - required before you can mark it complete, unless an Admin has turned this requirement off.</li>
         <li>Click <strong>Mark as Completed</strong>.</li>
       </ol>
       <p className="mt-1">It moves to <StatusPill status="COMPLETED" /> and the requester and FD are notified.</p>
@@ -281,7 +281,7 @@ function FTReimbursements() {
       <p>Check the employee&apos;s uploaded receipt against the claimed amount. There can be more than one receipt attached - review all of them.</p>
 
       <SectionHeader>Processing</SectionHeader>
-      <p>Make the payment (bank transfer, or charge the assigned card), upload your own proof of payment, and click <strong>Mark as Completed</strong>.</p>
+      <p>Make the payment (bank transfer, or charge the assigned card), upload your own proof of payment (required unless an Admin has turned this requirement off), and click <strong>Mark as Completed</strong>.</p>
     </TabBody>
   );
 }
@@ -317,7 +317,7 @@ function FTSpvProcessing() {
       <p>Pay using the method on the voucher - cash, bank transfer, cheque, or petty cash. Supplier Payment Vouchers are never charged to a credit card.</p>
 
       <SectionHeader>Completing</SectionHeader>
-      <p>Upload your proof of payment and click <strong>Mark as Complete</strong>.</p>
+      <p>Upload your proof of payment (required unless an Admin has turned this requirement off) and click <strong>Mark as Complete</strong>.</p>
     </TabBody>
   );
 }

@@ -15,6 +15,9 @@ interface Props {
   totalCycles?: number | null;
   isReimbursement?: boolean;
   reimbursementMethod?: string;
+  // False only when an Admin has switched the receipt requirement off (/admin/settings). The
+  // server re-checks the setting, so a stale value here can only ever be rejected, never bypass it.
+  requireReceipt?: boolean;
 }
 
 // ── Checklist sidebar ─────────────────────────────────────────────────────────
@@ -80,7 +83,7 @@ function Field({ label, required, children, hint }: FieldProps) {
 
 // ── Main form ─────────────────────────────────────────────────────────────────
 
-export function PaymentForm({ requestId, totalCycles = null, isReimbursement = false, reimbursementMethod }: Props) {
+export function PaymentForm({ requestId, totalCycles = null, isReimbursement = false, reimbursementMethod, requireReceipt = true }: Props) {
   const isRecurring = totalCycles !== null && totalCycles > 1;
   const remainingCycles = isRecurring ? (totalCycles! - 1) : 0;
   const completeLabel = isRecurring
@@ -95,6 +98,8 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
   const formRef = useRef<HTMLFormElement>(null);
 
   const hasFile = !!selectedFile;
+  // With the requirement on, the whole form is gated on a chosen file; with it off, nothing is.
+  const canSubmit = !requireReceipt || hasFile;
 
   const isCreditCardReimbursement = isReimbursement && reimbursementMethod === "CREDIT_CARD";
   const steps: { label: string; description: string; state: StepState }[] = isReimbursement ? [
@@ -104,14 +109,18 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
     {
       label: isCreditCardReimbursement ? "Make Payment Using Assigned Card" : "Process Bank Transfer",
       description: isCreditCardReimbursement ? "Use the assigned credit card above" : "Transfer amount to employee account",
-      state: hasFile ? "done" : "active" as StepState,
+      state: requireReceipt && hasFile ? "done" : "active" as StepState,
     },
-    { label: "Mark Complete",          description: "Finalise and close the reimbursement", state: hasFile ? "active" : "pending" as StepState },
+    { label: "Mark Complete",          description: "Finalise and close the reimbursement", state: requireReceipt && hasFile ? "active" : "pending" as StepState },
   ] : [
     { label: "Verify Approval",  description: "Request approved by Finance Director", state: "done" as StepState },
-    { label: "Make Payment",     description: "Use the assigned credit card above",    state: hasFile ? "done" : "active" as StepState },
-    { label: "Upload Receipt",   description: "Attach proof of payment",               state: hasFile ? "done" : "pending" as StepState },
-    { label: "Mark Complete",    description: "Finalise and close the request",        state: hasFile ? "active" : "pending" as StepState },
+    { label: "Make Payment",     description: "Use the assigned credit card above",    state: requireReceipt && hasFile ? "done" : "active" as StepState },
+    {
+      label: requireReceipt ? "Upload Receipt" : "Upload Receipt (optional)",
+      description: requireReceipt ? "Attach proof of payment" : "Attach proof of payment if you have it",
+      state: requireReceipt && hasFile ? "done" : "pending" as StepState,
+    },
+    { label: "Mark Complete",    description: "Finalise and close the request",        state: requireReceipt && hasFile ? "active" : "pending" as StepState },
   ];
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -126,7 +135,7 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!selectedFile) {
+    if (requireReceipt && !selectedFile) {
       setError("Please upload proof of payment before marking as complete.");
       return;
     }
@@ -190,10 +199,12 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
             <h2 className="text-sm font-semibold text-gray-700">
               {isReimbursement
                 ? isCreditCardReimbursement ? "Payment Receipt" : "Proof of Bank Transfer"
-                : "Upload Receipt"}
+                : requireReceipt ? "Upload Receipt" : "Upload Receipt (optional)"}
             </h2>
             <p className="text-xs text-gray-400 mt-0.5">
-              PDF, JPG or PNG · max 10 MB · required to mark complete
+              {requireReceipt
+                ? "PDF, JPG or PNG · max 10 MB · required to mark complete"
+                : "PDF, JPG or PNG · max 10 MB · optional, you can mark complete without one"}
             </p>
           </div>
 
@@ -263,10 +274,10 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
           </Button>
           <Button
             type="submit"
-            disabled={isPending || !hasFile}
+            disabled={isPending || !canSubmit}
             className={cn(
               "bg-green-600 hover:bg-green-700 text-white",
-              !hasFile && "opacity-50 cursor-not-allowed",
+              !canSubmit && "opacity-50 cursor-not-allowed",
             )}
           >
             {isPending ? "Processing…" : submitLabel}
@@ -304,7 +315,7 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
             </p>
           </div>
         )}
-        {!hasFile && (
+        {requireReceipt && !hasFile && (
           <div className="rounded-lg bg-amber-50 border border-amber-100 px-4 py-3">
             <p className="text-xs font-medium text-amber-700">
               {isReimbursement
@@ -315,12 +326,21 @@ export function PaymentForm({ requestId, totalCycles = null, isReimbursement = f
             </p>
           </div>
         )}
-        {hasFile && (
+        {requireReceipt && hasFile && (
           <div className="rounded-lg bg-green-50 border border-green-100 px-4 py-3">
             <p className="text-xs font-medium text-green-700">
               {isReimbursement
                 ? `Proof uploaded. Click "${submitLabel}" to finalise.`
                 : `Receipt ready. Click "${completeLabel}" to finalise.`}
+            </p>
+          </div>
+        )}
+        {!requireReceipt && (
+          <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
+            <p className="text-xs font-medium text-gray-600">
+              {hasFile
+                ? "Receipt attached. It will be stored with this payment."
+                : "A receipt is optional right now. You can mark this complete without one."}
             </p>
           </div>
         )}

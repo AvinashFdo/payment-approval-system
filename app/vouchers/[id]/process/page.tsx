@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getRequestById } from "@/lib/data/requests";
 import { SpvSignatures } from "@/components/spv-detail";
 import { VoucherProcessPanel } from "@/components/voucher-process-panel";
+import { getRequirePaymentReceipt } from "@/lib/settings";
 import { formatCurrency, formatDate, shortId, humanCompany, downloadUrl } from "@/lib/format";
 
 interface Props { params: Promise<{ id: string }> }
@@ -30,6 +31,7 @@ export default async function VoucherProcessPage({ params }: Props) {
   // checked (see verifyAndSignVoucher/completeVoucherPayment) - normalized here too, purely
   // defensively, in case a pre-fix record still has the literal "-" stored from before this
   // normalization existed.
+  const requireReceipt = await getRequirePaymentReceipt();
   const paymentReference = request.paymentReference?.trim() === "-" ? null : request.paymentReference;
 
   const summary: [string, string][] = [
@@ -132,6 +134,7 @@ export default async function VoucherProcessPage({ params }: Props) {
               pdfUrl={request.voucherPdfUrl}
               requestNumber={request.requestNumber || `#${shortId(request.id)}`}
               currentPaymentReference={paymentReference}
+              requireReceipt={requireReceipt}
             />
           </div>
         </div>
