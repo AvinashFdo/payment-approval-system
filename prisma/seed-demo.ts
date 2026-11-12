@@ -95,6 +95,12 @@ const DEMO_USERS: DemoUser[] = [
   // both mechanisms are testable here too, same pattern as the other recently-added departments.
   { email: "demo.lm.kenya@demo.local",       name: "Demo Line Manager (Kenya Office)", role: "LINE_MANAGER", company: "NEXT_EDUCATION_GROUP", department: "Kenya Office" },
   { email: "demo.employee.kenya@demo.local", name: "Demo Employee (Kenya Office)",     role: "EMPLOYEE",     company: "NEXT_EDUCATION_GROUP", department: "Kenya Office", lineManagerEmail: "demo.lm.kenya@demo.local" },
+  // NGES Sales (NEG, standard routing + CEO/FD choice for SPV) and NEXT Campus Sales (NC,
+  // NC_LM_APPROVAL_DEPARTMENTS) - same LM + reporting employee pattern as the departments above.
+  { email: "demo.lm.ngessales@demo.local",       name: "Demo Line Manager (NGES Sales)", role: "LINE_MANAGER", company: "NEXT_EDUCATION_GROUP", department: "NGES Sales" },
+  { email: "demo.employee.ngessales@demo.local", name: "Demo Employee (NGES Sales)",     role: "EMPLOYEE",     company: "NEXT_EDUCATION_GROUP", department: "NGES Sales", lineManagerEmail: "demo.lm.ngessales@demo.local" },
+  { email: "demo.lm.ncsales@demo.local",       name: "Demo Line Manager (NC Sales)", role: "LINE_MANAGER", company: "NEXT_CAMPUS", department: "NEXT Campus Sales" },
+  { email: "demo.employee.ncsales@demo.local", name: "Demo Employee (NC Sales)",     role: "EMPLOYEE",     company: "NEXT_CAMPUS", department: "NEXT Campus Sales", lineManagerEmail: "demo.lm.ncsales@demo.local" },
 ];
 
 async function main() {

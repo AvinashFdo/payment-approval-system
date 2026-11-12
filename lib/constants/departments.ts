@@ -23,6 +23,8 @@ const DEPARTMENT_CONFIG: DepartmentConfig[] = [
   { name: "Professional Services (NC)", execApprover: "CHAIRMAN" },
   { name: "Student Services",         execApprover: "COO"      },
   { name: "Kenya Office",             execApprover: "CHAIRMAN" },
+  { name: "NGES Sales",               execApprover: "CEO"      },
+  { name: "NEXT Campus Sales",        execApprover: "COO"      },
 ];
 
 export const DEPARTMENTS = DEPARTMENT_CONFIG.map((d) => d.name) as readonly string[];
@@ -69,6 +71,8 @@ const SPV_EXEC_CONFIG: Record<string, SpvExecRole> = {
   "Professional Services (NC)": "COO",
   "Student Services":        "COO",
   "Kenya Office":            "CEO",
+  "NGES Sales":              "CEO",
+  "NEXT Campus Sales":       "COO",
 };
 
 export function getSpvExecApprover(department: string): SpvExecRole | null {
@@ -106,6 +110,7 @@ export const SPV_CEO_ELIGIBLE_DEPARTMENTS = new Set<string>([
   "DXB Operations",
   "NGES Finance",
   "Dubai Office",
+  "NGES Sales",
 ]);
 
 // --- Faculty Payments (Stage 2+) ---
@@ -134,4 +139,5 @@ export const NC_LM_APPROVAL_DEPARTMENTS = new Set<string>([
   "NEXT Campus Development",
   "Professional Services (NC)",
   "Student Services",
+  "NEXT Campus Sales",
 ]);
