@@ -30,6 +30,8 @@ interface CardData {
   totalAvailable: number;
   totalSpent: number;
   hasOpeningBalance: boolean;
+  // Finance Director only: statement changes waiting for approval (null for everyone else)
+  pendingChanges: { count: number; month: number; year: number } | null;
 }
 
 interface Props {
@@ -424,7 +426,7 @@ export function CardManager({ cards, currentMonth, currentYear, userRole }: Prop
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const canMutate = userRole === "FINANCE_DIRECTOR" || userRole === "FINANCE_TEAM";
+  const canMutate = userRole === "FINANCE_DIRECTOR" || userRole === "FINANCE_TEAM" || userRole === "ADMIN";
 
   const modalCardId = activeModal?.cardId ?? null;
   const modalCard = modalCardId ? (cards.find((c) => c.id === modalCardId) ?? null) : null;
@@ -492,6 +494,17 @@ export function CardManager({ cards, currentMonth, currentYear, userRole }: Prop
                   totalSpent={card.totalSpent}
                 />
               </Link>
+
+              {/* Pending statement changes: only ever present for the Finance Director */}
+              {card.pendingChanges && (
+                <Link
+                  href={`/finance/cards/${card.id}?month=${card.pendingChanges.month}&year=${card.pendingChanges.year}`}
+                  className="flex items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 hover:bg-amber-100"
+                >
+                  <span>{card.pendingChanges.count} pending statement change{card.pendingChanges.count === 1 ? "" : "s"}</span>
+                  <span className="text-xs">Review →</span>
+                </Link>
+              )}
 
               {/* Actions */}
               <div className="flex flex-col gap-2 pt-1 border-t border-gray-200">

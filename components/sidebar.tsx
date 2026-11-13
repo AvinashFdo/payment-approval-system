@@ -33,6 +33,7 @@ const NAV_LINKS: Record<Role, NavLink[]> = {
     { href: "/dashboard",   label: "Dashboard",       icon: LayoutDashboard },
     { href: "/requests/my", label: "My Requests",     icon: FileText },
     { href: "/requests",    label: "All Requests",    icon: Files },
+    { href: "/finance/cards", label: "Credit Cards",   icon: CreditCard },
     { href: "/admin/users", label: "User Management", icon: UserCog },
     { href: "/admin/settings", label: "Settings",      icon: Settings },
   ],

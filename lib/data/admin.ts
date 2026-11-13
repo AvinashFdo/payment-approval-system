@@ -71,6 +71,7 @@ export async function getUserForEdit(id: string) {
       status: true,
       isSpvSeniorContact: true,
       skipsLineManagerReview: true,
+      canEditCardStatements: true,
     },
   });
 }

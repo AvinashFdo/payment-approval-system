@@ -88,6 +88,11 @@ model User {
   // SPV notifications: FINANCE_TEAM member designated to receive "new voucher" notifications for their company
   isSpvSeniorContact Boolean @default(false)
 
+  // FINANCE_TEAM only: may propose manual credit card statement adjustments (which the Finance
+  // Director must approve). Separate from isSpvSeniorContact. No flag means no edit access; there
+  // is deliberately no fallback to "all Finance Team".
+  canEditCardStatements Boolean @default(false)
+
   requestsMade         PaymentRequest[] @relation("Requester")
   approvalsGiven       Approval[]
   paymentsAssigned     PaymentRequest[] @relation("AssignedFinanceMember")
@@ -359,6 +364,39 @@ model CardBalanceEntry {
   note             String?
   createdBy        String
   createdAt        DateTime             @default(now())
+
+  // Manual statement adjustments. All nullable/defaulted so every pre-existing row is ACTIVE
+  // with these left empty and behaves exactly as before.
+  status           CardEntryStatus      @default(ACTIVE)
+  entryDate        DateTime?            @db.Date // plain calendar date chosen for an adjustment
+  description      String?
+  direction        CardEntryDirection?  // DEBIT or CREDIT, set only for ADJUSTMENT rows
+  isCarriedForward Boolean              @default(false) // true only for system carry-forward openings
+
+  @@index([cardId, year, month, status])
+}
+
+// Append-only history of manual adjustment proposals and decisions. Deliberately has no relation to
+// PaymentRequest, is not AuditLog, and entryId is a plain string (no foreign key) so the history
+// survives a hard delete of the entry itself.
+model CardEntryChange {
+  id              String                @id @default(cuid())
+  cardId          String
+  entryId         String
+  month           Int
+  year            Int
+  action          CardEntryChangeAction
+  beforeData      Json?
+  afterData       Json?
+  proposedById    String
+  proposedAt      DateTime              @default(now())
+  status          CardEntryChangeStatus @default(PENDING)
+  decidedById     String?
+  decidedAt       DateTime?
+  rejectionReason String?
+
+  @@index([cardId, year, month])
+  @@index([entryId])
 }
 
 enum RequestType {
@@ -388,6 +426,36 @@ enum CardBalanceEntryType {
   LIMIT_INCREASE
   BANK_REPAYMENT
   PAYMENT
+  ADJUSTMENT // manual statement adjustment (debit or credit), see direction
+}
+
+// Lifecycle of a ledger row. Only ACTIVE rows count toward any balance or carry-forward.
+enum CardEntryStatus {
+  ACTIVE
+  PENDING_ADD
+  PENDING_EDIT
+  PENDING_DELETE
+  REJECTED
+}
+
+enum CardEntryDirection {
+  DEBIT
+  CREDIT
+}
+
+enum CardEntryChangeAction {
+  ADD
+  EDIT
+  DELETE
+}
+
+enum CardEntryChangeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  SUPERSEDED
+  APPLIED_DIRECT
 }
 
 enum CycleStatus {

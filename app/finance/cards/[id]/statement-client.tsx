@@ -4,11 +4,33 @@ import { useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { adjustPaymentEntry } from "@/app/actions/cards";
+import { submitStatementChanges } from "@/app/actions/card-adjustments";
 import { kpiFontClass, humanCardBalanceEntryType } from "@/lib/format";
+import { computeLedger } from "@/lib/card-ledger";
+import { AdjustmentModal, type AdjustmentFormValues } from "./adjustment-modal";
+import { ACTION_BY, PendingReviewPanel, RecentDecisions, conversionNote, type DecisionView, type PendingChangeView } from "./review-panel";
+
+interface ChangeAfter {
+  entryDate?: string;
+  description?: string;
+  direction?: "DEBIT" | "CREDIT";
+  amount?: string;
+  originalCurrency?: string;
+  originalAmount?: string;
+  exchangeRate?: string;
+}
+
+interface OpenChange {
+  id: string;
+  action: "ADD" | "EDIT" | "DELETE";
+  proposedById: string;
+  proposedByName: string;
+  after: ChangeAfter | null;
+}
 
 interface BalanceEntry {
   id: string;
-  type: "OPENING_BALANCE" | "LIMIT_INCREASE" | "BANK_REPAYMENT" | "PAYMENT";
+  type: "OPENING_BALANCE" | "LIMIT_INCREASE" | "BANK_REPAYMENT" | "PAYMENT" | "ADJUSTMENT";
   amount: number;
   originalAmount: number | null;
   originalCurrency: string | null;
@@ -18,15 +40,28 @@ interface BalanceEntry {
   adjustedAt: Date | null;
   note: string | null;
   createdAt: Date;
-  // enriched from PaymentRequest (for PAYMENT rows)
+  // Ledger fields. A missing status is treated as ACTIVE.
+  status?: string | null;
+  direction?: string | null;
+  entryDate?: string | null; // a plain calendar date, YYYY-MM-DD
+  // enriched from PaymentRequest (for PAYMENT rows); the entry's own description for ADJUSTMENT rows
   requestNumber?: string | null;
   description?: string | null;
   vendor?: string | null;
+  // Pending / rejected adjustment information (only sent to roles that may see it)
+  openChange?: OpenChange | null;
+  rejectionReason?: string | null;
+  rejectedByName?: string | null;
+  // The proposer's own rejected EDIT or DELETE: the row stayed ACTIVE and unchanged
+  lastRejection?: { action: "EDIT" | "DELETE"; reason: string | null; byName: string } | null;
 }
+
+type RowState = "normal" | "pending-add" | "rejected";
 
 interface StatementRow {
   label: string;
   date: Date | null;
+  dateIsCalendar?: boolean;  // a plain calendar date: format in UTC so no time zone can shift it
   debit: number | null;      // effective amount (adjusted if set, else original)
   rawDebit: number | null;   // original pre-adjustment amount (only set when adjusted)
   credit: number | null;
@@ -34,6 +69,10 @@ interface StatementRow {
   meta?: string | null;
   type: string;
   entryId?: string;
+  // false for a row that does not count toward the balance (pending add, rejected)
+  counted: boolean;
+  state: RowState;
+  entry?: BalanceEntry;
   // Cross-currency reference (PAYMENT rows only)
   originalAmount?: number | null;
   originalCurrency?: string | null;
@@ -43,6 +82,8 @@ interface StatementRow {
   adjustedBy?: string | null;
   adjustedAt?: Date | null;
 }
+
+type EditorMode = "direct" | "pending" | null;
 
 interface CardStatementProps {
   card: {
@@ -63,9 +104,19 @@ interface CardStatementProps {
   limitIncreases: number;
   totalLimit: number;
   bankRepayments: number;
+  adjustmentsNet: number;
   totalSpent: number;
   remainingBalance: number;
   userRole: string;
+  editorMode: EditorMode;
+  currentUserId: string;
+  isFinanceDirector: boolean;
+  pendingCount: number;
+  projectedRemaining: number | null;
+  // Finance Director review (all three are empty or false for every other role)
+  canReview: boolean;
+  pendingChanges: PendingChangeView[];
+  recentDecisions: DecisionView[];
 }
 
 const MONTH_NAMES = [
@@ -75,30 +126,50 @@ const MONTH_NAMES = [
 
 function buildRows(entries: BalanceEntry[]): StatementRow[] {
   const rows: StatementRow[] = [];
-  let running = 0;
 
-  const sorted = [...entries].sort(
-    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-  );
+  // Ordering and the running balance come from the shared ledger function (same arithmetic as the
+  // server-side balances, sorted by entryDate ?? createdAt). A row that does not count toward the
+  // balance (a pending add, a rejected row) is still listed, but leaves the running balance alone.
+  const { lines } = computeLedger(entries);
 
-  for (const e of sorted) {
+  for (const { entry: e, counted, running: runningDec } of lines) {
+    const running = runningDec.toNumber();
+    const state: RowState = e.status === "PENDING_ADD" ? "pending-add" : e.status === "REJECTED" ? "rejected" : "normal";
+
     if (e.type === "OPENING_BALANCE") {
-      running += e.amount;
       const isCarryForward = e.note?.startsWith("Carried forward from");
       const label = isCarryForward
         ? `Opening Balance (${e.note})`
         : "Opening Balance";
-      rows.push({ label, date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: isCarryForward ? null : e.note, type: "OPENING_BALANCE" });
+      rows.push({ label, date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: isCarryForward ? null : e.note, type: "OPENING_BALANCE", counted, state });
     } else if (e.type === "LIMIT_INCREASE") {
-      running += e.amount;
-      rows.push({ label: "Limit Increase", date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: e.note, type: "LIMIT_INCREASE" });
+      rows.push({ label: "Limit Increase", date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: e.note, type: "LIMIT_INCREASE", counted, state });
     } else if (e.type === "BANK_REPAYMENT") {
-      running += e.amount;
-      rows.push({ label: humanCardBalanceEntryType("BANK_REPAYMENT"), date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: e.note, type: "BANK_REPAYMENT" });
+      rows.push({ label: humanCardBalanceEntryType("BANK_REPAYMENT"), date: new Date(e.createdAt), debit: null, rawDebit: null, credit: e.amount, running, meta: e.note, type: "BANK_REPAYMENT", counted, state });
+    } else if (e.type === "ADJUSTMENT") {
+      const isCredit = e.direction === "CREDIT";
+      rows.push({
+        label: e.description ?? "Adjustment",
+        date: e.entryDate ? new Date(e.entryDate) : new Date(e.createdAt),
+        dateIsCalendar: !!e.entryDate,
+        debit: isCredit ? null : e.amount,
+        rawDebit: null,
+        credit: isCredit ? e.amount : null,
+        running,
+        meta: "Manual adjustment",
+        type: "ADJUSTMENT",
+        entryId: e.id,
+        counted,
+        state,
+        entry: e,
+        // Set when the amount was entered in another currency (shown as a small secondary line)
+        originalAmount: e.originalAmount,
+        originalCurrency: e.originalCurrency,
+        exchangeRate: e.exchangeRate,
+      });
     } else if (e.type === "PAYMENT") {
       // Use adjusted (true) amount if available, otherwise use the converted amount
       const effectiveAmount = e.adjustedAmount ?? e.amount;
-      running -= effectiveAmount;
 
       const label = e.requestNumber
         ? `${e.requestNumber} - ${e.description ?? ""}`
@@ -114,6 +185,8 @@ function buildRows(entries: BalanceEntry[]): StatementRow[] {
         meta: e.vendor,
         type: "PAYMENT",
         entryId: e.id,
+        counted,
+        state,
         originalAmount: e.originalAmount,
         originalCurrency: e.originalCurrency,
         // Hide exchange rate when adjusted (it's been replaced by the true value)
@@ -132,16 +205,91 @@ function fmt(n: number) {
   return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function fmtDate(d: Date | null) {
+function fmtDate(d: Date | null, calendar = false) {
   if (!d) return "-";
-  return new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", year: "numeric" }).format(new Date(d));
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric", month: "short", year: "numeric",
+    ...(calendar ? { timeZone: "UTC" } : {}),
+  }).format(new Date(d));
 }
 
-function rowBg(type: string) {
-  if (type === "OPENING_BALANCE") return "bg-indigo-50/40";
-  if (type === "LIMIT_INCREASE") return "bg-green-50/40";
-  if (type === "BANK_REPAYMENT") return "bg-teal-50/40";
+function fmtIsoDate(iso: string) {
+  return fmtDate(new Date(iso), true);
+}
+
+function rowBg(row: StatementRow) {
+  if (row.state === "pending-add") return "bg-gray-50 text-gray-400";
+  if (row.state === "rejected") return "bg-red-50/30 text-gray-400";
+  if (row.type === "OPENING_BALANCE") return "bg-indigo-50/40";
+  if (row.type === "LIMIT_INCREASE") return "bg-green-50/40";
+  if (row.type === "BANK_REPAYMENT") return "bg-teal-50/40";
+  if (row.type === "ADJUSTMENT") return "bg-sky-50/40";
   return "bg-white hover:bg-gray-50";
+}
+
+function Tag({ tone, children }: { tone: "gray" | "amber" | "red" | "blue"; children: React.ReactNode }) {
+  const cls = {
+    gray: "bg-gray-200 text-gray-600",
+    amber: "bg-amber-100 text-amber-800",
+    red: "bg-red-100 text-red-700",
+    blue: "bg-blue-100 text-blue-700",
+  }[tone];
+  return <span className={`ml-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${cls}`}>{children}</span>;
+}
+
+// ── Draft (edit mode) ─────────────────────────────────────────────────────────────────────────
+
+type DraftItem =
+  | { kind: "add"; tempId: string; values: AdjustmentFormValues }
+  | { kind: "edit"; entryId: string; values: AdjustmentFormValues }
+  | { kind: "delete"; entryId: string }
+  | { kind: "withdraw"; entryId: string };
+
+type ModalState =
+  | null
+  | { kind: "add" }
+  | { kind: "edit-existing"; entryId: string; initial: AdjustmentFormValues }
+  | { kind: "edit-draft"; tempId: string; initial: AdjustmentFormValues };
+
+// A converted adjustment is edited in the currency it was entered in (shown with its original amount);
+// anything else is edited in the card's own currency.
+function entryToValues(e: BalanceEntry, cardCurrency: string): AdjustmentFormValues {
+  const converted = !!e.originalCurrency && e.originalAmount != null;
+  return {
+    date: e.entryDate ?? "",
+    description: e.description ?? "",
+    direction: e.direction === "CREDIT" ? "CREDIT" : "DEBIT",
+    amount: (converted ? e.originalAmount! : e.amount).toFixed(2),
+    currency: converted ? e.originalCurrency! : cardCurrency,
+  };
+}
+
+// Which controls an entry gets in edit mode. Only ADJUSTMENT rows are ever editable here: automatic
+// entries, top ups, opening balances, limit increases and carried-forward rows get none.
+function allowedActions(
+  row: StatementRow,
+  mode: Exclude<EditorMode, null>,
+  currentUserId: string,
+  isFinanceDirector: boolean
+): ("edit" | "delete" | "withdraw")[] {
+  const e = row.entry;
+  if (row.type !== "ADJUSTMENT" || !e) return [];
+  const open = e.openChange ?? null;
+  const mine = open?.proposedById === currentUserId;
+
+  if (mode === "direct") {
+    if (e.status === "REJECTED") return ["edit", "delete"];
+    const acts: ("edit" | "delete" | "withdraw")[] = ["edit", "delete"];
+    if (open && (mine || isFinanceDirector)) acts.push("withdraw");
+    return acts;
+  }
+
+  // pending (flagged Finance Team)
+  if (e.status === "REJECTED") return ["edit"];
+  if (e.status === "PENDING_ADD") return mine ? ["edit", "withdraw"] : [];
+  if (!open) return ["edit", "delete"];
+  if (!mine) return [];
+  return open.action === "EDIT" ? ["edit", "withdraw"] : ["withdraw"];
 }
 
 // ── Pencil icon ───────────────────────────────────────────────────────────────
@@ -252,17 +400,27 @@ function AdjustModal({ entryId, currentAmount, currency, onClose, onSaved }: Adj
 
 export function CardStatement({
   card, entries, month, year,
-  totalLimit, bankRepayments, totalSpent, remainingBalance,
-  userRole,
+  totalLimit, bankRepayments, adjustmentsNet, totalSpent, remainingBalance,
+  userRole, editorMode, currentUserId, isFinanceDirector, pendingCount, projectedRemaining,
+  canReview, pendingChanges, recentDecisions,
 }: CardStatementProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [exporting, setExporting] = useState<"pdf" | null>(null);
   const [editingEntry, setEditingEntry] = useState<{ id: string; amount: number } | null>(null);
 
+  // Edit-statement mode: changes are collected in a local draft and sent as one batch.
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<DraftItem[]>([]);
+  const [modal, setModal] = useState<ModalState>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
   const rows = buildRows(entries);
   const monthName = MONTH_NAMES[month - 1];
-  const canEdit = userRole === "FINANCE_DIRECTOR" || userRole === "FINANCE_TEAM";
+  const canEdit = userRole === "FINANCE_DIRECTOR" || userRole === "FINANCE_TEAM" || userRole === "ADMIN";
+
+  const draftOf = (id?: string) => draft.find((d) => d.kind !== "add" && d.entryId === id);
 
   // Month/Year selector - from January 2026 up to the current month
   const options: { label: string; month: number; year: number }[] = [];
@@ -278,8 +436,66 @@ export function CardStatement({
   }
 
   function handleMonthChange(e: React.ChangeEvent<HTMLSelectElement>) {
+    if (draft.length > 0 && !window.confirm("You have unsaved draft changes. Discard them and change month?")) return;
     const [m, y] = e.target.value.split("-").map(Number);
     router.push(`${pathname}?month=${m}&year=${y}`);
+  }
+
+  function toggleEditing() {
+    if (editing && draft.length > 0 && !window.confirm("Discard your draft changes and leave edit mode?")) return;
+    setDraft([]);
+    setMessage(null);
+    setEditing(!editing);
+  }
+
+  function discardDraft() {
+    if (draft.length === 0 || window.confirm("Discard all draft changes?")) {
+      setDraft([]);
+      setMessage(null);
+    }
+  }
+
+  function stage(item: DraftItem) {
+    setDraft((prev) => {
+      // One staged change per existing entry: a new one replaces the old.
+      const rest = item.kind === "add" ? prev : prev.filter((d) => d.kind === "add" || d.entryId !== item.entryId);
+      return [...rest, item];
+    });
+    setMessage(null);
+  }
+
+  function handleModalSave(values: AdjustmentFormValues) {
+    if (!modal) return;
+    if (modal.kind === "add") stage({ kind: "add", tempId: `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`, values });
+    else if (modal.kind === "edit-existing") stage({ kind: "edit", entryId: modal.entryId, values });
+    else setDraft((prev) => prev.map((d) => (d.kind === "add" && d.tempId === modal.tempId ? { ...d, values } : d)));
+    setModal(null);
+  }
+
+  async function submitDraft() {
+    if (draft.length === 0 || submitting) return;
+    setSubmitting(true);
+    setMessage(null);
+    const ops = draft.map((d) =>
+      d.kind === "add" ? { kind: "add" as const, ...d.values }
+      : d.kind === "edit" ? { kind: "edit" as const, entryId: d.entryId, ...d.values }
+      : d.kind === "delete" ? { kind: "delete" as const, entryId: d.entryId }
+      : { kind: "withdraw" as const, entryId: d.entryId }
+    );
+    const result = await submitStatementChanges(card.id, month, year, ops);
+    setSubmitting(false);
+    if (result.ok) {
+      setDraft([]);
+      setMessage({
+        tone: "ok",
+        text: result.mode === "direct"
+          ? `${result.applied + result.withdrawn} change(s) applied.${result.superseded ? ` ${result.superseded} pending change(s) were superseded.` : ""}`
+          : `${result.proposed + result.withdrawn} change(s) submitted. Proposed changes stay pending until the Finance Director approves them.`,
+      });
+      router.refresh();
+    } else {
+      setMessage({ tone: "error", text: result.error });
+    }
   }
 
   // ── PDF Export ────────────────────────────────────────────────────────────
@@ -290,6 +506,10 @@ export function CardStatement({
     const autoTable = (await import("jspdf-autotable")).default;
 
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+
+    // Confirmed rows only: a pending add or a rejected row is not part of the statement. A row with a
+    // pending edit or delete is still active at its current values, so it stays.
+    const pdfRows = rows.filter((r) => r.counted && r.state === "normal");
 
     // Title
     doc.setFontSize(16);
@@ -306,15 +526,17 @@ export function CardStatement({
     doc.text(`Total Limit: ${card.currency} ${fmt(totalLimit)}`, 14, summaryY);
     doc.text(`Spent: ${card.currency} ${fmt(totalSpent)}`, 80, summaryY);
     doc.text(`Remaining: ${card.currency} ${fmt(remainingBalance)}`, 146, summaryY);
+    doc.text(`Top Ups: ${card.currency} ${fmt(bankRepayments)}`, 14, summaryY + 6);
+    doc.text(`Adjustments: ${card.currency} ${fmt(adjustmentsNet)}`, 80, summaryY + 6);
 
     // Collect adjustment footnotes as we build the table
     const adjustmentFootnotes: string[] = [];
 
     autoTable(doc, {
-      startY: summaryY + 8,
+      startY: summaryY + 14,
       head: [["Date", "Description", "Vendor", "Credit", "Debit", "Balance"]],
       body: [
-        ...rows.map((r) => {
+        ...pdfRows.map((r) => {
           let debitCell = "";
           if (r.debit != null) {
             const isAdjusted = r.adjustedAmount != null && r.rawDebit != null;
@@ -326,15 +548,18 @@ export function CardStatement({
               );
             }
             // Original currency reference without rate (if adjusted)
-            if (r.originalCurrency && r.originalAmount != null) {
+            if (r.type !== "ADJUSTMENT" && r.originalCurrency && r.originalAmount != null) {
               debitCell += `\n(${r.originalCurrency} ${fmt(r.originalAmount)}${r.exchangeRate != null ? ` @ ${r.exchangeRate.toFixed(6)}` : ""})`;
             }
           }
+          // An adjustment entered in another currency carries a short secondary line, e.g. "USD 50.00 at 306.00"
+          const convLine = r.type === "ADJUSTMENT" ? conversionNote(r.originalCurrency, r.originalAmount, r.exchangeRate) : null;
+          if (convLine && r.debit != null) debitCell += `\n${convLine}`;
           return [
-            fmtDate(r.date),
+            fmtDate(r.date, r.dateIsCalendar),
             r.label,
             r.meta ?? "",
-            r.credit != null ? `${card.currency} ${fmt(r.credit)}` : "",
+            r.credit != null ? `${card.currency} ${fmt(r.credit)}${convLine ? `\n${convLine}` : ""}` : "",
             debitCell,
             `${card.currency} ${fmt(r.running)}`,
           ];
@@ -349,16 +574,20 @@ export function CardStatement({
         5: { halign: "right" },
       },
       didParseCell: (data) => {
-        if (data.section === "body" && data.column.index === 3 && data.cell.raw && String(data.cell.raw).startsWith("$")) {
+        // Colour any filled amount cell. (This used to test for a leading "$", so it never coloured
+        // a card in any other currency.)
+        const text = data.cell.raw == null ? "" : String(data.cell.raw);
+        const filled = text.startsWith(`${card.currency} `);
+        if (data.section === "body" && data.column.index === 3 && filled) {
           data.cell.styles.textColor = [22, 163, 74];
         }
-        if (data.section === "body" && data.column.index === 4 && data.cell.raw && String(data.cell.raw).startsWith("$")) {
+        if (data.section === "body" && data.column.index === 4 && filled) {
           data.cell.styles.textColor = [220, 38, 38];
         }
       },
     });
 
-    const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY ?? summaryY + 8;
+    const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY ?? summaryY + 14;
     let currentY = finalY + 8;
 
     // Adjustment footnotes
@@ -372,6 +601,19 @@ export function CardStatement({
         currentY += lines.length * 4 + 1;
       }
       currentY += 3;
+    }
+
+    // Pending changes are not part of this statement
+    if (pendingCount > 0) {
+      doc.setFontSize(7.5);
+      doc.setTextColor(80);
+      doc.setFont("helvetica", "normal");
+      doc.text(
+        `${pendingCount} pending change(s) awaiting Finance Director approval are not included in this statement.`,
+        14,
+        currentY
+      );
+      currentY += 6;
     }
 
     // Exchange rate disclaimer
@@ -388,9 +630,13 @@ export function CardStatement({
     setExporting(null);
   }
 
+  // Draft additions are shown beneath the real rows
+  const draftAdds = draft.filter((d): d is Extract<DraftItem, { kind: "add" }> => d.kind === "add");
+  const colCount = editing ? 7 : 6;
+
   return (
     <div className="space-y-6">
-      {/* Adjust modal */}
+      {/* Adjust modal (true value) */}
       {editingEntry && (
         <AdjustModal
           entryId={editingEntry.id}
@@ -401,6 +647,19 @@ export function CardStatement({
             setEditingEntry(null);
             router.refresh();
           }}
+        />
+      )}
+
+      {/* Add / edit adjustment modal */}
+      {modal && (
+        <AdjustmentModal
+          title={modal.kind === "add" ? "Add Adjustment" : "Edit Adjustment"}
+          currency={card.currency}
+          month={month}
+          year={year}
+          initial={modal.kind === "add" ? undefined : modal.initial}
+          onClose={() => setModal(null)}
+          onSave={handleModalSave}
         />
       )}
 
@@ -417,22 +676,35 @@ export function CardStatement({
           bankName={card.bankName}
         />
         {/* KPI cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1 min-w-0">
-          {[
-            { label: "Total Limit", value: `${card.currency} ${fmt(totalLimit)}`, color: "text-indigo-700 bg-indigo-50" },
-            { label: "Total Spent", value: `${card.currency} ${fmt(totalSpent)}`, color: "text-red-700 bg-red-50" },
-            { label: "Top Ups", value: `${card.currency} ${fmt(bankRepayments)}`, color: "text-teal-700 bg-teal-50" },
-            {
-              label: "Remaining Balance",
-              value: `${card.currency} ${fmt(remainingBalance)}`,
-              color: remainingBalance < 0 ? "text-red-700 bg-red-50" : "text-green-700 bg-green-50",
-            },
-          ].map(({ label, value, color }) => (
-            <div key={label} className={`rounded-xl px-4 py-3 ${color}`}>
-              <p className="text-xs font-medium opacity-70 uppercase tracking-wide">{label}</p>
-              <p className={`mt-1 ${kpiFontClass(value)}`}>{value}</p>
-            </div>
-          ))}
+        <div className="flex-1 min-w-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {[
+              { label: "Total Limit", value: `${card.currency} ${fmt(totalLimit)}`, color: "text-indigo-700 bg-indigo-50" },
+              { label: "Total Spent", value: `${card.currency} ${fmt(totalSpent)}`, color: "text-red-700 bg-red-50" },
+              { label: "Top Ups", value: `${card.currency} ${fmt(bankRepayments)}`, color: "text-teal-700 bg-teal-50" },
+              {
+                label: "Adjustments",
+                value: `${card.currency} ${fmt(adjustmentsNet)}`,
+                color: adjustmentsNet < 0 ? "text-red-700 bg-red-50" : adjustmentsNet > 0 ? "text-sky-700 bg-sky-50" : "text-gray-600 bg-gray-50",
+              },
+              {
+                label: "Remaining Balance",
+                value: `${card.currency} ${fmt(remainingBalance)}`,
+                color: remainingBalance < 0 ? "text-red-700 bg-red-50" : "text-green-700 bg-green-50",
+              },
+            ].map(({ label, value, color }) => (
+              <div key={label} className={`rounded-xl px-4 py-3 ${color}`}>
+                <p className="text-xs font-medium opacity-70 uppercase tracking-wide">{label}</p>
+                <p className={`mt-1 ${kpiFontClass(value)}`}>{value}</p>
+              </div>
+            ))}
+          </div>
+          {/* Only when something is pending: a clearly separate, muted, unconfirmed figure */}
+          {projectedRemaining != null && (
+            <p className="mt-2 text-xs italic text-gray-400">
+              If all pending changes are approved: {card.currency} {fmt(projectedRemaining)} (not yet confirmed)
+            </p>
+          )}
         </div>
       </div>
 
@@ -453,6 +725,19 @@ export function CardStatement({
           </select>
         </div>
         <div className="flex gap-2">
+          {/* Shown only to users the permission helper allows (Finance Director, Admin, flagged Finance Team) */}
+          {editorMode && (
+            <button
+              onClick={toggleEditing}
+              className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
+                editing
+                  ? "border-indigo-600 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                  : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+              }`}
+            >
+              {editing ? "Done editing" : "Edit statement"}
+            </button>
+          )}
           <button
             onClick={exportPDF}
             disabled={!!exporting}
@@ -462,6 +747,53 @@ export function CardStatement({
           </button>
         </div>
       </div>
+
+      {/* Edit-mode bar: draft summary and the one Submit button */}
+      {editing && editorMode && (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 px-4 py-3 space-y-2">
+          <p className="text-xs text-indigo-900">
+            {editorMode === "direct"
+              ? "Edit mode: your changes apply immediately when you press Submit changes."
+              : "Edit mode: your changes stay pending, excluded from the balance, until the Finance Director approves them."}{" "}
+            Only manual adjustments can be added, edited or deleted here. Balances below are confirmed figures only.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setModal({ kind: "add" })}
+              disabled={submitting}
+              className="rounded-md border border-indigo-300 bg-white px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+            >
+              + Add adjustment
+            </button>
+            <button
+              onClick={submitDraft}
+              disabled={submitting || draft.length === 0}
+              className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {submitting ? "Submitting…" : `Submit changes${draft.length ? ` (${draft.length})` : ""}`}
+            </button>
+            <button
+              onClick={discardDraft}
+              disabled={submitting || draft.length === 0}
+              className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+            >
+              Discard draft
+            </button>
+            <span className="text-xs text-gray-500">
+              {draft.length === 0 ? "No draft changes" : `${draft.length} change(s) in draft, not yet submitted`}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {message && (
+        <div className={`rounded-lg border px-3 py-2 text-sm ${message.tone === "ok" ? "border-green-100 bg-green-50 text-green-700" : "border-red-100 bg-red-50 text-red-700"}`}>
+          {message.text}
+        </div>
+      )}
+
+      {/* Finance Director only: review the pending changes. The server enforces this independently. */}
+      {canReview && <PendingReviewPanel cardId={card.id} currency={card.currency} changes={pendingChanges} />}
 
       {/* Statement table */}
       <div className="rounded-xl border border-gray-300 shadow-sm overflow-hidden">
@@ -474,74 +806,217 @@ export function CardStatement({
               <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Credit</th>
               <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Debit</th>
               <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Balance</th>
+              {editing && <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Actions</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {rows.length === 0 && (
+            {rows.length === 0 && draftAdds.length === 0 && (
               <tr>
-                <td colSpan={6} className="text-center py-10 text-sm text-gray-400">
+                <td colSpan={colCount} className="text-center py-10 text-sm text-gray-400">
                   No entries for {monthName} {year}.
                 </td>
               </tr>
             )}
-            {rows.map((row, i) => (
-              <tr key={i} className={rowBg(row.type)}>
-                <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtDate(row.date)}</td>
-                <td className="px-4 py-3 font-medium text-gray-900">{row.label}</td>
-                <td className="px-4 py-3 text-gray-500 hidden md:table-cell">{row.meta ?? "-"}</td>
-                <td className="px-4 py-3 text-right font-medium text-green-700">
-                  {row.credit != null ? `${card.currency} ${fmt(row.credit)}` : ""}
-                </td>
+            {rows.map((row, i) => {
+              const d = draftOf(row.entryId);
+              const staged = d?.kind === "edit" ? d.values : null;
+              const deleteStaged = d?.kind === "delete";
+              const withdrawStaged = d?.kind === "withdraw";
+              const open = row.entry?.openChange ?? null;
+              const actions = editing && editorMode ? allowedActions(row, editorMode, currentUserId, isFinanceDirector) : [];
 
-                {/* Debit cell */}
-                <td className="px-4 py-3 text-right font-medium text-red-600">
-                  {row.debit != null && (
-                    row.type === "PAYMENT" ? (
-                      <div className="flex items-start justify-end gap-1.5">
-                        <div className="text-right">
-                          {/* Effective amount (adjusted or original) */}
-                          <span>{card.currency} {fmt(row.debit)}</span>
+              // Values shown: the staged draft edit overrides the stored values for display only
+              const label = staged ? staged.description : row.label;
+              const dateEl = staged ? fmtIsoDate(staged.date) : fmtDate(row.date, row.dateIsCalendar);
+              const credit = staged ? (staged.direction === "CREDIT" ? Number(staged.amount) : null) : row.credit;
+              const debit = staged ? (staged.direction === "DEBIT" ? Number(staged.amount) : null) : row.debit;
+              const struck = open?.action === "DELETE" || deleteStaged;
+              const strike = struck ? "line-through" : "";
+              // A converted adjustment shows the converted amount with a small line such as "USD 50.00 at 306.00".
+              // A staged (unsubmitted) edit shows what was typed, in the currency it was typed in.
+              const convNote = !staged && row.type === "ADJUSTMENT" ? conversionNote(row.originalCurrency, row.originalAmount, row.exchangeRate) : null;
+              const stagedForeign = !!staged && staged.currency !== card.currency;
+              const shownCurrency = stagedForeign ? staged!.currency : card.currency;
+              const amountExtra = (
+                <>
+                  {convNote && <span className="block text-xs font-normal text-gray-400">{convNote}</span>}
+                  {stagedForeign && <span className="block text-xs font-normal text-gray-400">converted when submitted</span>}
+                </>
+              );
 
-                          {/* Strikethrough original + audit note when adjusted */}
-                          {row.adjustedAmount != null && row.rawDebit != null && (
-                            <>
-                              <span className="block text-xs text-gray-400 line-through font-normal">
-                                {card.currency} {fmt(row.rawDebit)}
-                              </span>
+              return (
+                <tr
+                  key={row.entryId ?? i}
+                  className={`${rowBg(row)}${canReview && (row.state === "pending-add" || open) ? " outline outline-2 -outline-offset-2 outline-amber-300" : ""}`}
+                >
+                  <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{dateEl}</td>
+                  <td className={`px-4 py-3 font-medium ${row.state === "normal" ? "text-gray-900" : ""} ${strike}`}>
+                    {label}
+                    {row.state === "pending-add" && <Tag tone="gray">Pending approval</Tag>}
+                    {row.state === "rejected" && <Tag tone="red">Rejected</Tag>}
+                    {row.state === "normal" && open?.action === "EDIT" && <Tag tone="amber">Edit pending</Tag>}
+                    {row.state === "normal" && open?.action === "DELETE" && <Tag tone="red">Delete pending</Tag>}
+                    {staged && <Tag tone="blue">Edit staged</Tag>}
+                    {deleteStaged && <Tag tone="blue">Delete staged</Tag>}
+                    {withdrawStaged && <Tag tone="blue">Withdraw staged</Tag>}
+                    {open && row.state !== "rejected" && (
+                      <span className="block text-xs font-normal text-gray-400 no-underline">
+                        {ACTION_BY[open.action]} {open.proposedByName}
+                        {open.action === "EDIT" && open.after && (
+                          <> : {open.after.direction === "CREDIT" ? "Credit" : "Debit"} {card.currency} {fmt(Number(open.after.amount ?? 0))}
+                            {conversionNote(open.after.originalCurrency, open.after.originalAmount, open.after.exchangeRate) ? ` (${conversionNote(open.after.originalCurrency, open.after.originalAmount, open.after.exchangeRate)})` : ""}
+                            {open.after.entryDate ? ` on ${fmtIsoDate(open.after.entryDate)}` : ""}
+                            {open.after.description ? `, "${open.after.description}"` : ""}</>
+                        )}
+                      </span>
+                    )}
+                    {row.entry?.lastRejection && (
+                      <span className="block text-xs font-normal text-red-600">
+                        Your {row.entry.lastRejection.action === "EDIT" ? "edit" : "delete"} was rejected
+                        {row.entry.lastRejection.reason ? `: ${row.entry.lastRejection.reason}` : " (no reason given)"}
+                        {" "}({row.entry.lastRejection.byName})
+                      </span>
+                    )}
+                    {row.state === "rejected" && (
+                      <span className="block text-xs font-normal text-gray-500">
+                        {row.entry?.rejectionReason ? `Reason: ${row.entry.rejectionReason}` : "No reason given"}
+                        {row.entry?.rejectedByName ? ` (${row.entry.rejectedByName})` : ""}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-gray-500 hidden md:table-cell">{row.meta ?? "-"}</td>
+                  <td className={`px-4 py-3 text-right font-medium ${row.counted ? "text-green-700" : ""} ${strike}`}>
+                    {credit != null && <><span>{shownCurrency} {fmt(credit)}</span>{amountExtra}</>}
+                  </td>
+
+                  {/* Debit cell */}
+                  <td className={`px-4 py-3 text-right font-medium ${row.counted ? "text-red-600" : ""}`}>
+                    {debit != null && (
+                      row.type === "PAYMENT" ? (
+                        <div className="flex items-start justify-end gap-1.5">
+                          <div className="text-right">
+                            {/* Effective amount (adjusted or original) */}
+                            <span>{card.currency} {fmt(debit)}</span>
+
+                            {/* Strikethrough original + audit note when adjusted */}
+                            {row.adjustedAmount != null && row.rawDebit != null && (
+                              <>
+                                <span className="block text-xs text-gray-400 line-through font-normal">
+                                  {card.currency} {fmt(row.rawDebit)}
+                                </span>
+                                <span className="block text-xs text-gray-400 font-normal">
+                                  Adjusted by {row.adjustedBy} · {fmtDate(row.adjustedAt ?? null)}
+                                </span>
+                              </>
+                            )}
+
+                            {/* Original currency reference - no rate shown when adjusted */}
+                            {row.originalCurrency && row.originalAmount != null && (
                               <span className="block text-xs text-gray-400 font-normal">
-                                Adjusted by {row.adjustedBy} · {fmtDate(row.adjustedAt ?? null)}
+                                ({row.originalCurrency} {fmt(row.originalAmount)}
+                                {row.exchangeRate != null ? ` @ ${row.exchangeRate.toFixed(6)}` : ""})
                               </span>
-                            </>
-                          )}
+                            )}
+                          </div>
 
-                          {/* Original currency reference - no rate shown when adjusted */}
-                          {row.originalCurrency && row.originalAmount != null && (
-                            <span className="block text-xs text-gray-400 font-normal">
-                              ({row.originalCurrency} {fmt(row.originalAmount)}
-                              {row.exchangeRate != null ? ` @ ${row.exchangeRate.toFixed(6)}` : ""})
-                            </span>
+                          {/* Edit button - FD, Finance Team and Admin only */}
+                          {canEdit && row.entryId && (
+                            <button
+                              onClick={() => setEditingEntry({ id: row.entryId!, amount: row.debit! })}
+                              className="mt-0.5 shrink-0 text-gray-300 hover:text-indigo-600 transition-colors"
+                              title="Set true value from bank statement"
+                            >
+                              <PencilIcon className="w-3.5 h-3.5" />
+                            </button>
                           )}
                         </div>
+                      ) : (
+                        <>
+                          <span className={strike}>{shownCurrency} {fmt(debit)}</span>
+                          {amountExtra}
+                        </>
+                      )
+                    )}
+                  </td>
 
-                        {/* Edit button - FD and Finance Team only */}
-                        {canEdit && row.entryId && (
-                          <button
-                            onClick={() => setEditingEntry({ id: row.entryId!, amount: row.debit! })}
-                            className="mt-0.5 shrink-0 text-gray-300 hover:text-indigo-600 transition-colors"
-                            title="Set true value from bank statement"
-                          >
-                            <PencilIcon className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <span>{card.currency} {fmt(row.debit)}</span>
-                    )
+                  <td className="px-4 py-3 text-right font-medium text-gray-900">
+                    {row.counted ? `${card.currency} ${fmt(row.running)}` : <span className="text-gray-300">-</span>}
+                  </td>
+
+                  {editing && (
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      {d ? (
+                        <button
+                          onClick={() => setDraft((prev) => prev.filter((x) => x !== d))}
+                          className="text-xs font-medium text-gray-500 hover:text-gray-800"
+                        >
+                          Undo
+                        </button>
+                      ) : (
+                        <span className="inline-flex gap-3">
+                          {actions.includes("edit") && (
+                            <button
+                              onClick={() => row.entry && setModal({ kind: "edit-existing", entryId: row.entry.id, initial: entryToValues(row.entry, card.currency) })}
+                              className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {actions.includes("delete") && (
+                            <button
+                              onClick={() => row.entry && stage({ kind: "delete", entryId: row.entry.id })}
+                              className="text-xs font-medium text-red-600 hover:text-red-800"
+                            >
+                              Delete
+                            </button>
+                          )}
+                          {actions.includes("withdraw") && (
+                            <button
+                              onClick={() => row.entry && stage({ kind: "withdraw", entryId: row.entry.id })}
+                              className="text-xs font-medium text-amber-700 hover:text-amber-900"
+                            >
+                              Withdraw
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </td>
                   )}
-                </td>
+                </tr>
+              );
+            })}
 
-                <td className="px-4 py-3 text-right font-medium text-gray-900">
-                  {card.currency} {fmt(row.running)}
+            {/* Draft additions, not yet submitted */}
+            {draftAdds.map((a) => (
+              <tr key={a.tempId} className="bg-blue-50/50">
+                <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtIsoDate(a.values.date)}</td>
+                <td className="px-4 py-3 font-medium text-gray-900">
+                  {a.values.description}
+                  <Tag tone="blue">Draft</Tag>
+                </td>
+                <td className="px-4 py-3 text-gray-500 hidden md:table-cell">Manual adjustment</td>
+                <td className="px-4 py-3 text-right font-medium text-gray-400">
+                  {a.values.direction === "CREDIT" ? `${a.values.currency} ${fmt(Number(a.values.amount))}` : ""}
+                </td>
+                <td className="px-4 py-3 text-right font-medium text-gray-400">
+                  {a.values.direction === "DEBIT" ? `${a.values.currency} ${fmt(Number(a.values.amount))}` : ""}
+                </td>
+                <td className="px-4 py-3 text-right text-gray-300">-</td>
+                <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <span className="inline-flex gap-3">
+                    <button
+                      onClick={() => setModal({ kind: "edit-draft", tempId: a.tempId, initial: a.values })}
+                      className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => setDraft((prev) => prev.filter((x) => x !== a))}
+                      className="text-xs font-medium text-red-600 hover:text-red-800"
+                    >
+                      Remove
+                    </button>
+                  </span>
                 </td>
               </tr>
             ))}
@@ -552,10 +1027,14 @@ export function CardStatement({
               <td className={`px-4 py-3 text-right text-sm ${remainingBalance < 0 ? "text-red-600" : "text-gray-900"}`}>
                 {card.currency} {fmt(remainingBalance)}
               </td>
+              {editing && <td />}
             </tr>
           </tfoot>
         </table>
       </div>
+
+      {/* Last few approved or rejected changes: Finance Director, Admin and Finance Team */}
+      <RecentDecisions currency={card.currency} decisions={recentDecisions} />
 
       {/* Exchange rate disclaimer */}
       <p className="text-xs text-gray-400 italic">

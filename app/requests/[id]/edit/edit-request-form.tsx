@@ -15,15 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Paperclip, X } from "lucide-react";
 import { getMinNeededByDateString, sanitizeAmountInput } from "@/lib/format";
+import { CURRENCIES } from "@/lib/constants/currencies";
 
-const CURRENCIES = [
-  { value: "USD", label: "USD - US Dollar" },
-  { value: "AED", label: "AED - UAE Dirham" },
-  { value: "LKR", label: "LKR - Sri Lankan Rupee" },
-  { value: "KES", label: "KES - Kenyan Shilling" },
-  { value: "EUR", label: "EUR - Euro" },
-  { value: "GBP", label: "GBP - British Pound" },
-];
 const BILLING_CYCLES = ["One-time", "Monthly", "Quarterly", "Annual"];
 
 // All fields optional at the schema level - superRefine enforces conditional requirements

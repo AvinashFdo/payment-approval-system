@@ -8,7 +8,9 @@ import { z } from "zod";
 import { pickCardColor } from "@/lib/card-colors";
 import { Prisma } from "@prisma/client";
 
-const ALLOWED_ROLES = ["FINANCE_DIRECTOR", "FINANCE_TEAM"] as const;
+// ADMIN has the same edit access to the existing card features as the Finance Director. It has no
+// approval power over pending statement changes (see lib/card-permissions.ts).
+const ALLOWED_ROLES = ["FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN"] as const;
 
 async function requireFinanceRole() {
   const session = await getServerSession(authOptions);
@@ -124,6 +126,9 @@ export async function setOpeningBalance(
         data: {
           amount: new Prisma.Decimal(parsed.data.amount),
           note: parsed.data.note?.trim() || null,
+          // A hand-edited opening is a manual balance, no longer a system carry-forward, so the
+          // carry-forward cascade must stop at it instead of overwriting it.
+          isCarriedForward: false,
         },
       });
     } else {

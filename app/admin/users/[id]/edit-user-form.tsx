@@ -39,6 +39,7 @@ interface Props {
   status: UserStatus;
   isSpvSeniorContact: boolean;
   skipsLineManagerReview: boolean;
+  canEditCardStatements: boolean;
   lineManagers: LineManager[];
 }
 
@@ -63,7 +64,8 @@ export function EditUserForm({
   userId, name, email, role: initialRole, company: initialCompany,
   department: initialDepartment, lineManagerId: initialLineManagerId,
   status: initialStatus, isSpvSeniorContact: initialIsSpvSeniorContact,
-  skipsLineManagerReview: initialSkipsLineManagerReview, lineManagers,
+  skipsLineManagerReview: initialSkipsLineManagerReview,
+  canEditCardStatements: initialCanEditCardStatements, lineManagers,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -72,6 +74,7 @@ export function EditUserForm({
   const [warning, setWarning] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<Role>(initialRole);
   const [skipsLM, setSkipsLM] = useState(initialSkipsLineManagerReview);
+  const [canEditCards, setCanEditCards] = useState(initialCanEditCardStatements);
 
   const isGlobalRole = GLOBAL_ROLES.includes(selectedRole);
 
@@ -192,6 +195,30 @@ export function EditUserForm({
               <span className="block text-xs text-gray-500 mt-0.5">
                 Routes this user&apos;s requests straight to Executive Review, bypassing the Line Manager stage.
                 Intended for rare cases such as an Executive&apos;s direct personal assistant. Off by default.
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
+
+      {selectedRole === "FINANCE_TEAM" && (
+        <div className="rounded-lg border border-gray-200 px-3 py-3">
+          <input type="hidden" name="canEditCardStatements" value={canEditCards ? "true" : "false"} />
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={canEditCards}
+              onChange={(e) => setCanEditCards(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span>
+              <span className="block text-sm font-medium text-gray-800">
+                Can edit credit card statements
+              </span>
+              <span className="block text-xs text-gray-500 mt-0.5">
+                Lets this Finance Team member propose manual adjustments to credit card statements. Their changes
+                stay pending until the Finance Director approves them. Off by default, and separate from the
+                notification setting below.
               </span>
             </span>
           </label>

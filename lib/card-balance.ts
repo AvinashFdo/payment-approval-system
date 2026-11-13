@@ -1,10 +1,12 @@
 import { db } from "@/lib/db";
+import { ACTIVE_ENTRY_WHERE, closingBalance, computeLedger } from "@/lib/card-ledger";
 
 export interface CardMonthBalance {
   openingBalance: number;
   limitIncreases: number;
   totalLimit: number;
   bankRepayments: number;
+  adjustmentsNet: number; // ADJUSTMENT credits minus debits
   totalSpent: number;
   remainingBalance: number;
 }
@@ -22,7 +24,7 @@ async function getOrCreateCarryForwardBalance(
 ): Promise<void> {
   // If an OPENING_BALANCE already exists for this month, nothing to do.
   const existing = await db.cardBalanceEntry.findFirst({
-    where: { cardId, month, year, type: "OPENING_BALANCE" },
+    where: { cardId, month, year, type: "OPENING_BALANCE", ...ACTIVE_ENTRY_WHERE },
   });
   if (existing) return;
 
@@ -33,31 +35,13 @@ async function getOrCreateCarryForwardBalance(
     ({ month: m, year: y } = shiftMonthBack(m, y));
 
     const prevEntries = await db.cardBalanceEntry.findMany({
-      where: { cardId, month: m, year: y },
+      where: { cardId, month: m, year: y, ...ACTIVE_ENTRY_WHERE },
     });
     if (prevEntries.length === 0) continue;
 
-    // Calculate that month's closing balance (all amounts already in card's base currency).
-    let opening = 0;
-    let limitIncreases = 0;
-    let bankRepayments = 0;
-    let totalSpent = 0;
-
-    for (const e of prevEntries) {
-      const amount = Number(e.amount);
-      if (e.type === "OPENING_BALANCE") {
-        opening += amount;
-      } else if (e.type === "LIMIT_INCREASE") {
-        limitIncreases += amount;
-      } else if (e.type === "BANK_REPAYMENT") {
-        bankRepayments += amount;
-      } else if (e.type === "PAYMENT") {
-        const effective = e.adjustedAmount != null ? Number(e.adjustedAmount) : amount;
-        totalSpent += effective;
-      }
-    }
-
-    const closingBalance = Math.round((opening + limitIncreases + bankRepayments - totalSpent) * 100) / 100;
+    // That month's closing balance (all amounts already in the card's base currency), from the
+    // one shared ledger function.
+    const closing = closingBalance(prevEntries);
 
     const MONTH_NAMES = [
       "January", "February", "March", "April", "May", "June",
@@ -69,11 +53,12 @@ async function getOrCreateCarryForwardBalance(
       data: {
         cardId,
         type: "OPENING_BALANCE",
-        amount: closingBalance,
+        amount: closing,
         month,
         year,
         note: `Carried forward from ${fromLabel}`,
         createdBy: "system",
+        isCarriedForward: true,
       },
     });
     return;
@@ -93,31 +78,18 @@ export async function getCardMonthBalance(
   }
 
   const entries = await db.cardBalanceEntry.findMany({
-    where: { cardId, month, year },
+    where: { cardId, month, year, ...ACTIVE_ENTRY_WHERE },
   });
 
-  let openingBalance = 0;
-  let limitIncreases = 0;
-  let bankRepayments = 0;
-  let totalSpent = 0;
+  const { totals } = computeLedger(entries);
 
-  for (const entry of entries) {
-    const amount = Number(entry.amount);
-    if (entry.type === "OPENING_BALANCE") {
-      openingBalance += amount;
-    } else if (entry.type === "LIMIT_INCREASE") {
-      limitIncreases += amount;
-    } else if (entry.type === "BANK_REPAYMENT") {
-      bankRepayments += amount;
-    } else if (entry.type === "PAYMENT") {
-      const effectiveAmount =
-        entry.adjustedAmount != null ? Number(entry.adjustedAmount) : amount;
-      totalSpent += effectiveAmount;
-    }
-  }
-
-  const totalLimit = openingBalance + limitIncreases;
-  const remainingBalance = totalLimit + bankRepayments - totalSpent;
-
-  return { openingBalance, limitIncreases, totalLimit, bankRepayments, totalSpent, remainingBalance };
+  return {
+    openingBalance: totals.openingBalance.toNumber(),
+    limitIncreases: totals.limitIncreases.toNumber(),
+    totalLimit: totals.totalLimit.toNumber(),
+    bankRepayments: totals.bankRepayments.toNumber(),
+    adjustmentsNet: totals.adjustmentsNet.toNumber(),
+    totalSpent: totals.totalSpent.toNumber(),
+    remainingBalance: totals.remainingBalance.toNumber(),
+  };
 }

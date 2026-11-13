@@ -17,6 +17,7 @@ const schema = z.object({
   status: z.enum(["PENDING", "ACTIVE", "INACTIVE"]),
   isSpvSeniorContact: z.boolean().optional(),
   skipsLineManagerReview: z.boolean().optional(),
+  canEditCardStatements: z.boolean().optional(),
 });
 
 export type UpdateUserResult = { ok: true; warning?: string } | { ok: false; error: string };
@@ -40,13 +41,14 @@ export async function updateUser(
     status: formData.get("status"),
     isSpvSeniorContact: formData.get("isSpvSeniorContact") === "true",
     skipsLineManagerReview: formData.get("skipsLineManagerReview") === "true",
+    canEditCardStatements: formData.get("canEditCardStatements") === "true",
   });
 
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
   }
 
-  const { name, email, role, department, lineManagerId, status, isSpvSeniorContact, skipsLineManagerReview } = parsed.data;
+  const { name, email, role, department, lineManagerId, status, isSpvSeniorContact, skipsLineManagerReview, canEditCardStatements } = parsed.data;
 
   // Duplicate email check — only fail if the email belongs to a different user
   const emailConflict = await db.user.findFirst({
@@ -95,6 +97,9 @@ export async function updateUser(
       // Academics) - reset to false for any other role so the flag can't linger unseen after a
       // role change.
       skipsLineManagerReview: role === "EMPLOYEE" || role === "HEAD_OF_ACADEMICS" ? (skipsLineManagerReview ?? false) : false,
+      // Only meaningful for FINANCE_TEAM (may propose credit card statement adjustments, which the
+      // Finance Director approves). Cleared on any other role so it cannot linger after a role change.
+      canEditCardStatements: role === "FINANCE_TEAM" ? (canEditCardStatements ?? false) : false,
     },
     select: { id: true, name: true, email: true, role: true },
   });
