@@ -4,6 +4,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import { UserStatus } from "@prisma/client";
 import type { Role, Company } from "@prisma/client";
+import { refreshTokenUser } from "@/lib/auth-refresh";
 
 // LOCAL DEMO ONLY. This must be false in every deployed environment.
 // Both conditions are required and ENABLE_DEV_LOGIN lives ONLY in .env.local.
@@ -84,31 +85,25 @@ export const authOptions: NextAuthOptions = {
       }
     },
 
+    // Runs on every getServerSession() call. Re-checks the user in the database at most once per
+    // 60 seconds per server instance (in-memory cache, see lib/auth-refresh.ts), so status, role,
+    // company, department and Line Manager changes apply within about a minute. A missing or
+    // non-ACTIVE user makes this throw, which NextAuth turns into an empty session (null).
     async jwt({ token, trigger }) {
-      // Load user data from DB on first sign-in or when role is not yet set
-      if (token.email && (trigger === "signIn" || trigger === "update" || !token.role)) {
-        const dbUser = await db.user.findUnique({
-          where: { email: token.email },
-          select: {
-            id: true,
-            role: true,
-            company: true,
-            status: true,
-            department: true,
-            lineManagerId: true,
-          },
-        });
-
-        if (dbUser) {
-          token.id = dbUser.id;
-          token.role = dbUser.role;
-          token.company = dbUser.company ?? undefined;
-          token.status = dbUser.status;
-          token.department = dbUser.department ?? undefined;
-          token.lineManagerId = dbUser.lineManagerId ?? undefined;
-        }
-      }
-
+      await refreshTokenUser(token, trigger, {
+        load: (where) =>
+          db.user.findUnique({
+            where,
+            select: {
+              id: true,
+              role: true,
+              company: true,
+              status: true,
+              department: true,
+              lineManagerId: true,
+            },
+          }),
+      });
       return token;
     },
 

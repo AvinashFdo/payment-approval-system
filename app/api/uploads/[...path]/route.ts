@@ -1,6 +1,8 @@
 import { readFile } from "fs/promises";
 import { join, extname } from "path";
 import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
 import { getS3SignedUrl, buildContentDisposition } from "@/lib/s3-upload";
 
 // Serves uploaded files.
@@ -34,6 +36,11 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
+  // The middleware only checks that a token exists. getServerSession re-checks the user in the
+  // database (throttled, see lib/auth-refresh.ts), so an inactive user's old token cannot fetch files.
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return new NextResponse("Unauthorized", { status: 401 });
+
   const { path } = await params;
   // Optional ?filename=Original+Name.pdf - the original (non-timestamp-prefixed) name to
   // download as. The storage key itself is never changed; this only affects the
