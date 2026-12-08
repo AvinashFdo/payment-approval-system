@@ -5,13 +5,10 @@ import { db } from "@/lib/db";
 import { getCardMonthBalance } from "@/lib/card-balance";
 import { ACTIVE_ENTRY_WHERE, projectBalanceIfApproved, type PendingLedgerChange } from "@/lib/card-ledger";
 import { canApproveCardStatementChanges, getCardEditMode } from "@/lib/card-permissions";
+import { canViewCardStatements, seesPendingCardChanges } from "@/lib/constants/card-roles";
 import { CardStatement } from "./statement-client";
 
-const ALLOWED_ROLES = ["FINANCE_DIRECTOR", "FINANCE_TEAM", "CHAIRMAN", "CEO", "COO", "ADMIN"] as const;
-
-// Roles that see pending and rejected adjustment rows. Chairman, CEO and COO see confirmed (ACTIVE)
-// rows only.
-const PENDING_VISIBLE_ROLES = ["FINANCE_DIRECTOR", "FINANCE_TEAM", "ADMIN"] as const;
+// Role lists are shared with the date-range export action (lib/constants/card-roles.ts).
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -34,7 +31,7 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
   const session = await requireActiveUser();
   const { user } = session;
 
-  if (!(ALLOWED_ROLES as readonly string[]).includes(user.role)) {
+  if (!canViewCardStatements(user.role)) {
     redirect("/requests/my");
   }
 
@@ -48,7 +45,7 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
   const card = await db.creditCard.findUnique({ where: { id } });
   if (!card) notFound();
 
-  const seesPending = (PENDING_VISIBLE_ROLES as readonly string[]).includes(user.role);
+  const seesPending = seesPendingCardChanges(user.role);
   // Read from the database, not the session: decides whether the "Edit statement" toggle is shown.
   const editorMode = await getCardEditMode(user.id);
   // Review controls (approve / reject): active Finance Director only, again read from the database.
@@ -237,7 +234,6 @@ export default async function CardDetailPage({ params, searchParams }: Props) {
           editorMode={editorMode}
           currentUserId={user.id}
           isFinanceDirector={user.role === "FINANCE_DIRECTOR"}
-          pendingCount={openChanges.length}
           projectedRemaining={projectedRemaining}
           canReview={canReview}
           pendingChanges={pendingChanges}

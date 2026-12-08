@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { CreditCardDisplay } from "@/components/credit-card-display";
 import { adjustPaymentEntry } from "@/app/actions/cards";
 import { submitStatementChanges } from "@/app/actions/card-adjustments";
+import { getStatementRange } from "@/app/actions/card-range";
 import { kpiFontClass, humanCardBalanceEntryType } from "@/lib/format";
 import { computeLedger } from "@/lib/card-ledger";
+import { ExportRangeModal } from "./export-range-modal";
 import { AdjustmentModal, type AdjustmentFormValues } from "./adjustment-modal";
 import { ACTION_BY, PendingReviewPanel, RecentDecisions, conversionNote, type DecisionView, type PendingChangeView } from "./review-panel";
 
@@ -111,7 +113,6 @@ interface CardStatementProps {
   editorMode: EditorMode;
   currentUserId: string;
   isFinanceDirector: boolean;
-  pendingCount: number;
   projectedRemaining: number | null;
   // Finance Director review (all three are empty or false for every other role)
   canReview: boolean;
@@ -401,12 +402,15 @@ function AdjustModal({ entryId, currentAmount, currency, onClose, onSaved }: Adj
 export function CardStatement({
   card, entries, month, year,
   totalLimit, bankRepayments, adjustmentsNet, totalSpent, remainingBalance,
-  userRole, editorMode, currentUserId, isFinanceDirector, pendingCount, projectedRemaining,
+  userRole, editorMode, currentUserId, isFinanceDirector, projectedRemaining,
   canReview, pendingChanges, recentDecisions,
 }: CardStatementProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [exporting, setExporting] = useState<"pdf" | null>(null);
+  const [showExport, setShowExport] = useState(false);
+  const exportingRef = useRef(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<{ id: string; amount: number } | null>(null);
 
   // Edit-statement mode: changes are collected in a local draft and sent as one batch.
@@ -498,136 +502,30 @@ export function CardStatement({
     }
   }
 
-  // ── PDF Export ────────────────────────────────────────────────────────────
+  // ── PDF Export (exact date range) ───────────────────────────────────────────────────────────
+  // The data comes from the read-only getStatementRange server action (balances recomputed from
+  // entries, Asia/Colombo date rule); this component only asks for it and draws it.
 
-  async function exportPDF() {
+  async function exportRange(from: string, to: string) {
+    if (exportingRef.current) return; // a second click or Enter while one export runs is ignored
+    exportingRef.current = true;
     setExporting("pdf");
-    const { jsPDF } = await import("jspdf");
-    const autoTable = (await import("jspdf-autotable")).default;
-
-    const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-
-    // Confirmed rows only: a pending add or a rejected row is not part of the statement. A row with a
-    // pending edit or delete is still active at its current values, so it stays.
-    const pdfRows = rows.filter((r) => r.counted && r.state === "normal");
-
-    // Title
-    doc.setFontSize(16);
-    doc.setTextColor(40, 40, 40);
-    doc.text(`Card Statement - **** ${card.last4}`, 14, 20);
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text(`${monthName} ${year}  |  Cardholder: ${card.cardHolder}`, 14, 28);
-
-    // Summary box
-    doc.setFontSize(10);
-    doc.setTextColor(60);
-    const summaryY = 36;
-    doc.text(`Total Limit: ${card.currency} ${fmt(totalLimit)}`, 14, summaryY);
-    doc.text(`Spent: ${card.currency} ${fmt(totalSpent)}`, 80, summaryY);
-    doc.text(`Remaining: ${card.currency} ${fmt(remainingBalance)}`, 146, summaryY);
-    doc.text(`Top Ups: ${card.currency} ${fmt(bankRepayments)}`, 14, summaryY + 6);
-    doc.text(`Adjustments: ${card.currency} ${fmt(adjustmentsNet)}`, 80, summaryY + 6);
-
-    // Collect adjustment footnotes as we build the table
-    const adjustmentFootnotes: string[] = [];
-
-    autoTable(doc, {
-      startY: summaryY + 14,
-      head: [["Date", "Description", "Vendor", "Credit", "Debit", "Balance"]],
-      body: [
-        ...pdfRows.map((r) => {
-          let debitCell = "";
-          if (r.debit != null) {
-            const isAdjusted = r.adjustedAmount != null && r.rawDebit != null;
-            debitCell = `${card.currency} ${fmt(r.debit)}`;
-            if (isAdjusted) {
-              debitCell += "*";
-              adjustmentFootnotes.push(
-                `* ${r.label}: Adjusted from ${card.currency} ${fmt(r.rawDebit!)} - verified against bank statement by ${r.adjustedBy ?? "unknown"}`
-              );
-            }
-            // Original currency reference without rate (if adjusted)
-            if (r.type !== "ADJUSTMENT" && r.originalCurrency && r.originalAmount != null) {
-              debitCell += `\n(${r.originalCurrency} ${fmt(r.originalAmount)}${r.exchangeRate != null ? ` @ ${r.exchangeRate.toFixed(6)}` : ""})`;
-            }
-          }
-          // An adjustment entered in another currency carries a short secondary line, e.g. "USD 50.00 at 306.00"
-          const convLine = r.type === "ADJUSTMENT" ? conversionNote(r.originalCurrency, r.originalAmount, r.exchangeRate) : null;
-          if (convLine && r.debit != null) debitCell += `\n${convLine}`;
-          return [
-            fmtDate(r.date, r.dateIsCalendar),
-            r.label,
-            r.meta ?? "",
-            r.credit != null ? `${card.currency} ${fmt(r.credit)}${convLine ? `\n${convLine}` : ""}` : "",
-            debitCell,
-            `${card.currency} ${fmt(r.running)}`,
-          ];
-        }),
-        ["", "CLOSING BALANCE", "", "", "", `${card.currency} ${fmt(remainingBalance)}`],
-      ],
-      styles: { fontSize: 9 },
-      headStyles: { fillColor: [79, 70, 229] },
-      columnStyles: {
-        3: { halign: "right" },
-        4: { halign: "right" },
-        5: { halign: "right" },
-      },
-      didParseCell: (data) => {
-        // Colour any filled amount cell. (This used to test for a leading "$", so it never coloured
-        // a card in any other currency.)
-        const text = data.cell.raw == null ? "" : String(data.cell.raw);
-        const filled = text.startsWith(`${card.currency} `);
-        if (data.section === "body" && data.column.index === 3 && filled) {
-          data.cell.styles.textColor = [22, 163, 74];
-        }
-        if (data.section === "body" && data.column.index === 4 && filled) {
-          data.cell.styles.textColor = [220, 38, 38];
-        }
-      },
-    });
-
-    const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY ?? summaryY + 14;
-    let currentY = finalY + 8;
-
-    // Adjustment footnotes
-    if (adjustmentFootnotes.length > 0) {
-      doc.setFontSize(7.5);
-      doc.setTextColor(80);
-      doc.setFont("helvetica", "normal");
-      for (const footnote of adjustmentFootnotes) {
-        const lines = doc.splitTextToSize(footnote, 180);
-        doc.text(lines, 14, currentY);
-        currentY += lines.length * 4 + 1;
+    setExportError(null);
+    try {
+      const result = await getStatementRange(card.id, from, to);
+      if (!result.ok) {
+        setExportError(result.error);
+        return;
       }
-      currentY += 3;
+      const { generateRangePdf } = await import("./range-pdf");
+      await generateRangePdf(result.data);
+      setShowExport(false);
+    } catch {
+      setExportError("The PDF could not be generated. Please try again.");
+    } finally {
+      exportingRef.current = false;
+      setExporting(null);
     }
-
-    // Pending changes are not part of this statement
-    if (pendingCount > 0) {
-      doc.setFontSize(7.5);
-      doc.setTextColor(80);
-      doc.setFont("helvetica", "normal");
-      doc.text(
-        `${pendingCount} pending change(s) awaiting Finance Director approval are not included in this statement.`,
-        14,
-        currentY
-      );
-      currentY += 6;
-    }
-
-    // Exchange rate disclaimer
-    doc.setFontSize(7);
-    doc.setTextColor(150);
-    doc.setFont("helvetica", "italic");
-    doc.text(
-      "Exchange rates are indicative and sourced from exchangerate-api.com. Refer to your bank statement for exact rates.",
-      14,
-      currentY
-    );
-
-    doc.save(`card-${card.last4}-${monthName}-${year}.pdf`);
-    setExporting(null);
   }
 
   // Draft additions are shown beneath the real rows
@@ -636,6 +534,18 @@ export function CardStatement({
 
   return (
     <div className="space-y-6">
+      {/* Export modal (exact date range) */}
+      {showExport && (
+        <ExportRangeModal
+          month={month}
+          year={year}
+          busy={exporting === "pdf"}
+          serverError={exportError}
+          onClose={() => setShowExport(false)}
+          onExport={exportRange}
+        />
+      )}
+
       {/* Adjust modal (true value) */}
       {editingEntry && (
         <AdjustModal
@@ -739,7 +649,7 @@ export function CardStatement({
             </button>
           )}
           <button
-            onClick={exportPDF}
+            onClick={() => { setExportError(null); setShowExport(true); }}
             disabled={!!exporting}
             className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors"
           >
